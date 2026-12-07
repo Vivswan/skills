@@ -20,7 +20,7 @@ How to apply:
 
 The judgment of the `/never-twice` skill's floor, not a second occurrence, decides when this applies. Once a failure passes it:
 
-- **Take the highest reachable rung now**: a type or structure that makes the state impossible, else a test, tripwire, or pipeline fix, else a written rule recorded as debt. Do not wait for a second occurrence; one is evidence for the judgment, not a trigger.
+- **Take the highest reachable rung now, within the task's scope**: a type or structure that makes the state impossible, else a test, tripwire, or pipeline fix, else a written rule, recorded as debt unless the `/never-twice` ladder lands it there by design (its rule of absence). Do not wait for a second occurrence; one is evidence for the judgment, not a trigger.
 - **Put the guard where the condition lives,** as the `/never-twice` floor's constraint says; its own pipeline or process carries the check.
 
 When the fix is outside your reach (another repository, CI you cannot edit, a process the user owns), propose it concretely. Name the pipeline that needs fixing and how to fix it, rather than silently absorbing the recurrence.
