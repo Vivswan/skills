@@ -9,7 +9,9 @@
 | 3    | a skill or written rule                | recurs, but the next agent knows | fallback   |
 | 4    | human vigilance                        | anything                         | avoid      |
 
-Preference decays exponentially down the ladder: rungs 1 and 2 are the acceptable tiers. Rungs 3 and 4 are debts taken only when every higher rung is genuinely unreachable, converted up the ladder as soon as one becomes reachable.
+Preference decays exponentially down the ladder: rungs 1 and 2 are the acceptable tiers. Rungs 3 and 4 are debts (one exception, next) taken only when every higher rung is genuinely unreachable, converted up the ladder as soon as one becomes reachable.
+
+A rule of absence (the repository is agnostic of X) has no rung 2, since a test for it must name X, so it lands at rung 1 or, by design and not as a debt, at rung 3.
 
 The test for whatever ships: if a new member of the failure class appears tomorrow, is it impossible to build (rung 1), stopped in CI (rung 2), caught by a loaded rule (rung 3), or silent, with no rung held?
 
@@ -36,7 +38,7 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/never-twice -g
 - Starts with the floor's judgment: a failure that passes it climbs the ladder, with the guard where the condition lives and no local stand-in for a condition elsewhere; one that does not is repaired and recorded (where seen, what observed), and an unclear call goes to the user, never built quietly or dropped silently
 - Names the failure class in one sentence. If it cannot be named, it is not a class yet
 - Finds the substrate that admits new members: convention-synced artifacts, strings where closed sets belong, state kept in prose, hand-typed rituals
-- Climbs as close to rung 1 as the task allows and ships it. A lower-rung fallback ships only with the more durable rung's gap named and tracked
+- Climbs as close to rung 1 as the task allows and ships it, proposing a test or structure of a kind the task did not ask for and building it only on the owner's word. A lower-rung fallback ships only with the more durable rung's gap named and tracked, and a rule of absence at rung 3 has none
 - Audits every deletion of a rule, guard, or check (Chesterton's Fence): each maps to a successor covering its class or a deliberate cut with its reason recorded in the change, or nothing lands
 - Pairs with [`/rubber-duck-review`](../rubber-duck-review/): its Review Criteria join every second-opinion pass. They ask which rung a fix sits on and whether a more durable rung was reachable
 - Hands type-level mechanics (closed unions, branded types, typestate) to [`/no-invalid-states`](../no-invalid-states/)

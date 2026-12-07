@@ -24,7 +24,7 @@ A systemic problem gets a root fix that makes recurrence impossible, never only 
 
 ### Guard what passes the floor
 
-A problem that passes the `/never-twice` floor's judgment ships with the highest reachable rung: a type or structure that makes the state impossible, else a test, tripwire, or pipeline fix (or a proposal to the user when the pipeline is out of reach), else a written rule recorded as debt. Full detail: `references/design.md`.
+A problem that passes the `/never-twice` floor's judgment ships with the highest rung reachable within the task's scope: a type or structure that makes the state impossible, else a test, tripwire, or pipeline fix (or a proposal to the user when the pipeline is out of reach), else a written rule, recorded as debt unless the ladder lands it there by design (a rule of absence). Full detail: `references/design.md`.
 
 ### General-purpose over special-case
 
@@ -148,8 +148,8 @@ Anything a human skims uses scannable structure: paragraphs of 1 to 3 sentences,
 
 ## Review Criteria
 
-- Instance-only fixes, once the problem passes the `/never-twice` floor's judgment: does the change prevent recurrence (test, type, tooling), or just patch the case at hand?
-- A problem past the `/never-twice` floor's judgment fixed again without the highest reachable rung: a type or structure, a test, tripwire, or pipeline fix, a proposal to the user when the pipeline is out of reach, or, when none is possible, a written rule recorded as debt.
+- Instance-only fixes, once the problem passes the `/never-twice` floor's judgment: does the change hold a rung of its ladder (a type, a test or tooling, a loaded rule), or just patch the case at hand?
+- A problem past the `/never-twice` floor's judgment fixed again without the highest rung reachable within the task's scope: a type or structure, a test, tripwire, or pipeline fix, a proposal to the user when the pipeline is out of reach, or, when none is possible, a written rule, recorded as debt unless the ladder lands it there by design (a rule of absence).
 - Tests that assert only a shape, a type, or that something exists.
 - Hand-written test functions that differ only along one input axis and should be one parametrized case list.
 - A guard test never seen failing on the bug it guards.
