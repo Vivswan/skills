@@ -18,6 +18,7 @@
  *   codex-acp alone on PATH      -> no codex to probe read as a working sandbox: the codex the adapter bundles is probed instead
  *   a fact lives on a provider's page -> review rounds passed a header-case bug: every codex launch asks for its live web search, --network opens its shell
  *   codex trusts the copy's directory -> one trust table per review piled up in config.toml: the launcher removes its own on exit
+ *   the template denies the shell network -> a codex with no web search tool never asks for it in the copy: the copy-mode prompt says how, by why the copy was taken
  */
 
 import { type SpawnSyncOptions, spawn, spawnSync } from "node:child_process";
@@ -437,16 +438,27 @@ type CopyEnv = NodeJS.ProcessEnv & { CODEX_HOME: string };
  * path alone (an absolute symlink into the real checkout is the exception),
  * and dies with the review. The copy is taken when codex's sandbox cannot
  * start, or by choice under --network, for a shell that reaches the network;
- * `reason` says which. The report and the launch record name the mode. */
+ * `cause` says which and keys the prompt's notice, `reason` says it in words.
+ * The report and the launch record name the mode. */
 type Launch =
   | { sandbox: "read-only" }
   | {
       sandbox: "copy";
+      cause: CopyCause;
       reason: string;
       root: string;
       subdir: string;
       env: CopyEnv;
     };
+
+/** Why codex reviews the snapshot copy: --network asked for it over a working sandbox, or the sandbox cannot start. */
+type CopyCause = "network" | "no-sandbox";
+
+/** What the copy mode tells the reviewer, by cause. */
+interface CopyReason {
+  cause: CopyCause;
+  reason: string;
+}
 
 const SANDBOX_PROBE_TIMEOUT_MS = 15000;
 const BWRAP_REFUSAL = /^bwrap: .*$/m;
@@ -490,11 +502,13 @@ function sandboxRefusal(): string | null {
 
 /** Why codex reviews the snapshot copy, or null for its own sandbox: --network asks for it, else the sandbox's
  * refusal to start says so. */
-function copyReason(network: boolean): string | null {
-  if (network) return NETWORK_REASON;
+function copyReason(network: boolean): CopyReason | null {
+  if (network) return { cause: "network", reason: NETWORK_REASON };
 
   const refusal = sandboxRefusal();
-  return refusal === null ? null : `codex sandbox unavailable (${refusal})`;
+  if (refusal === null) return null;
+
+  return { cause: "no-sandbox", reason: `codex sandbox unavailable (${refusal})` };
 }
 
 /** `path` absolute as codex absolutizes a relative CODEX_HOME: from the launcher's cwd, never the copy's, and
@@ -557,8 +571,9 @@ function planLaunch(tool: Tool, network: boolean): Launch {
   }
   if (tool !== "codex") return { sandbox: "read-only" };
 
-  const reason = copyReason(network);
-  if (reason === null) return { sandbox: "read-only" };
+  const why = copyReason(network);
+  if (why === null) return { sandbox: "read-only" };
+  const { cause, reason } = why;
 
   const toplevel = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     stdio: ["ignore", "pipe", "ignore"],
@@ -575,7 +590,7 @@ function planLaunch(tool: Tool, network: boolean): Launch {
   const rel = relative(root, realpathSync(process.cwd()));
   const outside = rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
   const subdir = outside ? "" : rel;
-  return { sandbox: "copy", reason, root, subdir, env: copyEnvironment() };
+  return { sandbox: "copy", cause, reason, root, subdir, env: copyEnvironment() };
 }
 
 /** A kill of this process reaches the reviewer, so neither it nor its copy
@@ -1481,6 +1496,30 @@ function deliveryFor(tool: Tool, fullPrompt: string): Delivery | null {
   return tool === "copilot" ? argvDelivery(tool, fullPrompt) : null;
 }
 
+/** The one sentence copy mode adds after the driver's prompt, by cause: the reviewer prompt's default denies
+ * the shell network, and the copy policy grants the network a command asks for, in the one way that works
+ * there. The adapter's read-only mode runs a plain command with networkAccess false under a working sandbox,
+ * so a network grant for the turn opens it; where the sandbox cannot start, a sandboxed command dies at
+ * bubblewrap, grant or not, and only a run with escalated permissions outside the sandbox gets through. */
+const COPY_MODE_NOTICE: Record<CopyCause, string> = {
+  network:
+    "Your shell reaches the network in this review once you ask: request network through your sandbox permissions, which the launcher grants; " +
+    "with no web search tool, do so for the `curl` that reads the documentation page, then cite the page.",
+  "no-sandbox":
+    "Your shell cannot run inside codex's sandbox in this review (it fails to start), so run a command with escalated permissions, outside the sandbox, which the launcher grants; " +
+    "with no web search tool, run the `curl` that reads the documentation page that way, then cite the page.",
+};
+
+/** The prompt as the reviewer receives it: the driver's text, then the companion criteria. In copy mode the
+ * notice for the cause sits between them: a codex with no web search tool (a use_responses_lite model on a
+ * provider without standalone search) has no other way to a provider's page. */
+function reviewPrompt(prompt: string, launch: Launch, criteria: Criteria[]): string {
+  if (launch.sandbox !== "copy") return withCriteria(prompt, criteria);
+
+  const told = `${prompt.trimEnd()}\n\n${COPY_MODE_NOTICE[launch.cause]}\n`;
+  return withCriteria(told, criteria);
+}
+
 /** The reviewer run in this process: the foreground run that prints the verdict, or under `--capture` the
  * detached monitor's silent one. */
 function runInThisProcess(
@@ -1495,7 +1534,7 @@ function runInThisProcess(
     tool,
   );
   // The snapshot lives and dies with the capture; the caller's own prompt file stays theirs.
-  const fullPrompt = withCriteria(prompt, rules.criteria);
+  const fullPrompt = reviewPrompt(prompt, launch, rules.criteria);
   const promptSnapshot = join(scratch.dir, "prompt.txt");
   writeFileSync(promptSnapshot, fullPrompt);
   const reviewer: Reviewer = {
