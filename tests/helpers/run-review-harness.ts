@@ -8,6 +8,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -99,7 +100,7 @@ export interface Launched {
   /** A repository snapshot still at <scratch>/repo at exit: the copy must die with the review. */
   copyLeft: boolean;
 
-  /** The capture the launcher named, in its report or its failure's `kept at` line, still existed at exit. */
+  /** What the launcher left existed at exit: a parsed report's capture file, else a scratch dir of this launch or of an earlier --background one. */
   captureKept: boolean;
 
   /** A report parsed from stdout, which `report()` returns. */
@@ -159,6 +160,13 @@ export function inheritedEnv(): Record<string, string | undefined> {
   );
 }
 
+/** The launcher's review scratch dirs under `root`, `rubber-duck-*`; never a `prepare`-minted `rubber-duck-prompt-*`. */
+function scratchDirs(root: string): string[] {
+  return readdirSync(root).filter(
+    (name) => name.startsWith("rubber-duck-") && !name.startsWith("rubber-duck-prompt-"),
+  );
+}
+
 /** Removes a scratch directory the launcher kept, once it exists and sits under the test's TMPDIR: one outside
  * it is a bug in the launcher or in this harness, named, never swept. */
 function sweepKept(dir: string): void {
@@ -193,6 +201,10 @@ export function runReviewHarness(temp: TempDirs, prefix: string): RunReviewHarne
 
   let launches = 0;
 
+  // The scratch dirs --background launches made, for the next launch to sweep. A test's own `rubber-duck-*`
+  // fixtures under TMPDIR were never made by a launch, so they stay.
+  const pending = new Set<string>();
+
   function sweepAfterSuite(dir: string): void {
     swept.defer(() => rmSync(dir, { recursive: true, force: true }));
   }
@@ -210,12 +222,38 @@ export function runReviewHarness(temp: TempDirs, prefix: string): RunReviewHarne
     return file;
   }
 
+  /** Takes the dirs this launch leaves to the sweep, `pending` drained into them: the entries new under `root`
+   * since `before`, what earlier --background launches left, and a parsed report's own capture, those that still
+   * exist (a test may have swept its own). A --background launch's new entries go to `pending` instead: its monitor
+   * is still writing there, and the next launch outlives it. */
+  function takeScratchForSweep(
+    root: string,
+    before: Set<string>,
+    args: readonly string[],
+    report: Report | null,
+  ): string[] {
+    const made = scratchDirs(root).filter((name) => !before.has(name));
+    const owned = new Set(pending);
+    pending.clear();
+
+    const keep = args.includes("--background") ? pending : owned;
+    for (const name of made) keep.add(join(root, name));
+    if (report !== null) owned.add(dirname(report.capture));
+
+    return [...owned].filter((dir) => existsSync(dir));
+  }
+
   function launch({ args, env = {}, path, cwd, script = SCRIPT, scenario }: Launch): Launched {
     launches += 1;
     const violations = join(binDir, `violations-${launches}`);
     const promptCopy = join(binDir, `prompt-copy-${launches}`);
     const scenarioFile = join(binDir, `scenario-${launches}.json`);
     if (scenario !== undefined) writeFileSync(scenarioFile, JSON.stringify(scenario));
+
+    // The launcher makes its scratch dir with mkdtemp under TMPDIR, so the entry new after the launch is this
+    // launch's. Its prose names the capture in two shapes, and no one pattern read both.
+    const root = env.TMPDIR ?? tmpdir();
+    const before = new Set(scratchDirs(root));
 
     // process.execPath is absolute, so the script launches even when PATH is reduced to the stub dir (the
     // missing-binary scenario).
@@ -235,28 +273,21 @@ export function runReviewHarness(temp: TempDirs, prefix: string): RunReviewHarne
     });
     expect(existsSync(violations) ? readFileSync(violations, "utf-8") : "").toBe("");
 
-    // Every review run keeps its scratch dir for inspection: a success names the capture in its report, a
-    // failure in its message. Both are swept, the snapshot copy's survival read first: copy mode keeps it at
-    // <scratch>/repo only while the reviewer runs. The failure's path runs to the closing parentheses of its
-    // line: a class that stopped at the first `)` cut a TMPDIR holding one short, and the sweep reached its parent.
     const stdout = result.stdout.toString();
     const stderr = result.stderr.toString();
-    const kept = / kept at (.+?)\)+$/m.exec(stderr)?.[1];
-    let copyLeft = false;
-    let captureKept = false;
-    if (kept !== undefined) {
-      captureKept = existsSync(kept);
-      copyLeft = existsSync(join(dirname(kept), "repo"));
-      sweepKept(dirname(kept));
-    }
-
     let report: Report | null = null;
-    if (result.exitCode === 0 && stdout.startsWith("{")) {
-      report = JSON.parse(stdout) as Report;
+    if (result.exitCode === 0 && stdout.startsWith("{")) report = JSON.parse(stdout) as Report;
+
+    // Every review run keeps its scratch dir for inspection, and the harness sweeps what its launches made, the
+    // snapshot copy's survival read first: copy mode keeps it at <scratch>/repo only while the reviewer runs.
+    const owned = takeScratchForSweep(root, before, args, report);
+    let captureKept = owned.length > 0;
+    let copyLeft = owned.some((dir) => existsSync(join(dir, "repo")));
+    if (report !== null) {
       captureKept = existsSync(report.capture);
       copyLeft = existsSync(join(dirname(report.capture), "repo"));
-      sweepKept(dirname(report.capture));
     }
+    for (const dir of owned) sweepKept(dir);
 
     return {
       code: result.exitCode,

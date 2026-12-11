@@ -987,12 +987,18 @@ describe("run-review.mts", () => {
     }
   });
 
-  test("a verdict from a CLI reviewer that exited non-zero still fails", () => {
+  test("a verdict from a CLI reviewer that exited non-zero still fails, and its scratch dir is swept all the same", () => {
+    // The launcher's line names two kept files here, and a read of the line found neither: the scratch dir leaked.
+    const scratch = (): string[] =>
+      readdirSync(tmpdir()).filter((name) => name.startsWith("rubber-duck-"));
+    const before = scratch();
     const r = run(["copilot", promptFile], { STUB_EXIT: "3" });
     expectFailure(r, {
       code: 1,
       stderr: "review FAILED - relaunch (reviewer status: 3 (stderr kept at",
     });
+    expect(scratch()).toEqual(before);
+    expect(r.captureKept).toBe(true);
   });
 
   test("a missing reviewer binary exits 2, not 1, and for an ACP reviewer the binary is its adapter", () => {
@@ -1749,6 +1755,8 @@ describe("run-review.mts", () => {
     for (const { id, args, message } of cases) {
       const r = run(args);
       expectFailure(r, { code: 2, stderr: message }, id);
+      // No scratch dir behind a usage error, and none left over from an earlier test that swept its own.
+      expect(r.captureKept, id).toBe(false);
     }
   });
 
@@ -2285,28 +2293,25 @@ describe("run-review.mts", () => {
     expect(r.report().verdict).toEqual(CODEX_VERDICT);
   }, 15000);
 
-  test("--background records a stall as the run's status, so --extract --wait fails at once instead of waiting out --timeout", () => {
+  test("--background records a stall as the run's status, so --extract --wait fails at once instead of waiting out --timeout, and the harness sweeps the capture the monitor left", () => {
     const pidFile = join(binDir, "stall-bg-pids");
     const launch = run(["codex", promptFile, "--background", "--stall", "1"], {
       STUB_MODE: "stall",
       STUB_PID_FILE: pidFile,
     });
     expect(launch.code).toBe(0);
+    const outputFile = backgroundOutputFile(launch.stdout);
     const started = Date.now();
-    const r = run([
-      "codex",
-      "--extract",
-      "--wait",
-      backgroundOutputFile(launch.stdout),
-      "--timeout",
-      "600",
-    ]);
+    const r = run(["codex", "--extract", "--wait", outputFile, "--timeout", "600"]);
     expect(Date.now() - started).toBeLessThan(30000);
     expectFailure(r, {
       code: 1,
       stderr: "review FAILED - relaunch (stalled: no stream event for 1 s",
     });
     for (const pid of stubPids(pidFile)) expectGone(pid);
+    // The dir pre-dates the extract call: a sweep that read only this call's new entries left it.
+    expect(existsSync(dirname(outputFile))).toBe(false);
+    expect(r.captureKept).toBe(true);
   }, 40000);
 
   test("--stall rejects a non-number and a delay past the 32-bit timer limit, and is refused on --extract", () => {
@@ -2454,7 +2459,7 @@ describe("run-review.mts", () => {
     }
   });
 
-  test("--extract fails a background run whose CLI reviewer exited non-zero", () => {
+  test("--extract fails a background run whose CLI reviewer exited non-zero, and the harness sweeps the capture the monitor left", () => {
     const r = run(["copilot", promptFile, "--background"], { STUB_EXIT: "3" });
     expect(r.code).toBe(0);
     const outputFile = backgroundOutputFile(r.stdout);
@@ -2462,8 +2467,10 @@ describe("run-review.mts", () => {
     const extracted = run(["copilot", "--extract", outputFile]);
     expect(extracted.code).toBe(1);
     expect(extracted.stderr).toContain("recorded reviewer status: 3");
-    // Positive control for the kept-output suffix: the stream is still there.
+    // Positive control for the kept-output suffix: the stream was still there when the launcher returned.
     expect(extracted.stderr).toContain(`output kept at ${outputFile}`);
+    expect(existsSync(dirname(outputFile))).toBe(false);
+    expect(extracted.captureKept).toBe(true);
   });
 
   test("a capture whose last line was cut mid-write fails the review even after a stop line", () => {
