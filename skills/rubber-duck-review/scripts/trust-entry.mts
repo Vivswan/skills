@@ -3,11 +3,14 @@
 // into its config.toml, keyed by the git root of that directory (else the directory itself), so reviews of
 // copies leave tables for directories that no longer exist. The launcher removes its own on exit: the tables
 // whose keys are exactly the copy's root and the session's directory inside it, leaving every other byte of
-// the file as it was. run-review.mts calls it where the copy is removed.
+// the file as it was. Reviews run in parallel and settle together, so the edit runs under a lock beside the
+// file. run-review.mts calls it where the copy is removed.
 
 import {
   chmodSync,
   closeSync,
+  fstatSync,
+  linkSync,
   openSync,
   readFileSync,
   realpathSync,
@@ -16,32 +19,43 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-/** A table header's line: where the table before it ends, and the one line a key is read from. */
+/** Where a table header's line is: the end of the table before it, and the one line a key is read from. */
 const TABLE_HEADER = /^\s*\[/;
 
-/** A line of a table's body as codex writes it: a key and its value. A blank or a comment line is the next
- * item's prefix in toml_edit's reading, never the body's. */
+/** A key line of a table's body: toml_edit counts a blank or a comment line as the next item's prefix. */
 const BODY_LINE = /^\s*[^\s#[]/;
 
-/** The file's text byte for byte: a byte that is not UTF-8 is refused, where a lenient decode would rewrite it
- * as U+FFFD, and a BOM stays in place. */
+/** Each line with its own ending, LF or CRLF, so a splice keeps every kept line's bytes in a file of either or both. */
+const LINES = /[^\n]*\n|[^\n]+$/g;
+
+/** The one blank line toml_edit puts before a table it appends, LF or CRLF; a line of spaces or tabs is content. */
+const BLANK_LINE = /^\r?\n$/;
+
+/** The byte order mark as decoded: no line's, so a table on the first line takes none of it along. */
+const BOM = "\uFEFF";
+
+/** The file's text byte for byte: a byte that is not UTF-8 is refused rather than rewritten as U+FFFD, and a BOM stays. */
 const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/** The waits between attempts on a sibling's lock, doubling; their sum outlasts LOCK_STALE_MS, so a lock nobody releases is taken over before a waiter gives up. */
+const LOCK_WAITS_MS = [5, 10, 20, 40, 80, 160, 320, 640, 1280, 2560, 5120, 5120];
+
+/** A lock unreleased this long is a dead holder's and is taken over: the edit it guards takes milliseconds. */
+const LOCK_STALE_MS = 10_000;
 
 type Toml = Record<string, unknown>;
 
-function isTable(value: unknown): value is Toml {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+/** The lock this run created: its path and the inode there, so the release unlinks that one alone. */
+interface HeldLock {
+  path: string;
+  ino: number;
 }
 
-/** The config codex reads: `$CODEX_HOME/config.toml` when the variable is set and not empty, else
- * `~/.codex/config.toml`. The launcher hands CODEX_HOME over canonical, as codex resolves it. */
-function codexConfigPath(env: NodeJS.ProcessEnv): string {
-  const home = env.CODEX_HOME ? env.CODEX_HOME : join(homedir(), ".codex");
-  return join(home, "config.toml");
+function isTable(value: unknown): value is Toml {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The project a header line names, decoded by the TOML parser itself whatever the key's spelling; null for
@@ -83,24 +97,31 @@ function expectedWithout(text: string, root: string): Toml | null {
   return comparable(document);
 }
 
+/** The lines of the table headed at `header`, as toml_edit appended them: the blank line before the header, the
+ * header, and the key lines under it. A comment or a blank line after those is the next item's or the file's. */
+function tableSpan(lines: readonly string[], header: number): { start: number; end: number } {
+  const blankBefore = header > 0 && BLANK_LINE.test(lines[header - 1] as string);
+  let end = header + 1;
+  while (end < lines.length && BODY_LINE.test(lines[end] as string)) end += 1;
+  return { start: blankBefore ? header - 1 : header, end };
+}
+
 /** The config text without the `[projects."<root>"]` table, or null when it holds none. The span cut is what
- * toml_edit appended for it: the blank line before the header, the header, and the key lines under it. A
- * comment or a blank line after those is the next item's or the file's and stays, as does every other byte.
- * The result must parse to the document without that one table, else the candidate was a header-shaped line
- * inside a string; with no candidate left the edit is refused by a throw naming the root. */
+ * toml_edit appended for it, each line with its own ending, so a CRLF file stays CRLF and a BOM stays where it
+ * is, as does every other byte. The result must parse to the document without that one table, else the
+ * candidate was a header-shaped line inside a string; with no candidate left the edit is refused by a throw
+ * naming the root. */
 export function withoutProjectTable(text: string, root: string): string | null {
   const expected = expectedWithout(text, root);
   if (expected === null) return null;
 
-  const lines = text.split("\n");
+  const bom = text.startsWith(BOM) ? BOM : "";
+  const lines = text.slice(bom.length).match(LINES) ?? [];
   for (let header = 0; header < lines.length; header += 1) {
     if (projectKey(lines[header] as string) !== root) continue;
 
-    const blankBefore = header > 0 && (lines[header - 1] as string).trim() === "";
-    const start = blankBefore ? header - 1 : header;
-    let end = header + 1;
-    while (end < lines.length && BODY_LINE.test(lines[end] as string)) end += 1;
-    const edited = [...lines.slice(0, start), ...lines.slice(end)].join("\n");
+    const { start, end } = tableSpan(lines, header);
+    const edited = `${bom}${lines.slice(0, start).join("")}${lines.slice(end).join("")}`;
     try {
       if (isDeepStrictEqual(comparable(Bun.TOML.parse(edited) as Toml), expected)) return edited;
     } catch {
@@ -157,44 +178,125 @@ function replaceFile(file: string, text: string, mode: number): void {
   }
 }
 
-/** Removes the trust entries codex persisted for `roots`, the snapshot copy's own directories, from the
- * config file the adapter read under `env`, and says so through `warn`, one line per entry removed. An absent
- * file or absent entries are nothing to do. The file is rewritten once, through a symlink to where it points,
- * so a config kept as a link stays one. A file the launcher cannot read or edit safely is left as it was and
+/** How long the lock has stood, in milliseconds; 0 once it is gone (released between an attempt and this stat). */
+function lockAge(lock: string): number {
+  try {
+    return Date.now() - statSync(lock).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/** Takes a lock judged stale over. The lock is renamed to a name of this run's first, so one taker alone gets the
+ * inode the others stat'd (the rest get ENOENT and try again), and only the renamed file is judged and unlinked.
+ * One fresh after all was a live holder's, re-created between the stat and the rename: it is linked back under the
+ * lock's name where that is still free, since a free name during the holder's edit would let the next creator
+ * overlap it. A holder that released in between leaves the linked-back lock an orphan, which is safe: the waits in
+ * acquireLock outlast LOCK_STALE_MS, so the orphan goes stale and is taken over before any waiter gives up. */
+function takeOverStale(lock: string): void {
+  const taken = `${lock}.${process.pid}.stale`;
+  try {
+    renameSync(lock, taken);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+
+  if (lockAge(taken) <= LOCK_STALE_MS) {
+    try {
+      linkSync(taken, lock);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+  rmSync(taken, { force: true });
+}
+
+/** The lock beside `file`, held by exclusive create for one read, edit, and rename: two reviews settling together
+ * would each write the other's table back from a stale read without it. A sibling's lock is waited on with the
+ * doubling waits, a stale one is taken over, and the waits spent is a throw naming the lock. The inode created is
+ * kept, so the release unlinks that lock alone. */
+function acquireLock(file: string): HeldLock {
+  const lock = `${file}.rubber-duck-lock`;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const fd = openSync(lock, "wx");
+      try {
+        return { path: lock, ino: fstatSync(fd).ino };
+      } finally {
+        closeSync(fd);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+
+    if (lockAge(lock) > LOCK_STALE_MS) {
+      takeOverStale(lock);
+      continue;
+    }
+
+    const wait = LOCK_WAITS_MS[attempt];
+    if (wait === undefined) throw new Error(`another cleanup holds ${lock}`);
+    Bun.sleepSync(wait);
+  }
+}
+
+/** Releases `held` where the file under its path is still the one this run created; one another run put there
+ * since is that run's to release. */
+function releaseLock(held: HeldLock): void {
+  const current = statSync(held.path, { throwIfNoEntry: false });
+  if (current?.ino === held.ino) rmSync(held.path, { force: true });
+}
+
+/** The tables of `roots` taken out of `file` under its lock, and which those were. The stat and the read wait for
+ * the lock, so the edit is of what the sibling before us left. A path that is no regular file is refused before
+ * any read: a FIFO would hold the read, and the settling run with it, for good. */
+function removeTablesLocked(file: string, roots: readonly string[]): string[] {
+  const held = acquireLock(file);
+  try {
+    const stat = statSync(file);
+    if (!stat.isFile()) throw new Error(`not a regular file: ${file}`);
+
+    const text = UTF8.decode(readFileSync(file));
+    const edit = withoutProjectTables(text, roots);
+    if (edit.removed.length > 0) replaceFile(file, edit.text, stat.mode & 0o7777);
+    return edit.removed;
+  } finally {
+    releaseLock(held);
+  }
+}
+
+/** Removes the trust entries codex persisted for `roots`, the snapshot copy's own directories, from the config in
+ * `codexHome`, the home the adapter ran under, and says so through `warn`, one line per entry removed. An absent
+ * file or absent entries are nothing to do. The file is rewritten once, through a symlink to where it points, so
+ * a config kept as a link stays one. A file the launcher cannot read or edit safely is left as it was and
  * reported. Nothing here throws: the run is settling, and its verdict never turns on this. */
 export function removeTrustEntries(
   roots: readonly string[],
-  env: NodeJS.ProcessEnv,
+  codexHome: string,
   warn: (line: string) => void,
 ): void {
-  const path = codexConfigPath(env);
+  const path = join(codexHome, "config.toml");
   const leftInPlace = (reason: unknown) => {
     const detail = reason instanceof Error ? reason.message : String(reason);
     warn(`trust entry for ${roots.join(" and ")} left in place: ${detail}`);
   };
 
   let file: string;
-  let text: string;
-  let mode: number;
   try {
     file = realpathSync(path);
-    text = UTF8.decode(readFileSync(file));
-    mode = statSync(file).mode & 0o7777;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") leftInPlace(error);
     return;
   }
 
-  let edit: { text: string; removed: string[] };
+  let removed: string[];
   try {
-    edit = withoutProjectTables(text, roots);
-    if (edit.removed.length === 0) return;
-
-    replaceFile(file, edit.text, mode);
+    removed = removeTablesLocked(file, roots);
   } catch (error) {
     leftInPlace(error);
     return;
   }
 
-  for (const root of edit.removed) warn(`trust entry for ${root} removed from ${path}`);
+  for (const root of removed) warn(`trust entry for ${root} removed from ${path}`);
 }

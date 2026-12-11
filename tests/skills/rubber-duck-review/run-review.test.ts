@@ -1405,19 +1405,6 @@ describe("run-review.mts", () => {
     );
   });
 
-  test("an empty CODEX_HOME stays empty: codex reads it as unset", () => {
-    const repo = fixtureRepo();
-    const reportFile = join(binDir, "cwd-report-codex-home-empty");
-    const r = run(
-      ["codex", promptFile],
-      { STUB_SANDBOX: "bwrap", STUB_CWD_REPORT: reportFile, CODEX_HOME: "" },
-      undefined,
-      repo,
-    );
-    expect(r.code).toBe(0);
-    expect(cwdReport(reportFile).codexHome).toBe("");
-  });
-
   test("ORIG_HEAD travels with the snapshot, so the tip before a reset or rebase resolves as a diff base in the copy", () => {
     const repo = fixtureRepo();
     git(repo, "reset", "-q", "--soft", "HEAD");
@@ -1614,23 +1601,56 @@ describe("run-review.mts", () => {
     );
   });
 
-  test("without a CODEX_HOME the config is ~/.codex/config.toml, as codex finds it: the entry goes from there", () => {
+  test("with CODEX_HOME unset or empty the config is ~/.codex/config.toml, as codex finds it, built lexically from HOME and made where missing, resolved once from the launcher's cwd for the adapter and the cleanup alike: a relative HOME, an absolute one, an empty CODEX_HOME, a HOME through a symlink and .., and a home with no .codex yet all put the entry there and take it out again", () => {
     const repo = fixtureRepo();
-    const home = temp.dir("run-review-home-trust-");
-    const config = join(home, ".codex", "config.toml");
-    mkdirSync(dirname(config));
-    const before = 'model = "gpt-5"\n';
-    writeFileSync(config, before);
-    const r = run(
-      ["codex", promptFile],
-      { STUB_SANDBOX: "bwrap", STUB_PERSIST_TRUST: "1", CODEX_HOME: "", HOME: home },
-      undefined,
-      repo,
-    );
-    expect(r.code).toBe(0);
-    expect(r.stderr).toMatch(/trust entry for \S+\/rubber-duck-[^/]+\/repo removed from /);
-    expect(readFileSync(config, "utf-8")).toBe(before);
-  });
+    const cases: [string, (home: string) => Record<string, string>, boolean][] = [
+      ["relative HOME", (home) => ({ HOME: relative(repo, home) }), true],
+      ["absolute HOME", (home) => ({ HOME: home }), true],
+      ["empty CODEX_HOME", (home) => ({ HOME: home, CODEX_HOME: "" }), true],
+      ["HOME through a symlink and ..", (home) => ({ HOME: `${home}/link/..` }), true],
+      ["relative HOME without a .codex yet", (home) => ({ HOME: relative(repo, home) }), false],
+    ];
+    for (const [id, env, madeBefore] of cases) {
+      const home = temp.dir("run-review-home-trust-");
+      const config = join(home, ".codex", "config.toml");
+      const before = madeBefore ? 'model = "gpt-5"\n' : "";
+      if (madeBefore) {
+        mkdirSync(dirname(config));
+        writeFileSync(config, before);
+      }
+      // A link out of the home, with a codex home of its own where it points: codex drops `link/..` lexically
+      // and stays in this home, so the launcher must too.
+      const elsewhere = temp.dir("run-review-elsewhere-");
+      const otherConfig = join(elsewhere, ".codex", "config.toml");
+      mkdirSync(join(elsewhere, "nested"));
+      mkdirSync(dirname(otherConfig));
+      writeFileSync(otherConfig, 'model = "other"\n');
+      symlinkSync(join(elsewhere, "nested"), join(home, "link"));
+      const reportFile = join(binDir, `cwd-report-home-${id.replaceAll(/[ .]+/g, "-")}`);
+      const r = run(
+        ["codex", promptFile],
+        {
+          STUB_SANDBOX: "bwrap",
+          STUB_PERSIST_TRUST: "1",
+          STUB_CWD_REPORT: reportFile,
+          ...env(home),
+        },
+        undefined,
+        repo,
+      );
+      expect(r.code, id).toBe(0);
+      expect(cwdReport(reportFile).codexHome, id).toBe(realpathSync(dirname(config)));
+      expect(r.stderr, id).toMatch(/trust entry for \S+\/rubber-duck-[^/]+\/repo removed from /);
+      expect(
+        {
+          text: readFileSync(config, "utf-8"),
+          made: madeBefore ? null : statSync(dirname(config)).mode & 0o777,
+          other: readFileSync(otherConfig, "utf-8"),
+        },
+        id,
+      ).toEqual({ text: before, made: madeBefore ? null : 0o700, other: 'model = "other"\n' });
+    }
+  }, 30000);
 
   test("copy mode drops every GIT_* variable, so the reviewer's git reads the copy, not the checkout", () => {
     const repo = fixtureRepo();
