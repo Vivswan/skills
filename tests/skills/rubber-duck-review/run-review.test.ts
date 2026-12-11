@@ -121,7 +121,7 @@ const ACP_STOP_LINE = JSON.stringify({ event: "stop", stopReason: "end_turn" });
 /** codex on PATH for the sandbox probe alone; STUB_SANDBOX=bwrap plays a container whose AppArmor profile denies bubblewrap's mount propagation. */
 const FAKE_CODEX = `#!/usr/bin/env bash
 violate() { echo "$*" >> "\${STUB_VIOLATIONS}"; }
-if [ "$1 $2 $3" = "sandbox -- true" ] && [ "$#" -eq 3 ]; then
+if [ "$1 $2 $3 $4 $5" = "sandbox --permissions-profile :read-only -- true" ] && [ "$#" -eq 5 ]; then
   if [ "\${STUB_SANDBOX:-ok}" = "bwrap" ]; then
     echo 'bwrap: Failed to make / slave: Permission denied' >&2; exit 1
   fi
@@ -481,7 +481,7 @@ exec "${REAL_GIT}" "$@"
 const FAKE_BUNDLED_CODEX = `#!/usr/bin/env bun
 // The codex the adapter bundles, found under a node_modules above the adapter: it answers the sandbox probe alone,
 // as the codex on PATH does, by STUB_SANDBOX.
-if (process.argv.slice(2).join(" ") !== "sandbox -- true") process.exit(64);
+if (process.argv.slice(2).join(" ") !== "sandbox --permissions-profile :read-only -- true") process.exit(64);
 if (process.env.STUB_SANDBOX === "bwrap") {
   console.error("bwrap: Failed to make / slave: Permission denied");
   process.exit(1);

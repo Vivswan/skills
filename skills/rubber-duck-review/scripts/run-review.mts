@@ -66,7 +66,8 @@ const USAGE = [
   "scratch (rubber-duck-*) lives under the OS tmp dir for 24 hours, finished reviews the newest 100 at most; prepare and a launch purge the rest, and the count never takes a review still running",
   "codex whose bubblewrap sandbox cannot start reviews a snapshot copy of the repository inside its scratch dir, where the commands it asks to run are allowed; under a working sandbox only reads and searches are",
   "codex's web search: every launch sets CODEX_CONFIG to web_search = live merged over the caller's own (a JSON object the adapter folds into the session config; unset or blank is none, and not JSON or not an object is a usage error)",
-  "--network reviews the snapshot copy by choice, so codex's shell reaches the network (curl, an API read); codex alone, since claude's plan mode has its web tools and copilot cannot reach the network",
+  "--network reviews the snapshot copy by choice, so codex's shell reaches the network (curl, an API read); codex alone, since claude's plan mode has its web tools and copilot cannot reach the network; " +
+    "the sandbox probe still runs, and its refusal picks the prompt's notice",
   "a reviewer silent for --stall seconds (default 900) is killed with its process group and the review fails as stalled: no stream event for <n> s",
   "prints: the JSON report (verdict, tool_calls, capture, trajectory, and sandbox only when codex reviewed the snapshot copy); --background prints output-file: <path> and pid: <n>",
   "exits: 0 verdict printed, or a --background launch started (its verdict comes via --extract);",
@@ -460,9 +461,14 @@ interface CopyReason {
   reason: string;
 }
 
+/** The probe names the review's own profile (the long flag: codex 0.138 knows no -P): a home whose default_permissions is :danger-full-access passes a bare probe with no sandbox at all. */
+const SANDBOX_PROBE_ARGS = ["sandbox", "--permissions-profile", ":read-only", "--", "true"];
+
+/** A probe past this reads as no refusal, so a hung codex keeps the sandboxed launch. */
 const SANDBOX_PROBE_TIMEOUT_MS = 15000;
+
+/** The line a container that denies mount propagation prints before bubblewrap runs anything. */
 const BWRAP_REFUSAL = /^bwrap: .*$/m;
-const NETWORK_REASON = "--network asks for shell network, which codex's sandbox refuses";
 
 /** The codex the adapter bundles (codex-acp depends on @openai/codex): its launcher under a node_modules above the
  * adapter's real path, or null where the adapter is not installed or carries none. The walk is the adapter's tree
@@ -491,24 +497,27 @@ function sandboxRefusal(): string | null {
   };
   const read = (probe: ReturnType<typeof spawnSync>): string | null =>
     probe.status === 0 ? null : (BWRAP_REFUSAL.exec(probe.stderr.toString())?.[0] ?? null);
-  const codex = spawnSync("codex", ["sandbox", "--", "true"], options);
+  const codex = spawnSync("codex", SANDBOX_PROBE_ARGS, options);
   if (codex.error === undefined) return read(codex);
   if ((codex.error as NodeJS.ErrnoException).code !== "ENOENT") return null;
   const launcher = adapterCodex();
   if (launcher === null) return null;
-  const bundled = spawnSync(process.execPath, [launcher, "sandbox", "--", "true"], options);
+  const bundled = spawnSync(process.execPath, [launcher, ...SANDBOX_PROBE_ARGS], options);
   return bundled.error === undefined ? read(bundled) : null;
 }
 
-/** Why codex reviews the snapshot copy, or null for its own sandbox: --network asks for it, else the sandbox's
- * refusal to start says so. */
+const NETWORK_REASON = "--network asks for shell network, which codex's sandbox refuses";
+
+/** Why codex reviews the snapshot copy, or null for its own sandbox: a network-only grant still starts bubblewrap,
+ * so a sandbox refusal outranks --network. */
 function copyReason(network: boolean): CopyReason | null {
-  if (network) return { cause: "network", reason: NETWORK_REASON };
-
   const refusal = sandboxRefusal();
-  if (refusal === null) return null;
+  if (refusal !== null) {
+    const asked = network ? "; --network asked too" : "";
+    return { cause: "no-sandbox", reason: `codex sandbox unavailable (${refusal}${asked})` };
+  }
 
-  return { cause: "no-sandbox", reason: `codex sandbox unavailable (${refusal})` };
+  return network ? { cause: "network", reason: NETWORK_REASON } : null;
 }
 
 /** `path` absolute as codex absolutizes a relative CODEX_HOME: from the launcher's cwd, never the copy's, and

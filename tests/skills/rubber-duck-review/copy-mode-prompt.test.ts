@@ -29,10 +29,10 @@ const ACP_STUB = join(ROOT, "tests", "helpers", "acp-agent-stub.ts");
 /** The driver's prompt, naming its target as a pre-commit review does. */
 const PROMPT = "Review only.\nRun `git --no-pager diff --cached` and read the new files.\n";
 
-/** codex on PATH for the sandbox probe alone; STUB_SANDBOX=bwrap plays a container that refuses bubblewrap. */
+/** codex on PATH for the sandbox probe alone, which must name the read-only profile; STUB_SANDBOX=bwrap plays a container that refuses bubblewrap. */
 const FAKE_CODEX = `#!/usr/bin/env bash
 violate() { echo "$*" >> "\${STUB_VIOLATIONS}"; }
-if [ "$1 $2 $3" = "sandbox -- true" ] && [ "$#" -eq 3 ]; then
+if [ "$1 $2 $3 $4 $5" = "sandbox --permissions-profile :read-only -- true" ] && [ "$#" -eq 5 ]; then
   if [ "\${STUB_SANDBOX:-ok}" = "bwrap" ]; then
     echo 'bwrap: Failed to make / slave: Permission denied' >&2; exit 1
   fi
@@ -198,6 +198,7 @@ function launch(tool: AcpTool, flags: readonly string[], env: Record<string, str
   }
   return {
     code: result.exitCode,
+    stderr,
     /** The prompt as the stub received it, "" when no session reached it. */
     delivered: existsSync(promptCopy) ? readFileSync(promptCopy, "utf-8") : "",
     /** The parsed JSON report of a successful review, or a throw. */
@@ -235,37 +236,97 @@ function companionBlock(): string {
   return printed.stdout.toString();
 }
 
+/** One launch and what it must show: the report's confinement, the stderr line naming why the copy was taken (null
+ * for no copy), the text after the notice, and the cause the notice must name (null for no notice). */
+interface Row {
+  id: string;
+  tool: AcpTool;
+  flags: readonly string[];
+  env: Record<string, string>;
+  reportedSandbox: "copy" | undefined;
+  stderrPrefix: string | null;
+  tailAfterNotice: string;
+  cause: CopyCause | null;
+}
+
 describe("the copy-mode prompt", () => {
   test("codex reviewing the snapshot copy is told how to get its curl network, between the driver's prompt and the companion criteria: " +
-    "a network permission request under --network, a run with escalated permissions where bubblewrap cannot start; under its own sandbox and for claude nothing is added", () => {
+    "a network permission request under --network where the sandbox starts, a run with escalated permissions where bubblewrap cannot start, --network or not; " +
+    "under its own sandbox and for claude nothing is added", () => {
     const block = companionBlock();
-    for (const [id, tool, flags, env, sandbox, tail, cause] of [
-      ["bwrap-copy", "codex", [], { STUB_SANDBOX: "bwrap" }, "copy", `\n\n${block}`, "no-sandbox"],
-      ["network-copy", "codex", ["--network"], {}, "copy", `\n\n${block}`, "network"],
-      [
-        "network-copy-no-criteria",
-        "codex",
-        ["--network", "--criteria", "none"],
-        {},
-        "copy",
-        "\n",
-        "network",
-      ],
-      ["sandbox", "codex", [], {}, undefined, block, null],
-      ["claude", "claude", [], {}, undefined, block, null],
-    ] as const satisfies readonly (readonly [
-      string,
-      AcpTool,
-      readonly string[],
-      Record<string, string>,
-      "copy" | undefined,
-      string,
-      CopyCause | null,
-    ])[]) {
-      const r = launch(tool, flags, env);
+    const bwrap = "bwrap: Failed to make / slave: Permission denied";
+    const byChoice =
+      "--network asks for shell network, which codex's sandbox refuses: reviewing a snapshot copy at ";
+    const rows: readonly Row[] = [
+      {
+        id: "bwrap-copy",
+        tool: "codex",
+        flags: [],
+        env: { STUB_SANDBOX: "bwrap" },
+        reportedSandbox: "copy",
+        stderrPrefix: `codex sandbox unavailable (${bwrap}): reviewing a snapshot copy at `,
+        tailAfterNotice: `\n\n${block}`,
+        cause: "no-sandbox",
+      },
+      {
+        id: "network-copy",
+        tool: "codex",
+        flags: ["--network"],
+        env: {},
+        reportedSandbox: "copy",
+        stderrPrefix: byChoice,
+        tailAfterNotice: `\n\n${block}`,
+        cause: "network",
+      },
+      {
+        id: "network-copy-no-criteria",
+        tool: "codex",
+        flags: ["--network", "--criteria", "none"],
+        env: {},
+        reportedSandbox: "copy",
+        stderrPrefix: byChoice,
+        tailAfterNotice: "\n",
+        cause: "network",
+      },
+      {
+        id: "network-bwrap",
+        tool: "codex",
+        flags: ["--network"],
+        env: { STUB_SANDBOX: "bwrap" },
+        reportedSandbox: "copy",
+        stderrPrefix: `codex sandbox unavailable (${bwrap}; --network asked too): reviewing a snapshot copy at `,
+        tailAfterNotice: `\n\n${block}`,
+        cause: "no-sandbox",
+      },
+      {
+        id: "sandbox",
+        tool: "codex",
+        flags: [],
+        env: {},
+        reportedSandbox: undefined,
+        stderrPrefix: null,
+        tailAfterNotice: block,
+        cause: null,
+      },
+      {
+        id: "claude",
+        tool: "claude",
+        flags: [],
+        env: {},
+        reportedSandbox: undefined,
+        stderrPrefix: null,
+        tailAfterNotice: block,
+        cause: null,
+      },
+    ];
+    for (const row of rows) {
+      const { id, cause } = row;
+      const r = launch(row.tool, row.flags, row.env);
       expect(r.code, id).toBe(0);
-      expect(r.report().sandbox, id).toBe(sandbox);
-      const notice = between(r.delivered, tail, id);
+      expect(r.report().sandbox, id).toBe(row.reportedSandbox);
+      if (row.stderrPrefix === null) expect(r.stderr, id).not.toContain("snapshot copy");
+      else expect(r.stderr, id).toContain(row.stderrPrefix);
+      const notice = between(r.delivered, row.tailAfterNotice, id);
       if (cause === null) {
         expect(notice, id).toBe("");
         continue;
