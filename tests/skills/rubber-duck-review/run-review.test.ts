@@ -519,9 +519,9 @@ const emptyBinDir = temp.dir("run-review-nobin-");
 // A reviewer-less PATH still holds bun: the launcher runs its bundle through the bun on PATH.
 symlinkSync(process.execPath, join(emptyBinDir, "bun"));
 
-/** The home every run gets unless its case says otherwise, a codex user's with its `.codex`, so no run reads
- * the caller's own codex home or leaves anything in it. */
+/** A disposable HOME for every run (a codex user's, its `.codex` made below), so no run touches the caller's own codex home. */
 const fixtureHome = temp.dir("run-review-fixture-home-");
+
 mkdirSync(join(fixtureHome, ".codex"));
 
 /** The test process's environment without another suite's STUB_* leftovers, and without the runner's own

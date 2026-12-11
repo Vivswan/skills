@@ -1496,11 +1496,7 @@ function deliveryFor(tool: Tool, fullPrompt: string): Delivery | null {
   return tool === "copilot" ? argvDelivery(tool, fullPrompt) : null;
 }
 
-/** The one sentence copy mode adds after the driver's prompt, by cause: the reviewer prompt's default denies
- * the shell network, and the copy policy grants the network a command asks for, in the one way that works
- * there. The adapter's read-only mode runs a plain command with networkAccess false under a working sandbox,
- * so a network grant for the turn opens it; where the sandbox cannot start, a sandboxed command dies at
- * bubblewrap, grant or not, and only a run with escalated permissions outside the sandbox gets through. */
+/** The one sentence copy mode adds after the driver's prompt, by cause, so a codex with no web search tool still reaches a provider's page. */
 const COPY_MODE_NOTICE: Record<CopyCause, string> = {
   network:
     "Your shell reaches the network in this review once you ask: request network through your sandbox permissions, which the launcher grants; " +
@@ -1510,9 +1506,10 @@ const COPY_MODE_NOTICE: Record<CopyCause, string> = {
     "with no web search tool, run the `curl` that reads the documentation page that way, then cite the page.",
 };
 
-/** The prompt as the reviewer receives it: the driver's text, then the companion criteria. In copy mode the
- * notice for the cause sits between them: a codex with no web search tool (a use_responses_lite model on a
- * provider without standalone search) has no other way to a provider's page. */
+/** The prompt as the reviewer receives it: the driver's text, then the companion criteria, and in copy mode the
+ * cause's notice between them. Under --network the sandbox runs read-only with networkAccess false, and a network
+ * grant for the turn opens it. Where the sandbox cannot start, a sandboxed command dies at bubblewrap, grant or
+ * not, and only a run with escalated permissions outside the sandbox gets through. */
 function reviewPrompt(prompt: string, launch: Launch, criteria: Criteria[]): string {
   if (launch.sandbox !== "copy") return withCriteria(prompt, criteria);
 

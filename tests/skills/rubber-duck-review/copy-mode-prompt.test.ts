@@ -17,10 +17,16 @@ import { ROOT } from "../../../scripts/lib.mts";
 import { git } from "../../helpers/scratch-repo";
 import { tempDirs } from "../../helpers/temp-dirs";
 
+/** The one owner of this file's temp fixtures, swept after the file. */
 const temp = tempDirs();
 
+/** The launcher under test. */
 const SCRIPT = join(ROOT, "skills", "rubber-duck-review", "scripts", "run-review.mts");
+
+/** The fake ACP agent, run from its real path so the SDK resolves. */
 const ACP_STUB = join(ROOT, "tests", "helpers", "acp-agent-stub.ts");
+
+/** The driver's prompt, naming its target as a pre-commit review does. */
 const PROMPT = "Review only.\nRun `git --no-pager diff --cached` and read the new files.\n";
 
 /** codex on PATH for the sandbox probe alone; STUB_SANDBOX=bwrap plays a container that refuses bubblewrap. */
@@ -40,6 +46,7 @@ const FAKE_ACP_ADAPTER = `#!/usr/bin/env bash
 exec "${process.execPath}" "${ACP_STUB}" "$@"
 `;
 
+/** codex-acp's modes, the current one never the one the review needs, so the launch must set it. */
 const CODEX_MODES = {
   currentModeId: "workspace-write",
   availableModes: [
@@ -48,6 +55,7 @@ const CODEX_MODES = {
   ],
 };
 
+/** claude-agent-acp's modes, plan among them, the current one again not the review's. */
 const CLAUDE_MODES = {
   currentModeId: "default",
   availableModes: [
@@ -56,6 +64,7 @@ const CLAUDE_MODES = {
   ],
 };
 
+/** The verdict object the report format asks for, with nothing to report. */
 const VERDICT = {
   blocking: [],
   non_blocking: [],
@@ -64,7 +73,10 @@ const VERDICT = {
   summary: "VERDICT: correct, no blocking findings",
 };
 
+/** The turn's end. */
 const END = { type: "stop", reason: "end_turn" };
+
+/** The verdict as the stub's final message. */
 const REPORT = { type: "message", text: JSON.stringify(VERDICT) };
 
 /** A file read scripted as a permission request, which the read-only policy allows; a plain read runs unasked under codex's on-request policy. */
@@ -87,7 +99,9 @@ const SCENARIOS: Record<AcpTool, unknown> = {
   claude: { modes: CLAUDE_MODES, expectMode: "plan", turns: [[CLAUDE_READ, REPORT, END]] },
 };
 
+/** The stub binaries, first on PATH. */
 const binDir = temp.dir("copy-mode-prompt-bin-");
+
 for (const [name, body] of [
   ["codex", FAKE_CODEX],
   ["codex-acp", FAKE_ACP_ADAPTER],
@@ -99,10 +113,12 @@ for (const [name, body] of [
 
 /** A codex user's home, so no run reads the caller's own codex home or leaves anything in it. */
 const fixtureHome = temp.dir("copy-mode-prompt-home-");
+
 mkdirSync(join(fixtureHome, ".codex"));
 
 /** The repository the copy mode snapshots: one commit, one staged change. */
 const repo = temp.dir("copy-mode-prompt-repo-");
+
 git(repo, "init", "-q", "-b", "main");
 writeFileSync(join(repo, "a.txt"), "one\n");
 git(repo, "add", "a.txt");
@@ -201,9 +217,7 @@ function between(delivered: string, tail: string, id: string): string {
   return delivered.slice(head.length, delivered.length - tail.length);
 }
 
-/** Why the copy was taken, and the codex mechanism the notice for it names: a network permission request where
- * codex's sandbox runs, a run with escalated permissions where it cannot start. The other cause's mechanism must
- * be absent, so swapped notices fail. */
+/** The codex mechanism each cause's notice names, and the other cause's it must not, so a notice naming both fails. */
 const ASK = {
   network: "sandbox permissions",
   "no-sandbox": "escalated permissions",
