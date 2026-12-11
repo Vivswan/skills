@@ -465,9 +465,13 @@ function adapterOnlyDir(adapter: string = acpAdapterScript()): string {
 
 /** The stub binaries on PATH, the codex home, and the launch runner, shared with copy-mode-prompt.test.ts. */
 const harness = runReviewHarness(temp, "run-review-");
+
+/** The harness's stub dir, where each launch's violations, prompt copy, and scenario files land beside the stubs. */
 const { binDir } = harness;
+
+/** A PATH with no reviewer and bun alone on it: the launcher runs its bundle through the bun on PATH before it can report the missing binary. */
 const emptyBinDir = temp.dir("run-review-nobin-");
-// A reviewer-less PATH still holds bun: the launcher runs its bundle through the bun on PATH.
+
 symlinkSync(process.execPath, join(emptyBinDir, "bun"));
 
 // The CLI reviewer and the git the snapshot runs, beside the harness's ACP stubs.
