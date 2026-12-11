@@ -6,67 +6,26 @@
 // mode that could have settled them. The launcher now says how to ask, by why the copy was taken: under
 // --network a network permission request, and where bubblewrap cannot start a run with escalated permissions
 // outside the sandbox (a network grant there still starts the command through bubblewrap, which dies). Under
-// codex's own sandbox, and for claude, nothing is added. The launch harness is a lean twin of
-// run-review.test.ts's, which is past the platform's line cap: the stub binaries on PATH, one scripted turn
-// each, a fixture home and repository.
+// codex's own sandbox, and for claude, nothing is added. The launch harness is tests/helpers/run-review-harness.ts,
+// shared with run-review.test.ts; this file adds one scripted turn per reviewer and a fixture repository.
 
-import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { ROOT } from "../../../scripts/lib.mts";
+import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  CLAUDE_MODES,
+  CODEX_MODES,
+  runReviewHarness,
+  SCRIPT,
+} from "../../helpers/run-review-harness";
 import { git } from "../../helpers/scratch-repo";
 import { tempDirs } from "../../helpers/temp-dirs";
 
 /** The one owner of this file's temp fixtures, swept after the file. */
 const temp = tempDirs();
 
-/** The launcher under test. */
-const SCRIPT = join(ROOT, "skills", "rubber-duck-review", "scripts", "run-review.mts");
-
-/** The fake ACP agent, run from its real path so the SDK resolves. */
-const ACP_STUB = join(ROOT, "tests", "helpers", "acp-agent-stub.ts");
-
 /** The driver's prompt, naming its target as a pre-commit review does. */
 const PROMPT = "Review only.\nRun `git --no-pager diff --cached` and read the new files.\n";
-
-/** codex on PATH, which the launcher must never run itself: the probe goes through the adapter, so any call is a violation. */
-const FAKE_CODEX = `#!/usr/bin/env bash
-echo "codex argv: $*" >> "\${STUB_VIOLATIONS}"; exit 64
-`;
-
-/** Both adapter names run the fake ACP agent (STUB_SCENARIO names the script); the cli passthrough answers the sandbox probe by STUB_SANDBOX (bwrap: the mount refusal, broken: a failure with no bubblewrap line) and reports any other cli argv. */
-const FAKE_ACP_ADAPTER = `#!/usr/bin/env bash
-violate() { echo "$*" >> "\${STUB_VIOLATIONS}"; }
-if [ "$1" = "cli" ]; then
-  if [ "$*" = "cli sandbox --permissions-profile :read-only -- true" ]; then
-    case "\${STUB_SANDBOX:-ok}" in
-      bwrap) echo 'bwrap: Failed to make / slave: Permission denied' >&2; exit 1;;
-      broken) echo 'error: unrecognized subcommand' >&2; exit 2;;
-      *) exit 0;;
-    esac
-  fi
-  violate "adapter cli argv: $*"; exit 64
-fi
-exec "${process.execPath}" "${ACP_STUB}" "$@"
-`;
-
-/** codex-acp's modes, the current one never the one the review needs, so the launch must set it. */
-const CODEX_MODES = {
-  currentModeId: "workspace-write",
-  availableModes: [
-    { id: "read-only", name: "Read-only", description: "" },
-    { id: "workspace-write", name: "Workspace access", description: "" },
-  ],
-};
-
-/** claude-agent-acp's modes, plan among them, the current one again not the review's. */
-const CLAUDE_MODES = {
-  currentModeId: "default",
-  availableModes: [
-    { id: "default", name: "Always Ask", description: "" },
-    { id: "plan", name: "Plan Mode", description: "" },
-  ],
-};
 
 /** The verdict object the report format asks for, with nothing to report. */
 const VERDICT = {
@@ -103,22 +62,8 @@ const SCENARIOS: Record<AcpTool, unknown> = {
   claude: { modes: CLAUDE_MODES, expectMode: "plan", turns: [[CLAUDE_READ, REPORT, END]] },
 };
 
-/** The stub binaries, first on PATH. */
-const binDir = temp.dir("copy-mode-prompt-bin-");
-
-for (const [name, body] of [
-  ["codex", FAKE_CODEX],
-  ["codex-acp", FAKE_ACP_ADAPTER],
-  ["claude-agent-acp", FAKE_ACP_ADAPTER],
-] as const) {
-  writeFileSync(join(binDir, name), body);
-  chmodSync(join(binDir, name), 0o755);
-}
-
-/** A codex user's home, so no run reads the caller's own codex home or leaves anything in it. */
-const fixtureHome = temp.dir("copy-mode-prompt-home-");
-
-mkdirSync(join(fixtureHome, ".codex"));
+/** The stub binaries on PATH, the codex home, and the launch runner, shared with run-review.test.ts. */
+const harness = runReviewHarness(temp, "copy-mode-prompt-");
 
 /** The repository the copy mode snapshots: one commit, one staged change. */
 const repo = temp.dir("copy-mode-prompt-repo-");
@@ -130,86 +75,20 @@ git(repo, "commit", "-q", "-m", "init");
 writeFileSync(join(repo, "a.txt"), "two\n");
 git(repo, "add", "a.txt");
 
-/** The test process's environment without another suite's STUB_* leftovers, and without the runner's own
- * CODEX_CONFIG and CODEX_HOME, which the launcher handles itself. */
-function inheritedEnv(): Record<string, string | undefined> {
-  return Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([key]) => !key.startsWith("STUB_") && key !== "CODEX_CONFIG" && key !== "CODEX_HOME",
-    ),
-  );
-}
+const promptFile = harness.mintPrompt("copy-mode", PROMPT);
 
-const mintedDirs: string[] = [];
-afterAll(() => {
-  for (const dir of mintedDirs) rmSync(dir, { recursive: true, force: true });
-});
-
-/** A prompt file reaches a launch only through a `prepare`-minted path. */
-function mintPrompt(): string {
-  const result = Bun.spawnSync([process.execPath, SCRIPT, "prepare", "copy-mode"], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  expect(result.stderr.toString()).toBe("");
-  expect(result.exitCode).toBe(0);
-  const file = result.stdout.toString().trimEnd();
-  mintedDirs.push(dirname(file));
-  writeFileSync(file, PROMPT);
-  return file;
-}
-const promptFile = mintPrompt();
-
-/** The JSON report's fields this file reads: the capture to sweep, and how the reviewer was confined. */
-interface Report {
-  capture: string;
-  sandbox?: "copy";
-}
-
-let launches = 0;
-
-/** One launch of the script with the stubs on PATH and the stub playing the tool's turn; the scratch dir the
- * review kept is swept, and the prompt the stub received is read back. */
+/** One launch from the fixture repository, the stub playing the tool's turn, with the prompt the stub received. */
 function launch(tool: AcpTool, flags: readonly string[], env: Record<string, string> = {}) {
-  launches += 1;
-  const violations = join(binDir, `violations-${launches}`);
-  const promptCopy = join(binDir, `prompt-copy-${launches}`);
-  const scenarioFile = join(binDir, `scenario-${launches}.json`);
-  writeFileSync(scenarioFile, JSON.stringify(SCENARIOS[tool]));
-  const result = Bun.spawnSync([process.execPath, SCRIPT, tool, promptFile, ...flags], {
+  const r = harness.launch({
+    args: [tool, promptFile, ...flags],
+    env,
     cwd: repo,
-    env: {
-      ...inheritedEnv(),
-      PATH: `${binDir}:${process.env.PATH}`,
-      HOME: fixtureHome,
-      STUB_VIOLATIONS: violations,
-      STUB_PROMPT_COPY: promptCopy,
-      STUB_SCENARIO: scenarioFile,
-      ...env,
-    },
-    stdout: "pipe",
-    stderr: "pipe",
+    scenario: SCENARIOS[tool],
   });
-  expect(existsSync(violations) ? readFileSync(violations, "utf-8") : "").toBe("");
-  const stdout = result.stdout.toString();
-  const stderr = result.stderr.toString();
-  const kept = /output kept at ([^)\n]+)/.exec(stderr)?.[1];
-  if (kept !== undefined) rmSync(dirname(kept), { recursive: true, force: true });
-  let report: Report | null = null;
-  if (result.exitCode === 0 && stdout.startsWith("{")) {
-    report = JSON.parse(stdout) as Report;
-    rmSync(dirname(report.capture), { recursive: true, force: true });
-  }
   return {
-    code: result.exitCode,
-    stderr,
+    ...r,
     /** The prompt as the stub received it, "" when no session reached it. */
-    delivered: existsSync(promptCopy) ? readFileSync(promptCopy, "utf-8") : "",
-    /** The parsed JSON report of a successful review, or a throw. */
-    report(): Report {
-      if (report === null) throw new Error(`no report on stdout: ${stdout}\n${stderr}`);
-      return report;
-    },
+    delivered: existsSync(r.promptCopy) ? readFileSync(r.promptCopy, "utf-8") : "",
   };
 }
 
