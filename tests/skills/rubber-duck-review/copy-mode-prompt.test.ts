@@ -29,20 +29,24 @@ const ACP_STUB = join(ROOT, "tests", "helpers", "acp-agent-stub.ts");
 /** The driver's prompt, naming its target as a pre-commit review does. */
 const PROMPT = "Review only.\nRun `git --no-pager diff --cached` and read the new files.\n";
 
-/** codex on PATH for the sandbox probe alone, which must name the read-only profile; STUB_SANDBOX=bwrap plays a container that refuses bubblewrap. */
+/** codex on PATH, which the launcher must never run itself: the probe goes through the adapter, so any call is a violation. */
 const FAKE_CODEX = `#!/usr/bin/env bash
-violate() { echo "$*" >> "\${STUB_VIOLATIONS}"; }
-if [ "$1 $2 $3 $4 $5" = "sandbox --permissions-profile :read-only -- true" ] && [ "$#" -eq 5 ]; then
-  if [ "\${STUB_SANDBOX:-ok}" = "bwrap" ]; then
-    echo 'bwrap: Failed to make / slave: Permission denied' >&2; exit 1
-  fi
-  exit 0
-fi
-violate "codex argv: $*"; exit 64
+echo "codex argv: $*" >> "\${STUB_VIOLATIONS}"; exit 64
 `;
 
-/** Both adapter names run the fake ACP agent; STUB_SCENARIO names the script. */
+/** Both adapter names run the fake ACP agent (STUB_SCENARIO names the script); the cli passthrough answers the sandbox probe by STUB_SANDBOX (bwrap: the mount refusal, broken: a failure with no bubblewrap line) and reports any other cli argv. */
 const FAKE_ACP_ADAPTER = `#!/usr/bin/env bash
+violate() { echo "$*" >> "\${STUB_VIOLATIONS}"; }
+if [ "$1" = "cli" ]; then
+  if [ "$*" = "cli sandbox --permissions-profile :read-only -- true" ]; then
+    case "\${STUB_SANDBOX:-ok}" in
+      bwrap) echo 'bwrap: Failed to make / slave: Permission denied' >&2; exit 1;;
+      broken) echo 'error: unrecognized subcommand' >&2; exit 2;;
+      *) exit 0;;
+    esac
+  fi
+  violate "adapter cli argv: $*"; exit 64
+fi
 exec "${process.execPath}" "${ACP_STUB}" "$@"
 `;
 

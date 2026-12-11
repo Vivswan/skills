@@ -118,23 +118,27 @@ const ACP_VERDICT_LINE = acpUpdate({
 /** The turn's end. */
 const ACP_STOP_LINE = JSON.stringify({ event: "stop", stopReason: "end_turn" });
 
-/** codex on PATH for the sandbox probe alone; STUB_SANDBOX=bwrap plays a container whose AppArmor profile denies bubblewrap's mount propagation. */
+/** codex on PATH, which the launcher must never run itself: the probe goes through the adapter, so any call is a violation. */
 const FAKE_CODEX = `#!/usr/bin/env bash
-violate() { echo "$*" >> "\${STUB_VIOLATIONS}"; }
-if [ "$1 $2 $3 $4 $5" = "sandbox --permissions-profile :read-only -- true" ] && [ "$#" -eq 5 ]; then
-  if [ "\${STUB_SANDBOX:-ok}" = "bwrap" ]; then
-    echo 'bwrap: Failed to make / slave: Permission denied' >&2; exit 1
-  fi
-  exit 0
-fi
-violate "codex argv: $*"; exit 64
+echo "codex argv: $*" >> "\${STUB_VIOLATIONS}"; exit 64
 `;
 
 /** The fake ACP agent, run from its real path so the SDK resolves. */
 const ACP_STUB = join(ROOT, "tests", "helpers", "acp-agent-stub.ts");
 
-/** Both adapter names run the fake ACP agent; STUB_SCENARIO names the script. */
+/** Both adapter names run the fake ACP agent (STUB_SCENARIO names the script); the cli passthrough answers the sandbox probe by STUB_SANDBOX (bwrap: the mount refusal, broken: a failure with no bubblewrap line) and reports any other cli argv. */
 const FAKE_ACP_ADAPTER = `#!/usr/bin/env bash
+violate() { echo "$*" >> "\${STUB_VIOLATIONS}"; }
+if [ "$1" = "cli" ]; then
+  if [ "$*" = "cli sandbox --permissions-profile :read-only -- true" ]; then
+    case "\${STUB_SANDBOX:-ok}" in
+      bwrap) echo 'bwrap: Failed to make / slave: Permission denied' >&2; exit 1;;
+      broken) echo 'error: unrecognized subcommand' >&2; exit 2;;
+      *) exit 0;;
+    esac
+  fi
+  violate "adapter cli argv: $*"; exit 64
+fi
 exec "${process.execPath}" "${ACP_STUB}" "$@"
 `;
 
@@ -478,20 +482,8 @@ done
 exec "${REAL_GIT}" "$@"
 `;
 
-const FAKE_BUNDLED_CODEX = `#!/usr/bin/env bun
-// The codex the adapter bundles, found under a node_modules above the adapter: it answers the sandbox probe alone,
-// as the codex on PATH does, by STUB_SANDBOX.
-if (process.argv.slice(2).join(" ") !== "sandbox --permissions-profile :read-only -- true") process.exit(64);
-if (process.env.STUB_SANDBOX === "bwrap") {
-  console.error("bwrap: Failed to make / slave: Permission denied");
-  process.exit(1);
-}
-process.exit(0);
-`;
-
-/** A PATH holding the adapter and no codex CLI, with the codex the adapter bundles or without; bash and bun ride along
- * for the stubs and the bundle. */
-function adapterOnlyDir(bundledCodex: boolean): string {
+/** A PATH holding the adapter and no codex CLI; bash and bun ride along for the stubs and the bundle. */
+function adapterOnlyDir(): string {
   const dir = temp.dir("run-review-adapter-only-");
   for (const [name, body] of [
     ["codex-acp", FAKE_ACP_ADAPTER],
@@ -499,15 +491,6 @@ function adapterOnlyDir(bundledCodex: boolean): string {
   ] as const) {
     writeFileSync(join(dir, name), body);
     chmodSync(join(dir, name), 0o755);
-  }
-  if (bundledCodex) {
-    const launcher = join(dir, "node_modules", "@openai", "codex", "bin", "codex.js");
-    mkdirSync(dirname(launcher), { recursive: true });
-    writeFileSync(
-      join(dir, "node_modules", "@openai", "codex", "package.json"),
-      '{"name":"@openai/codex"}\n',
-    );
-    writeFileSync(launcher, FAKE_BUNDLED_CODEX);
   }
   symlinkSync(process.execPath, join(dir, "bun"));
   symlinkSync(Bun.which("bash") as string, join(dir, "bash"));
@@ -1768,9 +1751,9 @@ describe("run-review.mts", () => {
     },
   );
 
-  test("the adapter alone on PATH: the codex it bundles is probed, and its refusal is the copy", () => {
+  test("the probe goes through the adapter's cli passthrough, the codex the review runs: its refusal is the copy with no codex on PATH", () => {
     const repo = fixtureRepo();
-    const r = run(["codex", promptFile], { STUB_SANDBOX: "bwrap" }, adapterOnlyDir(true), repo);
+    const r = run(["codex", promptFile], { STUB_SANDBOX: "bwrap" }, adapterOnlyDir(), repo);
     expect(r.code).toBe(0);
     expect(r.report().sandbox).toBe("copy");
     expect(r.stderr).toContain(
@@ -1778,16 +1761,16 @@ describe("run-review.mts", () => {
     );
   });
 
-  test("the adapter alone on PATH with a bundled codex whose sandbox starts keeps the sandboxed launch", () => {
-    const r = run(["codex", promptFile], {}, adapterOnlyDir(true));
-    expect(r.code).toBe(0);
-    expect(r.report().sandbox).toBeUndefined();
-  });
-
-  test("the adapter alone on PATH and no codex anywhere: nothing to probe, the sandboxed launch", () => {
-    const r = run(["codex", promptFile], {}, adapterOnlyDir(false));
-    expect(r.code).toBe(0);
-    expect(r.report().sandbox).toBeUndefined();
+  test("a passthrough probe that passes, or one that fails with no bubblewrap line (an adapter without the passthrough), keeps the sandboxed launch", () => {
+    for (const [id, env] of [
+      ["passes", {}],
+      ["broken", { STUB_SANDBOX: "broken" }],
+    ] as const) {
+      const r = run(["codex", promptFile], env, adapterOnlyDir());
+      expect(r.code, id).toBe(0);
+      expect(r.report().sandbox, id).toBeUndefined();
+      expect(r.stderr, id).not.toContain("snapshot copy");
+    }
   });
 
   test("the sandbox probe passing keeps codex read-only: no copy, no fallback line", () => {

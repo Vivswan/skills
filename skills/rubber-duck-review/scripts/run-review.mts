@@ -15,13 +15,13 @@
  *   the stream goes silent       -> a stuck child held one run for hours: --stall kills the reviewer's process group
  *   criteria pasted by hand      -> thirty rounds passed what the house rules forbid: the launcher names this collection's pages
  *   the bundle runs from .build/ -> paths off import.meta would miss scripts/: the skill root is two levels up either way
- *   codex-acp alone on PATH      -> no codex to probe read as a working sandbox: the codex the adapter bundles is probed instead
+ *   the probe found its own codex -> PATH's codex answered for the one the adapter runs: the probe goes through codex-acp cli
  *   a fact lives on a provider's page -> review rounds passed a header-case bug: every codex launch asks for its live web search, --network opens its shell
  *   codex trusts the copy's directory -> one trust table per review piled up in config.toml: the launcher removes its own on exit
  *   the template denies the shell network -> a codex with no web search tool never asks for it in the copy: the copy-mode prompt says how, by why the copy was taken
  */
 
-import { type SpawnSyncOptions, spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import type { Dirent } from "node:fs";
 import {
   closeSync,
@@ -461,49 +461,28 @@ interface CopyReason {
   reason: string;
 }
 
-/** The probe names the review's own profile (the long flag: codex 0.138 knows no -P): a home whose default_permissions is :danger-full-access passes a bare probe with no sandbox at all. */
-const SANDBOX_PROBE_ARGS = ["sandbox", "--permissions-profile", ":read-only", "--", "true"];
+/** The probe goes through the adapter's passthrough, so it tests the codex the review runs, under the review's own profile (the long flag: codex 0.138 knows no -P); a home set to :danger-full-access passes a bare probe unsandboxed. */
+const SANDBOX_PROBE_ARGS = ["cli", "sandbox", "--permissions-profile", ":read-only", "--", "true"];
 
-/** A probe past this reads as no refusal, so a hung codex keeps the sandboxed launch. */
+/** A probe past this reads as no refusal, so a hung codex, or an adapter without the passthrough, keeps the sandboxed launch. */
 const SANDBOX_PROBE_TIMEOUT_MS = 15000;
 
 /** The line a container that denies mount propagation prints before bubblewrap runs anything. */
 const BWRAP_REFUSAL = /^bwrap: .*$/m;
 
-/** The codex the adapter bundles (codex-acp depends on @openai/codex): its launcher under a node_modules above the
- * adapter's real path, or null where the adapter is not installed or carries none. The walk is the adapter's tree
- * alone: bun's module resolver reaches past it, to a cached or freshly installed package, which is no sandbox here. */
-function adapterCodex(): string | null {
-  const adapter = Bun.which(ACP_REVIEWERS.codex.adapter);
-  if (adapter === null) return null;
-  let dir = dirname(realpathSync(adapter));
-  for (;;) {
-    const launcher = join(dir, "node_modules", "@openai", "codex", "bin", "codex.js");
-    if (existsSync(launcher)) return launcher;
-    const parent = dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
-}
-
 /** Why codex's sandbox cannot start here, or null where it can. On Linux codex runs every sandboxed command under
  * bubblewrap, and a container whose AppArmor profile denies mount propagation refuses it at start (`bwrap: Failed to
- * make / slave: Permission denied`); a no-op under the sandbox shows that before the reviewer does. codex's own probe
- * is the measure, since it knows its bundled bubblewrap, its /proc fallback, and Seatbelt on macOS. */
+ * make / slave: Permission denied`); a no-op under the sandbox shows that before the reviewer does. The adapter's
+ * passthrough runs the codex the review runs (the one it bundles, or CODEX_PATH), which knows its bundled bubblewrap,
+ * its /proc fallback, and Seatbelt on macOS; a codex on PATH the adapter would not use is no measure. */
 function sandboxRefusal(): string | null {
-  const options: SpawnSyncOptions = {
+  const probe = spawnSync(ACP_REVIEWERS.codex.adapter, SANDBOX_PROBE_ARGS, {
     stdio: ["ignore", "ignore", "pipe"],
     timeout: SANDBOX_PROBE_TIMEOUT_MS,
-  };
-  const read = (probe: ReturnType<typeof spawnSync>): string | null =>
-    probe.status === 0 ? null : (BWRAP_REFUSAL.exec(probe.stderr.toString())?.[0] ?? null);
-  const codex = spawnSync("codex", SANDBOX_PROBE_ARGS, options);
-  if (codex.error === undefined) return read(codex);
-  if ((codex.error as NodeJS.ErrnoException).code !== "ENOENT") return null;
-  const launcher = adapterCodex();
-  if (launcher === null) return null;
-  const bundled = spawnSync(process.execPath, [launcher, ...SANDBOX_PROBE_ARGS], options);
-  return bundled.error === undefined ? read(bundled) : null;
+  });
+  if (probe.error !== undefined || probe.status === 0) return null;
+
+  return BWRAP_REFUSAL.exec(probe.stderr.toString())?.[0] ?? null;
 }
 
 const NETWORK_REASON = "--network asks for shell network, which codex's sandbox refuses";
