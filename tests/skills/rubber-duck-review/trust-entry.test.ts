@@ -254,7 +254,7 @@ describe("removeTrustEntries", () => {
     });
   });
 
-  test("two cleanups settling at once, with no lock or a killed run's stale lock beside the config, each take out their own table: the second reads the first's edit, never its own stale copy, so both tables are gone, the rest stays, and nothing is left beside the file", async () => {
+  test("two cleanups settling at once, no lock or a dead run's stale lock beside the config, each take out its own table: the second reads the first's edit, not its stale copy; both tables go, the rest stays, nothing left beside the file", async () => {
     const script = workerScript();
     const sub = `${COPY}/sub`;
     const minuteAgo = new Date(Date.now() - 60_000);

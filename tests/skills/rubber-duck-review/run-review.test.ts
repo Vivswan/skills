@@ -1531,7 +1531,7 @@ describe("run-review.mts", () => {
     return { home, config, before };
   }
 
-  test("a codex that persists the session's trust keys it by the git root of the directory the session runs from; on every exit the launcher removes the ones for its snapshot copy, that root and the session's subdirectory, those keys alone, and the file reads as before the review", () => {
+  test("a codex that persists trust keys it by the session directory's git root; on every exit the launcher removes the keys for its snapshot copy, its root and the session's subdirectory, those alone, and the file reads as before the review", () => {
     // Without this pin one table per review piles up in a user's config.toml.
     const repo = fixtureRepo();
     const endings: [string, string[], string, number][] = [
@@ -1610,7 +1610,8 @@ describe("run-review.mts", () => {
     );
   });
 
-  test("with CODEX_HOME unset or empty the config is ~/.codex/config.toml, as codex finds it, built lexically from HOME and made where missing, resolved once from the launcher's cwd for the adapter and the cleanup alike: a relative HOME, an absolute one, an empty CODEX_HOME, a HOME through a symlink and .., and a home with no .codex yet all put the entry there and take it out again", () => {
+  test("with CODEX_HOME unset or empty the config is in ~/.codex, lexical from HOME at the launcher's cwd, made where missing, one resolution for the adapter and the cleanup, " +
+    "the entry put there and taken out in each case: relative or absolute HOME, empty CODEX_HOME, HOME through a symlink and .., no .codex yet", () => {
     const repo = fixtureRepo();
     const cases: [string, (home: string) => Record<string, string>, boolean][] = [
       ["relative HOME", (home) => ({ HOME: relative(repo, home) }), true],
