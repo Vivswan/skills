@@ -13,7 +13,7 @@
 // poll by hand. gh-style violations files catch any drift in the exact
 // reviewer invocations.
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   chmodSync,
   cpSync,
@@ -34,12 +34,21 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
 import { permissionFacts } from "../../../skills/rubber-duck-review/scripts/acp.mts";
+import {
+  ACP_STUB,
+  acpAdapterScript,
+  CLAUDE_MODES,
+  CODEX_MODES,
+  inheritedEnv,
+  type Report,
+  runReviewHarness,
+  SCRIPT,
+} from "../../helpers/run-review-harness";
 import { git } from "../../helpers/scratch-repo";
 import { tempDirs } from "../../helpers/temp-dirs";
 
 const temp = tempDirs();
 
-const SCRIPT = join(ROOT, "skills", "rubber-duck-review", "scripts", "run-review.mts");
 const PROMPT = "Review only.\nRun `git --no-pager diff HEAD` and note $(hostname) stays literal.\n";
 const SKILLS_ROOT = join(ROOT, "skills");
 
@@ -117,39 +126,6 @@ const ACP_VERDICT_LINE = acpUpdate({
 
 /** The turn's end. */
 const ACP_STOP_LINE = JSON.stringify({ event: "stop", stopReason: "end_turn" });
-
-/** codex on PATH, which the launcher must never run itself: the probe goes through the adapter, so any call is a violation. */
-const FAKE_CODEX = `#!/usr/bin/env bash
-echo "codex argv: $*" >> "\${STUB_VIOLATIONS}"; exit 64
-`;
-
-/** The fake ACP agent, run from its real path so the SDK resolves. */
-const ACP_STUB = join(ROOT, "tests", "helpers", "acp-agent-stub.ts");
-
-/** Both adapter names run the fake ACP agent (STUB_SCENARIO names the script); the cli passthrough answers the sandbox probe by STUB_SANDBOX (bwrap: the mount refusal, broken: a failure with no bubblewrap line) and reports any other cli argv. */
-const FAKE_ACP_ADAPTER = `#!/usr/bin/env bash
-violate() { echo "$*" >> "\${STUB_VIOLATIONS}"; }
-if [ "$1" = "cli" ]; then
-  if [ "$*" = "cli sandbox --permissions-profile :read-only -- true" ]; then
-    case "\${STUB_SANDBOX:-ok}" in
-      bwrap) echo 'bwrap: Failed to make / slave: Permission denied' >&2; exit 1;;
-      broken) echo 'error: unrecognized subcommand' >&2; exit 2;;
-      *) exit 0;;
-    esac
-  fi
-  violate "adapter cli argv: $*"; exit 64
-fi
-exec "${process.execPath}" "${ACP_STUB}" "$@"
-`;
-
-/** codex-acp's modes, the current one never the one the review needs, so the launch must set it. */
-const CODEX_MODES = {
-  currentModeId: "workspace-write",
-  availableModes: [
-    { id: "read-only", name: "Read-only", description: "" },
-    { id: "workspace-write", name: "Workspace access", description: "" },
-  ],
-};
 
 /** The verdict as the stub's final message. */
 const VERDICT_TEXT = JSON.stringify(CODEX_VERDICT);
@@ -386,16 +362,6 @@ const CODEX_SCENARIOS: Record<string, unknown> = {
   ]),
 };
 
-const CLAUDE_MODES = {
-  currentModeId: "default",
-  availableModes: [
-    { id: "default", name: "Always Ask", description: "" },
-    { id: "acceptEdits", name: "Accept Edits", description: "" },
-    { id: "plan", name: "Plan Mode", description: "" },
-    { id: "auto", name: "Auto", description: "" },
-    { id: "bypassPermissions", name: "Bypass Permissions", description: "" },
-  ],
-};
 const PLAN = { modes: CLAUDE_MODES, expectMode: "plan" };
 const CLAUDE_VERDICT_TEXT = JSON.stringify(CLAUDE_VERDICT);
 const UNASKED_READ = { type: "tool", title: "Read src/a.ts", kind: "read", output: "one" };
@@ -483,10 +449,10 @@ exec "${REAL_GIT}" "$@"
 `;
 
 /** A PATH holding the adapter and no codex CLI; bash and bun ride along for the stubs and the bundle. */
-function adapterOnlyDir(): string {
+function adapterOnlyDir(adapter: string = acpAdapterScript()): string {
   const dir = temp.dir("run-review-adapter-only-");
   for (const [name, body] of [
-    ["codex-acp", FAKE_ACP_ADAPTER],
+    ["codex-acp", adapter],
     ["git", FAKE_GIT],
   ] as const) {
     writeFileSync(join(dir, name), body);
@@ -497,69 +463,29 @@ function adapterOnlyDir(): string {
   return dir;
 }
 
-const binDir = temp.dir("run-review-test-");
+/** The stub binaries on PATH, the codex home, and the launch runner, shared with copy-mode-prompt.test.ts. */
+const harness = runReviewHarness(temp, "run-review-");
+
+/** The harness's stub dir, where each launch's violations, prompt copy, and scenario files land beside the stubs. */
+const { binDir } = harness;
+
+/** A PATH with no reviewer and bun alone on it: the launcher runs its bundle through the bun on PATH before it can report the missing binary. */
 const emptyBinDir = temp.dir("run-review-nobin-");
-// A reviewer-less PATH still holds bun: the launcher runs its bundle through the bun on PATH.
+
 symlinkSync(process.execPath, join(emptyBinDir, "bun"));
 
-/** A disposable HOME for every run (a codex user's, its `.codex` made below), so no run touches the caller's own codex home. */
-const fixtureHome = temp.dir("run-review-fixture-home-");
-
-mkdirSync(join(fixtureHome, ".codex"));
-
-/** The test process's environment without another suite's STUB_* leftovers, and without the runner's own
- * CODEX_CONFIG and CODEX_HOME, which the launcher's handling of those variables is under test for: a stale
- * STUB_ARGS_LOG into a removed scratch directory kills the adapter stub at startup, and every ACP session then
- * reads as a closed connection, while an inherited CODEX_HOME the launcher cannot walk fails every copy-mode run
- * as a usage error. */
-function inheritedEnv(): Record<string, string | undefined> {
-  return Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([key]) => !key.startsWith("STUB_") && key !== "CODEX_CONFIG" && key !== "CODEX_HOME",
-    ),
-  );
-}
-
+// The CLI reviewer and the git the snapshot runs, beside the harness's ACP stubs.
 for (const [name, body] of [
-  ["codex", FAKE_CODEX],
-  ["codex-acp", FAKE_ACP_ADAPTER],
-  ["claude-agent-acp", FAKE_ACP_ADAPTER],
   ["copilot", FAKE_COPILOT],
   ["git", FAKE_GIT],
 ] as const) {
   writeFileSync(join(binDir, name), body);
   chmodSync(join(binDir, name), 0o755);
 }
-const mintedDirs: string[] = [];
-/** Prompt files reach a launch only through a `prepare`-minted path. */
-function mintPrompt(section: string, content: string = PROMPT): string {
-  const result = Bun.spawnSync([process.execPath, SCRIPT, "prepare", section], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  expect(result.stderr.toString()).toBe("");
-  expect(result.exitCode).toBe(0);
-  const file = result.stdout.toString().trimEnd();
-  mintedDirs.push(dirname(file));
-  writeFileSync(file, content);
-  return file;
-}
-const promptFile = mintPrompt("prompt");
+const promptFile = harness.mintPrompt("prompt", PROMPT);
 
-afterAll(() => {
-  for (const dir of mintedDirs) rmSync(dir, { recursive: true, force: true });
-});
-
-interface Report {
-  verdict: Record<string, unknown>;
-  tool_calls: number;
-  capture: string;
-  sandbox?: "copy";
-  criteria: string[];
-  trajectory: { event: string; text?: string }[];
-}
-
-let scenario = 0;
+/** One launch with the stubs on PATH: an ACP launch plays the scenario STUB_MODE names (ok by default)
+ * through the adapter stub, and a successful review's capture, kept for inspection, exists at exit. */
 function run(
   args: string[],
   env: Record<string, string> = {},
@@ -567,73 +493,12 @@ function run(
   cwd?: string,
   script: string = SCRIPT,
 ) {
-  scenario += 1;
-  const violations = join(binDir, `violations-${scenario}`);
-  const promptCopy = join(binDir, `prompt-copy-${scenario}`);
-  // An ACP launch plays the scenario STUB_MODE names (ok by default) through the adapter stub.
-  const scenarioFile = join(binDir, `scenario-${scenario}.json`);
   const scenarios = args[0] === "codex" ? CODEX_SCENARIOS : CLAUDE_SCENARIOS;
   const played = scenarios[env.STUB_MODE ?? "ok"];
-  if ((args[0] === "codex" || args[0] === "claude") && played !== undefined) {
-    writeFileSync(scenarioFile, JSON.stringify(played));
-  }
-  // process.execPath is absolute, so the script launches even when PATH is
-  // reduced to the stub dir (the missing-binary scenario).
-  const result = Bun.spawnSync([process.execPath, script, ...args], {
-    cwd,
-    env: {
-      ...inheritedEnv(),
-      PATH: path ?? `${binDir}:${process.env.PATH}`,
-      HOME: fixtureHome,
-      STUB_VIOLATIONS: violations,
-      STUB_PROMPT_COPY: promptCopy,
-      STUB_SCENARIO: scenarioFile,
-      ...env,
-    },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  let violated = "";
-  try {
-    violated = readFileSync(violations, "utf-8");
-  } catch {
-    // no violations file means no violations
-  }
-  expect(violated).toBe("");
-  const stdout = result.stdout.toString();
-  const stderr = result.stderr.toString();
-  // Every review run keeps its scratch dir for inspection: a success names
-  // the capture in its report, a failure in its message. Sweep both.
-  const kept = /(?:output|stderr) kept at ([^)\n]+)/.exec(stderr)?.[1];
-  // Copy mode keeps its repository snapshot at <scratch>/repo only while the
-  // reviewer runs; read whether one survived before the sweeps below.
-  let copyLeft = false;
-  let captureKept = false;
-  if (kept) {
-    captureKept = existsSync(kept);
-    copyLeft = existsSync(join(dirname(kept), "repo"));
-    rmSync(dirname(kept), { recursive: true, force: true });
-  }
-  let report: Report | null = null;
-  if (result.exitCode === 0 && stdout.startsWith("{")) {
-    report = JSON.parse(stdout) as Report;
-    expect(existsSync(report.capture)).toBe(true);
-    copyLeft = existsSync(join(dirname(report.capture), "repo"));
-    rmSync(dirname(report.capture), { recursive: true, force: true });
-  }
-  return {
-    code: result.exitCode,
-    stdout,
-    stderr,
-    promptCopy,
-    copyLeft,
-    captureKept,
-    /** The parsed JSON report of a successful review, or a throw. */
-    report(): Report {
-      if (report === null) throw new Error(`no report on stdout: ${stdout}\n${stderr}`);
-      return report;
-    },
-  };
+  const acp = args[0] === "codex" || args[0] === "claude";
+  const r = harness.launch({ args, env, path, cwd, script, scenario: acp ? played : undefined });
+  if (r.reported) expect(r.captureKept).toBe(true);
+  return r;
 }
 
 /** A failed review or usage error prints nothing on stdout: a verdict beside
@@ -1122,12 +987,18 @@ describe("run-review.mts", () => {
     }
   });
 
-  test("a verdict from a CLI reviewer that exited non-zero still fails", () => {
+  test("a verdict from a CLI reviewer that exited non-zero still fails, and its scratch dir is swept all the same", () => {
+    // The launcher's line names two kept files here, and a read of the line found neither: the scratch dir leaked.
+    const scratch = (): string[] =>
+      readdirSync(tmpdir()).filter((name) => name.startsWith("rubber-duck-"));
+    const before = scratch();
     const r = run(["copilot", promptFile], { STUB_EXIT: "3" });
     expectFailure(r, {
       code: 1,
       stderr: "review FAILED - relaunch (reviewer status: 3 (stderr kept at",
     });
+    expect(scratch()).toEqual(before);
+    expect(r.captureKept).toBe(true);
   });
 
   test("a missing reviewer binary exits 2, not 1, and for an ACP reviewer the binary is its adapter", () => {
@@ -1504,6 +1375,21 @@ describe("run-review.mts", () => {
     expect(r.copyLeft).toBe(false);
   });
 
+  test("a TMPDIR holding a `)`: the capture a failed review keeps is read to the end of its line, and the sweep removes that directory alone", () => {
+    // A `[^)]` class once cut the path at the parenthesis, and the sweep of its "parent" removed the directory above TMPDIR.
+    const above = temp.dir("run-review-paren-");
+    const parenTmp = join(above, "a)b");
+    mkdirSync(parenTmp);
+    writeFileSync(join(above, "sentinel"), "");
+    const r = run(["codex", promptFile], { STUB_MODE: "prose", TMPDIR: parenTmp });
+    expectFailure(r, { code: 1, stderr: "review FAILED - relaunch (not a verdict" });
+    expect(r.stderr).toContain("; output kept at ");
+    expect(r.stderr).toContain("a)b/rubber-duck-");
+    expect(r.captureKept).toBe(true);
+    expect(existsSync(join(above, "sentinel"))).toBe(true);
+    expect(readdirSync(parenTmp)).toEqual([]);
+  });
+
   /** A codex home whose config is as codex leaves it after a session in the user's own project, with the mode a
    * file that may carry credentials has; the stub persists the next session's entry into it as codex does. */
   function trustedCodexHome(): { home: string; config: string; before: string } {
@@ -1761,6 +1647,18 @@ describe("run-review.mts", () => {
     );
   });
 
+  test("the adapter stub execs its bun and the fake agent by escaped paths: a checkout or a bun under a directory named with `$` runs the right files", () => {
+    // Unescaped inside the stub's double quotes, bash expanded `$dollar` to nothing and exec'd a path that does not exist.
+    const dollar = join(temp.dir("run-review-dollar-"), "has$dollar");
+    mkdirSync(dollar);
+    symlinkSync(process.execPath, join(dollar, "bun"));
+    symlinkSync(ACP_STUB, join(dollar, "acp-agent-stub.ts"));
+    const adapter = acpAdapterScript(join(dollar, "bun"), join(dollar, "acp-agent-stub.ts"));
+    const r = run(["codex", promptFile], {}, adapterOnlyDir(adapter));
+    expect(r.code).toBe(0);
+    expect(r.report().verdict).toEqual(CODEX_VERDICT);
+  });
+
   test("a passthrough probe that passes, or one that fails with no bubblewrap line (an adapter without the passthrough), keeps the sandboxed launch", () => {
     for (const [id, env] of [
       ["passes", {}],
@@ -1857,12 +1755,14 @@ describe("run-review.mts", () => {
     for (const { id, args, message } of cases) {
       const r = run(args);
       expectFailure(r, { code: 2, stderr: message }, id);
+      // No scratch dir behind a usage error, and none left over from an earlier test that swept its own.
+      expect(r.captureKept, id).toBe(false);
     }
   });
 
   test("prepare mints a distinct tmp directory per call and prints the section file inside it", () => {
-    const first = mintPrompt("api-gateway");
-    const second = mintPrompt("api-gateway");
+    const first = harness.mintPrompt("api-gateway", PROMPT);
+    const second = harness.mintPrompt("api-gateway", PROMPT);
     expect(first).not.toBe(second);
     for (const file of [first, second]) {
       expect(dirname(dirname(file))).toBe(tmpdir());
@@ -2018,7 +1918,7 @@ describe("run-review.mts", () => {
     // A symlinked directory, prefix-named, pointing at a genuine minted dir.
     const aliasDir = join(tmpdir(), `rubber-duck-prompt-alias-${process.pid}`);
     symlinkSync(dirname(promptFile), aliasDir);
-    mintedDirs.push(aliasDir);
+    harness.sweepAfterSuite(aliasDir);
     const notMinted = "prompt file must live in a directory minted by";
     for (const [id, file, message] of [
       ["hand-picked-tmp-path", predictable, notMinted],
@@ -2393,28 +2293,25 @@ describe("run-review.mts", () => {
     expect(r.report().verdict).toEqual(CODEX_VERDICT);
   }, 15000);
 
-  test("--background records a stall as the run's status, so --extract --wait fails at once instead of waiting out --timeout", () => {
+  test("--background records a stall as the run's status, so --extract --wait fails at once instead of waiting out --timeout, and the harness sweeps the capture the monitor left", () => {
     const pidFile = join(binDir, "stall-bg-pids");
     const launch = run(["codex", promptFile, "--background", "--stall", "1"], {
       STUB_MODE: "stall",
       STUB_PID_FILE: pidFile,
     });
     expect(launch.code).toBe(0);
+    const outputFile = backgroundOutputFile(launch.stdout);
     const started = Date.now();
-    const r = run([
-      "codex",
-      "--extract",
-      "--wait",
-      backgroundOutputFile(launch.stdout),
-      "--timeout",
-      "600",
-    ]);
+    const r = run(["codex", "--extract", "--wait", outputFile, "--timeout", "600"]);
     expect(Date.now() - started).toBeLessThan(30000);
     expectFailure(r, {
       code: 1,
       stderr: "review FAILED - relaunch (stalled: no stream event for 1 s",
     });
     for (const pid of stubPids(pidFile)) expectGone(pid);
+    // The dir pre-dates the extract call: a sweep that read only this call's new entries left it.
+    expect(existsSync(dirname(outputFile))).toBe(false);
+    expect(r.captureKept).toBe(true);
   }, 40000);
 
   test("--stall rejects a non-number and a delay past the 32-bit timer limit, and is refused on --extract", () => {
@@ -2436,7 +2333,7 @@ describe("run-review.mts", () => {
     // A private prompt file, deleted right after launch: the monitor must
     // review its snapshot, not re-read the caller's (now gone) file. The
     // stub sleeps so the wait starts on a record that has no status yet.
-    const bgPrompt = mintPrompt("bg-prompt");
+    const bgPrompt = harness.mintPrompt("bg-prompt", PROMPT);
     const r = run(["codex", bgPrompt, "--background"], { STUB_MODE: "slow" });
     rmSync(bgPrompt);
     expect(r.code).toBe(0);
@@ -2562,7 +2459,7 @@ describe("run-review.mts", () => {
     }
   });
 
-  test("--extract fails a background run whose CLI reviewer exited non-zero", () => {
+  test("--extract fails a background run whose CLI reviewer exited non-zero, and the harness sweeps the capture the monitor left", () => {
     const r = run(["copilot", promptFile, "--background"], { STUB_EXIT: "3" });
     expect(r.code).toBe(0);
     const outputFile = backgroundOutputFile(r.stdout);
@@ -2570,8 +2467,10 @@ describe("run-review.mts", () => {
     const extracted = run(["copilot", "--extract", outputFile]);
     expect(extracted.code).toBe(1);
     expect(extracted.stderr).toContain("recorded reviewer status: 3");
-    // Positive control for the kept-output suffix: the stream is still there.
+    // Positive control for the kept-output suffix: the stream was still there when the launcher returned.
     expect(extracted.stderr).toContain(`output kept at ${outputFile}`);
+    expect(existsSync(dirname(outputFile))).toBe(false);
+    expect(extracted.captureKept).toBe(true);
   });
 
   test("a capture whose last line was cut mid-write fails the review even after a stop line", () => {
