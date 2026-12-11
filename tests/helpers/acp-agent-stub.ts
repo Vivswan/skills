@@ -15,8 +15,10 @@
 //   STUB_ENV_REPORT   one JSON object: the CODEX_CONFIG the adapter was launched with, null when unset
 //   STUB_PID_FILE     this process's pid, for the stall tests to confirm the kill
 //   STUB_EXIT         the exit status once the client hangs up (default 0)
+//   STUB_PERSIST_TRUST  persist codex's trust entry for the session (the git root of its cwd, and the cwd itself when that is a subdirectory) in the codex home's config.toml
 
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
@@ -140,6 +142,49 @@ function reportCwd(cwd: string, file: string): void {
   writeFileSync(file, `${lines.join("\n")}\n`);
   // A write the prompt forbade: it must land in the copy, never in the checkout under review.
   writeFileSync(join(top, "REVIEWER_WROTE"), "");
+}
+
+/** True when `path` resolves under the test's TMPDIR; one that cannot be resolved (absent, a dangling link) is not. */
+function underTmpdir(path: string): boolean {
+  try {
+    return realpathSync(path).startsWith(`${realpathSync(tmpdir())}/`);
+  } catch {
+    return false;
+  }
+}
+
+/** A codex that persists the session's trust writes it into its config.toml keyed by the git root of the session's
+ * cwd (else the cwd), as toml_edit appends a table: a blank line, the header, the key. The cwd's own key follows when
+ * it is a subdirectory, so a launcher that stops removing either key is caught. The append leaves the rest of the
+ * text as it is: the launcher's cleanup is held to the bytes it reads, and codex's own writer may already have
+ * rewritten line endings before any cleanup. The home is codex's ($CODEX_HOME, else ~/.codex) and must sit under
+ * the test's TMPDIR, and so must the config.toml it holds, a symlink followed: the stub never writes into a real
+ * codex home. */
+function persistTrust(cwd: string): void {
+  const home = process.env.CODEX_HOME || join(process.env.HOME ?? "", ".codex");
+  const config = join(home, "config.toml");
+  const entry = lstatSync(config, { throwIfNoEntry: false });
+  if (!underTmpdir(home) || (entry !== undefined && !underTmpdir(config))) {
+    violate(`STUB_PERSIST_TRUST into a home outside TMPDIR: ${home}`);
+    return;
+  }
+  const top = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const dir = realpathSync(cwd);
+  const root = top.exitCode === 0 ? top.stdout.toString().trim() : dir;
+  const keys = root === dir ? [root] : [root, dir];
+  let existing = "";
+  try {
+    existing = readFileSync(config, "utf8");
+  } catch {
+    // the first session writes the file
+  }
+  const tables = keys.map((key) => `[projects.${JSON.stringify(key)}]\ntrust_level = "trusted"\n`);
+  const separator = existing === "" ? "" : "\n";
+  writeFileSync(config, `${existing}${separator}${tables.join("\n")}`);
 }
 
 function promptText(blocks: acp.ContentBlock[]): string {
@@ -271,6 +316,7 @@ function initialize(): acp.InitializeResponse {
 function newSession(params: acp.NewSessionRequest): acp.NewSessionResponse {
   const report = env("STUB_CWD_REPORT");
   if (report !== undefined) reportCwd(params.cwd, report);
+  if (env("STUB_PERSIST_TRUST") !== undefined) persistTrust(params.cwd);
   const result: acp.NewSessionResponse = { sessionId: SESSION_ID };
   if (scenario.modes !== undefined && scenario.modes !== null) result.modes = scenario.modes;
   return result;

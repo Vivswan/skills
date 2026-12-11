@@ -25,6 +25,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -518,14 +519,20 @@ const emptyBinDir = temp.dir("run-review-nobin-");
 // A reviewer-less PATH still holds bun: the launcher runs its bundle through the bun on PATH.
 symlinkSync(process.execPath, join(emptyBinDir, "bun"));
 
+/** The home every run gets unless its case says otherwise, a codex user's with its `.codex`, so no run reads
+ * the caller's own codex home or leaves anything in it. */
+const fixtureHome = temp.dir("run-review-fixture-home-");
+mkdirSync(join(fixtureHome, ".codex"));
+
 /** The test process's environment without another suite's STUB_* leftovers, and without the runner's own
- * CODEX_CONFIG, which the launcher's handling of that variable is under test for: a stale STUB_ARGS_LOG into a
- * removed scratch directory kills the adapter stub at startup, and every ACP session then reads as a closed
- * connection. */
+ * CODEX_CONFIG and CODEX_HOME, which the launcher's handling of those variables is under test for: a stale
+ * STUB_ARGS_LOG into a removed scratch directory kills the adapter stub at startup, and every ACP session then
+ * reads as a closed connection, while an inherited CODEX_HOME the launcher cannot walk fails every copy-mode run
+ * as a usage error. */
 function inheritedEnv(): Record<string, string | undefined> {
   return Object.fromEntries(
     Object.entries(process.env).filter(
-      ([key]) => !key.startsWith("STUB_") && key !== "CODEX_CONFIG",
+      ([key]) => !key.startsWith("STUB_") && key !== "CODEX_CONFIG" && key !== "CODEX_HOME",
     ),
   );
 }
@@ -594,6 +601,7 @@ function run(
     env: {
       ...inheritedEnv(),
       PATH: path ?? `${binDir}:${process.env.PATH}`,
+      HOME: fixtureHome,
       STUB_VIOLATIONS: violations,
       STUB_PROMPT_COPY: promptCopy,
       STUB_SCENARIO: scenarioFile,
@@ -1350,6 +1358,7 @@ describe("run-review.mts", () => {
 
   test("a relative CODEX_HOME names the launcher's directory, not the copy's: the adapter sees it absolute", () => {
     const repo = fixtureRepo();
+    mkdirSync(join(repo, ".codex-home"));
     const reportFile = join(binDir, "cwd-report-codex-home");
     const r = run(
       ["codex", promptFile],
@@ -1361,33 +1370,46 @@ describe("run-review.mts", () => {
     expect(cwdReport(reportFile).codexHome).toBe(join(repo, ".codex-home"));
   });
 
-  test("a relative CODEX_HOME through a symlink and .. resolves as codex does, by the filesystem, not by the text", () => {
+  test("a CODEX_HOME through a symlink and .., relative or absolute, resolves as codex does, by the filesystem, not by the text; the adapter and the cleanup read that one home, and one that cannot be walked is a usage error", () => {
     const repo = fixtureRepo();
     const home = temp.dir("run-review-codex-home-");
+    const before = 'model = "gpt-5"\n';
+    writeFileSync(join(home, "config.toml"), before);
     mkdirSync(join(home, "child"));
     symlinkSync(join(home, "child"), join(repo, "link"));
-    const reportFile = join(binDir, "cwd-report-codex-home-link");
-    const r = run(
-      ["codex", promptFile],
-      { STUB_SANDBOX: "bwrap", STUB_CWD_REPORT: reportFile, CODEX_HOME: "link/.." },
-      undefined,
-      repo,
+    for (const spelling of ["link/..", `${repo}/link/..`]) {
+      const reportFile = join(binDir, `cwd-report-codex-home-link-${spelling.length}`);
+      const r = run(
+        ["codex", promptFile],
+        {
+          STUB_SANDBOX: "bwrap",
+          STUB_CWD_REPORT: reportFile,
+          STUB_PERSIST_TRUST: "1",
+          CODEX_HOME: spelling,
+        },
+        undefined,
+        repo,
+      );
+      expect(r.code, spelling).toBe(0);
+      expect(cwdReport(reportFile).codexHome, spelling).toBe(realpathSync(home));
+      expect(r.stderr, spelling).toContain(
+        ` removed from ${join(realpathSync(home), "config.toml")}`,
+      );
+      expect(readFileSync(join(home, "config.toml"), "utf-8"), spelling).toBe(before);
+    }
+    expectFailure(
+      run(
+        ["codex", promptFile],
+        { STUB_SANDBOX: "bwrap", CODEX_HOME: "missing/.." },
+        undefined,
+        repo,
+      ),
+      { code: 2, stderr: "CODEX_HOME missing/.. cannot be resolved as codex resolves it" },
     );
-    expect(r.code).toBe(0);
-    expect(cwdReport(reportFile).codexHome).toBe(realpathSync(home));
-  });
-
-  test("an empty CODEX_HOME stays empty: codex reads it as unset", () => {
-    const repo = fixtureRepo();
-    const reportFile = join(binDir, "cwd-report-codex-home-empty");
-    const r = run(
-      ["codex", promptFile],
-      { STUB_SANDBOX: "bwrap", STUB_CWD_REPORT: reportFile, CODEX_HOME: "" },
-      undefined,
-      repo,
+    expectFailure(
+      run(["codex", promptFile], { STUB_SANDBOX: "bwrap", CODEX_HOME: "a.txt" }, undefined, repo),
+      { code: 2, stderr: "cannot be resolved as codex resolves it: not a directory" },
     );
-    expect(r.code).toBe(0);
-    expect(cwdReport(reportFile).codexHome).toBe("");
   });
 
   test("ORIG_HEAD travels with the snapshot, so the tip before a reset or rebase resolves as a diff base in the copy", () => {
@@ -1498,6 +1520,147 @@ describe("run-review.mts", () => {
     expect(r.captureKept).toBe(true);
     expect(r.copyLeft).toBe(false);
   });
+
+  /** A codex home whose config is as codex leaves it after a session in the user's own project, with the mode a
+   * file that may carry credentials has; the stub persists the next session's entry into it as codex does. */
+  function trustedCodexHome(): { home: string; config: string; before: string } {
+    const home = temp.dir("run-review-codex-home-trust-");
+    const config = join(home, "config.toml");
+    const before = 'model = "gpt-5"\n\n[projects."/home/user/project"]\ntrust_level = "trusted"\n';
+    writeFileSync(config, before, { mode: 0o600 });
+    return { home, config, before };
+  }
+
+  test("a codex that persists trust keys it by the session directory's git root; on every exit the launcher removes the keys for its snapshot copy, its root and the session's subdirectory, those alone, and the file reads as before the review", () => {
+    // Without this pin one table per review piles up in a user's config.toml.
+    const repo = fixtureRepo();
+    const endings: [string, string[], string, number][] = [
+      ["verdict", [], "ok", 0],
+      ["failed verdict", [], "prose", 1],
+      ["cut stream", [], "cut", 1],
+      ["stall", ["--stall", "1"], "stall", 1],
+    ];
+    for (const [id, args, mode, code] of endings) {
+      const { home, config, before } = trustedCodexHome();
+      const reportFile = join(binDir, `cwd-report-trust-${mode}`);
+      const r = run(
+        ["codex", promptFile, ...args],
+        {
+          STUB_SANDBOX: "bwrap",
+          STUB_MODE: mode,
+          STUB_PERSIST_TRUST: "1",
+          STUB_CWD_REPORT: reportFile,
+          CODEX_HOME: home,
+        },
+        undefined,
+        join(repo, "sub"),
+      );
+      expect(r.code, id).toBe(code);
+      // The session ran in the subdirectory's twin; the stub persists the copy's root, its git root, as codex
+      // does, and the subdirectory itself, so a launcher that stops removing either leaves a table behind.
+      const seen = cwdReport(reportFile);
+      expect(seen.cwd, id).toMatch(/\/rubber-duck-[^/]+\/repo\/sub$/);
+      expect(r.stderr, id).toContain(`trust entry for ${seen.top} removed from ${config}`);
+      expect(r.stderr, id).toContain(`trust entry for ${seen.cwd} removed from ${config}`);
+      expect(
+        {
+          text: readFileSync(config, "utf-8"),
+          mode: statSync(config).mode & 0o777,
+          entries: readdirSync(home),
+        },
+        id,
+      ).toEqual({ text: before, mode: 0o600, entries: ["config.toml"] });
+    }
+  }, 30000);
+
+  test("the --background monitor removes the snapshot copy's trust entry too, and says so in review.err", () => {
+    const repo = fixtureRepo();
+    const { home, config, before } = trustedCodexHome();
+    const launched = run(
+      ["codex", promptFile, "--background"],
+      { STUB_SANDBOX: "bwrap", STUB_PERSIST_TRUST: "1", CODEX_HOME: home },
+      undefined,
+      repo,
+    );
+    expect(launched.code).toBe(0);
+    const outputFile = backgroundOutputFile(launched.stdout);
+    expect(waitForStatus(outputFile)).toBe("0");
+    const copy = join(realpathSync(dirname(outputFile)), "repo");
+    expect(readFileSync(join(dirname(outputFile), "review.err"), "utf-8")).toContain(
+      `trust entry for ${copy} removed from ${config}\n`,
+    );
+    expect(readFileSync(config, "utf-8")).toBe(before);
+    expect(run(["codex", "--extract", outputFile]).code).toBe(0);
+  });
+
+  test("a review of the real checkout under codex's own sandbox leaves the entry codex persisted for it: the user may have trusted it on purpose", () => {
+    const repo = fixtureRepo();
+    const { home, config, before } = trustedCodexHome();
+    const r = run(
+      ["codex", promptFile],
+      { STUB_PERSIST_TRUST: "1", CODEX_HOME: home },
+      undefined,
+      repo,
+    );
+    expect(r.code).toBe(0);
+    expect(r.report().sandbox).toBeUndefined();
+    expect(r.stderr).not.toContain("trust entry");
+    expect(readFileSync(config, "utf-8")).toBe(
+      `${before}\n[projects.${JSON.stringify(realpathSync(repo))}]\ntrust_level = "trusted"\n`,
+    );
+  });
+
+  test("with CODEX_HOME unset or empty the config is in ~/.codex, lexical from HOME at the launcher's cwd, made where missing, one resolution for the adapter and the cleanup, " +
+    "the entry put there and taken out in each case: relative or absolute HOME, empty CODEX_HOME, HOME through a symlink and .., no .codex yet", () => {
+    const repo = fixtureRepo();
+    const cases: [string, (home: string) => Record<string, string>, boolean][] = [
+      ["relative HOME", (home) => ({ HOME: relative(repo, home) }), true],
+      ["absolute HOME", (home) => ({ HOME: home }), true],
+      ["empty CODEX_HOME", (home) => ({ HOME: home, CODEX_HOME: "" }), true],
+      ["HOME through a symlink and ..", (home) => ({ HOME: `${home}/link/..` }), true],
+      ["relative HOME without a .codex yet", (home) => ({ HOME: relative(repo, home) }), false],
+    ];
+    for (const [id, env, madeBefore] of cases) {
+      const home = temp.dir("run-review-home-trust-");
+      const config = join(home, ".codex", "config.toml");
+      const before = madeBefore ? 'model = "gpt-5"\n' : "";
+      if (madeBefore) {
+        mkdirSync(dirname(config));
+        writeFileSync(config, before);
+      }
+      // A link out of the home, with a codex home of its own where it points: codex drops `link/..` lexically
+      // and stays in this home, so the launcher must too.
+      const elsewhere = temp.dir("run-review-elsewhere-");
+      const otherConfig = join(elsewhere, ".codex", "config.toml");
+      mkdirSync(join(elsewhere, "nested"));
+      mkdirSync(dirname(otherConfig));
+      writeFileSync(otherConfig, 'model = "other"\n');
+      symlinkSync(join(elsewhere, "nested"), join(home, "link"));
+      const reportFile = join(binDir, `cwd-report-home-${id.replaceAll(/[ .]+/g, "-")}`);
+      const r = run(
+        ["codex", promptFile],
+        {
+          STUB_SANDBOX: "bwrap",
+          STUB_PERSIST_TRUST: "1",
+          STUB_CWD_REPORT: reportFile,
+          ...env(home),
+        },
+        undefined,
+        repo,
+      );
+      expect(r.code, id).toBe(0);
+      expect(cwdReport(reportFile).codexHome, id).toBe(realpathSync(dirname(config)));
+      expect(r.stderr, id).toMatch(/trust entry for \S+\/rubber-duck-[^/]+\/repo removed from /);
+      expect(
+        {
+          text: readFileSync(config, "utf-8"),
+          made: madeBefore ? null : statSync(dirname(config)).mode & 0o777,
+          other: readFileSync(otherConfig, "utf-8"),
+        },
+        id,
+      ).toEqual({ text: before, made: madeBefore ? null : 0o700, other: 'model = "other"\n' });
+    }
+  }, 30000);
 
   test("copy mode drops every GIT_* variable, so the reviewer's git reads the copy, not the checkout", () => {
     const repo = fixtureRepo();

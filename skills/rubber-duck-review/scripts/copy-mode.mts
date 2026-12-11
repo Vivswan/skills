@@ -240,6 +240,10 @@ export function snapshotRepository(
   // The cwd's twin is a directory inside the copy when the cwd holds something
   // tracked; from an untracked or ignored directory, or one a staged file or
   // symlink replaced (itself or an ancestor), the reviewer starts at the
-  // copy's root.
-  return { ok: true as const, copy, cwd: directoryInside(copy, launch.subdir) ?? copy };
+  // copy's root, by real path like the twin.
+  return {
+    ok: true as const,
+    copy,
+    cwd: directoryInside(copy, launch.subdir) ?? realpathSync(copy),
+  };
 }

@@ -17,6 +17,7 @@
  *   the bundle runs from .build/ -> paths off import.meta would miss scripts/: the skill root is two levels up either way
  *   codex-acp alone on PATH      -> no codex to probe read as a working sandbox: the codex the adapter bundles is probed instead
  *   a fact lives on a provider's page -> review rounds passed a header-case bug: every codex launch asks for its live web search, --network opens its shell
+ *   codex trusts the copy's directory -> one trust table per review piled up in config.toml: the launcher removes its own on exit
  */
 
 import { type SpawnSyncOptions, spawn, spawnSync } from "node:child_process";
@@ -38,13 +39,14 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { AcpEnd, PermissionPolicy, ToolCallFacts } from "./acp.mts";
 import { removeTree, snapshotRepository, withoutGitEnv } from "./copy-mode.mts";
 import type { Criteria } from "./criteria.mts";
+import { removeTrustEntries } from "./trust-entry.mts";
 import type { Extraction, Tool } from "./verdict.mts";
 
 const USAGE = [
@@ -424,6 +426,10 @@ function argvDelivery(tool: CliTool, prompt: string): Delivery {
   return { args: TOOL_ARGS[tool](prompt) };
 }
 
+/** The adapter's environment inside the copy: no GIT_* variable, and the one canonical CODEX_HOME, which the cleanup
+ * of the copy's trust entries reads too. */
+type CopyEnv = NodeJS.ProcessEnv & { CODEX_HOME: string };
+
 /** How the reviewer is confined. `read-only` is every reviewer's own sandbox.
  * `copy` is codex with no sandbox at all, run inside a snapshot of the
  * repository under the scratch dir: nothing enforces read-only there. The
@@ -439,6 +445,7 @@ type Launch =
       reason: string;
       root: string;
       subdir: string;
+      env: CopyEnv;
     };
 
 const SANDBOX_PROBE_TIMEOUT_MS = 15000;
@@ -490,6 +497,58 @@ function copyReason(network: boolean): string | null {
   return refusal === null ? null : `codex sandbox unavailable (${refusal})`;
 }
 
+/** `path` absolute as codex absolutizes a relative CODEX_HOME: from the launcher's cwd, never the copy's, and
+ * unnormalized, so realpath(3) follows a symlink before a later `..` steps out of it. */
+function fromLauncherCwd(path: string): string {
+  return isAbsolute(path) ? path : `${process.cwd()}/${path}`;
+}
+
+/** `path` canonical by realpath(3) when it is a directory, else the reason it is not. */
+function walkedDirectory(path: string): { dir: string } | { reason: string } {
+  let dir: string;
+  try {
+    dir = realpathSync.native(path);
+  } catch (error) {
+    return { reason: String(error) };
+  }
+  return statSync(dir).isDirectory() ? { dir } : { reason: "not a directory" };
+}
+
+/** codex's default home when CODEX_HOME is unset or empty: `~/.codex` built lexically from HOME, as codex
+ * builds it (a `link/..` in HOME drops before any symlink walk), from the launcher's cwd. Where it is missing
+ * the launcher makes it, that one directory and 0700 (its own policy; codex makes the directory itself on first
+ * use), since codex accepts only a CODEX_HOME that exists; an explicit CODEX_HOME is never made. */
+function defaultCodexHome(): string {
+  const home = resolve(homedir(), ".codex");
+  try {
+    mkdirSync(home, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      usageError(`the codex home ${home} cannot be made: ${String(error)}`);
+    }
+  }
+  return home;
+}
+
+/** The adapter's environment inside the copy, whose CODEX_HOME is the one home the cleanup reads too, so both
+ * read one config file. No GIT_* variable travels, since one would name the live repository. The home is
+ * resolved as codex resolves it (its find_codex_home): CODEX_HOME, set and not empty, from the launcher's cwd
+ * and canonical; else `~/.codex`, which codex builds lexically from HOME (Bun's homedir returns a relative one
+ * as it is, and codex would read it from its own cwd, the copy), made where missing and handed over canonical
+ * too. A home that cannot be walked, or made, is a usage error here, where codex would die on it inside the
+ * adapter. */
+function copyEnvironment(): CopyEnv {
+  const given = process.env.CODEX_HOME;
+  const wanted = given ? fromLauncherCwd(given) : defaultCodexHome();
+  const walked = walkedDirectory(wanted);
+  if ("reason" in walked) {
+    const named = given ? `CODEX_HOME ${given}` : `the codex home ${wanted}`;
+    usageError(`${named} cannot be resolved as codex resolves it: ${walked.reason}`);
+  }
+
+  return { ...withoutGitEnv(process.env), CODEX_HOME: walked.dir };
+}
+
 function planLaunch(tool: Tool, network: boolean): Launch {
   if (network && tool !== "codex") {
     usageError(
@@ -516,7 +575,7 @@ function planLaunch(tool: Tool, network: boolean): Launch {
   const rel = relative(root, realpathSync(process.cwd()));
   const outside = rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
   const subdir = outside ? "" : rel;
-  return { sandbox: "copy", reason, root, subdir };
+  return { sandbox: "copy", reason, root, subdir, env: copyEnvironment() };
 }
 
 /** A kill of this process reaches the reviewer, so neither it nor its copy
@@ -640,10 +699,19 @@ interface CaptureFds {
   err: number;
 }
 
-/** What the copy mode adds to a run: the snapshot and the cwd inside it. */
+/** What the copy mode adds to a run. */
 interface CopyMode {
+  /** The snapshot, removed when the run settles. */
   copy: string;
+
+  /** Where the session runs: the cwd's twin inside the copy, else the copy's root, by real path. */
   cwd: string;
+
+  /** The keys codex persists the session's trust under: the copy's root (the session directory's git root) and that directory itself when it is a subdirectory. */
+  trustKeys: string[];
+
+  /** The adapter's environment inside the copy; its canonical CODEX_HOME is the home the cleanup reads. */
+  env: CopyEnv;
 }
 
 /** What a run holds while the reviewer works: where the bytes go, what the close handler records, and what settling releases. */
@@ -671,16 +739,24 @@ function prepareCopyMode(
   const snapshot = snapshotRepository(launch, scratch.dir, warn);
   if (!snapshot.ok) return snapshot;
 
-  return { ok: true, copyMode: { copy: snapshot.copy, cwd: snapshot.cwd } };
+  const root = realpathSync(snapshot.copy);
+  const trustKeys = snapshot.cwd === root ? [root] : [root, snapshot.cwd];
+  return {
+    ok: true,
+    copyMode: { copy: snapshot.copy, cwd: snapshot.cwd, trustKeys, env: launch.env },
+  };
 }
 
-/** Let go together on every path: the copy, then the descriptors. */
+/** Let go together on every path: the copy with the trust entries codex kept for it, then the descriptors. */
 function releaseRun(
   fds: CaptureFds,
   copyMode: CopyMode | null,
   warn: (line: string) => void,
 ): void {
-  if (copyMode !== null) removeTree(copyMode.copy, warn);
+  if (copyMode !== null) {
+    removeTree(copyMode.copy, warn);
+    removeTrustEntries(copyMode.trustKeys, copyMode.env.CODEX_HOME, warn);
+  }
 
   closeSync(fds.out);
   closeSync(fds.err);
@@ -822,23 +898,6 @@ function runCliReviewer(
   return child;
 }
 
-/** The adapter's environment inside the copy: no GIT_* variable, which would name the live repository, and a relative
- * CODEX_HOME made absolute from the launcher's cwd by realpath(3), as codex canonicalizes it: the unnormalized path
- * goes in, so a symlink is followed before a later `..` steps out of it (bun's own realpathSync drops `link/..` by
- * the text first). A path realpath cannot walk is taken by its text. An empty one is unset to codex. */
-function copyEnv(): NodeJS.ProcessEnv {
-  const env = withoutGitEnv(process.env);
-  if (env.CODEX_HOME && !isAbsolute(env.CODEX_HOME)) {
-    const joined = `${process.cwd()}/${env.CODEX_HOME}`;
-    try {
-      env.CODEX_HOME = realpathSync.native(joined);
-    } catch {
-      env.CODEX_HOME = resolve(joined);
-    }
-  }
-  return env;
-}
-
 /** codex's live web search, asked for in every codex launch: CODEX_CONFIG is a JSON object the adapter folds into the
  * session config, so web_search = live rides over whatever the caller set there, its other keys kept (a managed
  * install that caps the modes still wins). Unset or blank is none. */
@@ -871,7 +930,7 @@ function adapterEnv(
 ): NodeJS.ProcessEnv | undefined {
   if (copyMode === null && config === null) return undefined;
 
-  const env = copyMode === null ? { ...process.env } : copyEnv();
+  const env = copyMode === null ? { ...process.env } : { ...copyMode.env };
   if (config !== null) env.CODEX_CONFIG = config;
   return env;
 }
