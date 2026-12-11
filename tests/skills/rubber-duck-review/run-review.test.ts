@@ -519,14 +519,20 @@ const emptyBinDir = temp.dir("run-review-nobin-");
 // A reviewer-less PATH still holds bun: the launcher runs its bundle through the bun on PATH.
 symlinkSync(process.execPath, join(emptyBinDir, "bun"));
 
+/** The home every run gets unless its case says otherwise, a codex user's with its `.codex`, so no run reads
+ * the caller's own codex home or leaves anything in it. */
+const fixtureHome = temp.dir("run-review-fixture-home-");
+mkdirSync(join(fixtureHome, ".codex"));
+
 /** The test process's environment without another suite's STUB_* leftovers, and without the runner's own
- * CODEX_CONFIG, which the launcher's handling of that variable is under test for: a stale STUB_ARGS_LOG into a
- * removed scratch directory kills the adapter stub at startup, and every ACP session then reads as a closed
- * connection. */
+ * CODEX_CONFIG and CODEX_HOME, which the launcher's handling of those variables is under test for: a stale
+ * STUB_ARGS_LOG into a removed scratch directory kills the adapter stub at startup, and every ACP session then
+ * reads as a closed connection, while an inherited CODEX_HOME the launcher cannot walk fails every copy-mode run
+ * as a usage error. */
 function inheritedEnv(): Record<string, string | undefined> {
   return Object.fromEntries(
     Object.entries(process.env).filter(
-      ([key]) => !key.startsWith("STUB_") && key !== "CODEX_CONFIG",
+      ([key]) => !key.startsWith("STUB_") && key !== "CODEX_CONFIG" && key !== "CODEX_HOME",
     ),
   );
 }
@@ -595,6 +601,7 @@ function run(
     env: {
       ...inheritedEnv(),
       PATH: path ?? `${binDir}:${process.env.PATH}`,
+      HOME: fixtureHome,
       STUB_VIOLATIONS: violations,
       STUB_PROMPT_COPY: promptCopy,
       STUB_SCENARIO: scenarioFile,
@@ -1524,7 +1531,7 @@ describe("run-review.mts", () => {
     return { home, config, before };
   }
 
-  test("a codex that persists the session's trust keys it by the git root of the directory the session runs from; on every exit the launcher removes the one for its snapshot copy, that key alone, and the file reads as before the review", () => {
+  test("a codex that persists the session's trust keys it by the git root of the directory the session runs from; on every exit the launcher removes the ones for its snapshot copy, that root and the session's subdirectory, those keys alone, and the file reads as before the review", () => {
     // Without this pin one table per review piles up in a user's config.toml.
     const repo = fixtureRepo();
     const endings: [string, string[], string, number][] = [
@@ -1549,10 +1556,12 @@ describe("run-review.mts", () => {
         join(repo, "sub"),
       );
       expect(r.code, id).toBe(code);
-      // The session ran in the subdirectory's twin; the key is the copy's root, its git root, as codex persists it.
+      // The session ran in the subdirectory's twin; the stub persists the copy's root, its git root, as codex
+      // does, and the subdirectory itself, so a launcher that stops removing either leaves a table behind.
       const seen = cwdReport(reportFile);
       expect(seen.cwd, id).toMatch(/\/rubber-duck-[^/]+\/repo\/sub$/);
       expect(r.stderr, id).toContain(`trust entry for ${seen.top} removed from ${config}`);
+      expect(r.stderr, id).toContain(`trust entry for ${seen.cwd} removed from ${config}`);
       expect(
         {
           text: readFileSync(config, "utf-8"),

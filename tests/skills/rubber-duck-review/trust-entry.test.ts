@@ -187,7 +187,7 @@ describe("removeTrustEntries", () => {
     const twice = `${OWN}${trustTable(COPY)}${trustTable(COPY)}`;
     // A lone Latin-1 byte in a comment: a lenient decode would rewrite it as U+FFFD.
     const latin = Buffer.concat([
-      Buffer.from(`${OWN}# caf`),
+      Buffer.from(`${OWN}# attach`),
       Buffer.from([0xe9]),
       Buffer.from(`\n${trustTable(COPY)}`),
     ]);
