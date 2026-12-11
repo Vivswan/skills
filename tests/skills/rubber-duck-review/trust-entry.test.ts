@@ -51,10 +51,10 @@ const OWN = [
 /** A key that merely starts with the copy's path. */
 const LOOKALIKE = trustTable(`${COPY}/sub`);
 
+/** The module under test, by the path the worker process imports it from. */
 const MODULE = join(import.meta.dir, "../../../skills/rubber-duck-review/scripts/trust-entry.mts");
 
-/** One cleanup in a process of its own, as each settling launcher is. With a gate, it starts the removal only once
- * the other worker has arrived, so the two run their read, edit, and rename at the same instant. */
+/** One cleanup in a process of its own, as each settling launcher is; with a gate it starts once the other worker has arrived, so the two cleanups begin at the same instant. */
 const WORKER = `import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTrustEntries } from ${JSON.stringify(MODULE)};
@@ -66,8 +66,7 @@ if (gate !== undefined) {
 removeTrustEntries([key], home, (line) => process.stdout.write(line + "\\n"));
 `;
 
-/** A table long enough that the edit takes a measurable while (tens of milliseconds at this size on the machines
- * tried, a measurement, not a guarantee), so two edits started together overlap. */
+/** A table whose edit takes a measurable while (tens of milliseconds here, a measurement, not a guarantee), so two cleanups begun together contend for the file lock. */
 const FILLER = ["[filler]", ...Array.from({ length: 5000 }, (_, i) => `k${i} = ${i}`), ""].join(
   "\n",
 );
