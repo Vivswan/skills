@@ -19,7 +19,7 @@ a test enforces a policy over a configuration language's files
 end: resolver deleted; the rule is syntactic plus a naming convention; the language's own evaluator owns the rest
 ```
 
-Six rounds fixed the class inside the resolver. One question before the first round names the owner, the language's own evaluator, so the test keeps a syntactic rule and a naming convention and builds nothing else.
+Asked before the first round, the question reaches the same end with no resolver built and no rounds spent.
 
 The `/never-twice` skill owns the question AFTER a failure: how durable the response. This skill owns the question BEFORE building: should this exist, and who owns its semantics. The two never overlap.
 
@@ -35,7 +35,7 @@ The `/never-twice` skill owns the question AFTER a failure: how durable the resp
 
 ## The Four Questions
 
-| #   | Question                                        | The answer that ends it                         |
+| #   | Question                                        | What settles it                                 |
 | --- | ----------------------------------------------- | ----------------------------------------------- |
 | 0   | Should this exist, and is it ours?              | "the user, upstream, or time owns it" ends here |
 | 1   | What are the next three problems of this kind?  | the family, not this instance                   |
@@ -97,13 +97,13 @@ The trap: "revisit when a real case appears" applies the second rule to a case o
 
    ```text
    Q0 exists, ours?  yes: the policy must hold, and this repository is the only place that enforces it
-   Q1 family         every binding form the language has, not the three the test meets today
+   Q1 family         the next three: inherited bindings, defaults, cycles between them; then every form the language has
    Q3 owner          the language's own evaluator; a naming convention for what it cannot see
    Q2 dead end       yes: one binding form per review round
    -> no resolver; a syntactic rule plus the naming convention, and the evaluator owns the rest
    ```
 
-2. **A Q3 answer that names a system is a task with an owner,** never a board row and never a recorded-not-built line.
+2. **A Q3 answer that names a system is a task with an owner,** never an unowned backlog row and never a recorded-not-built line.
 3. **The question reaches the owner as a yes/no with the family named,** in the `/rubber-duck-review` skill's marker. "Low" and "recorded, not built" are not dispositions. A lead relays it the same turn.
 
    ```text

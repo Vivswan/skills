@@ -30,9 +30,9 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/think-long-ter
 - **Asks the four questions** at the moments above and writes the answers where the change is described: the brief, the PR body, or the landing report
 - **Walks the owner ladder:** nobody (a convention), the user's config, upstream, the runtime, the vendor SDK, the platform's primitive, the fleet layer, the hardware, the package set, git, the sibling repository, an established convention, the linter, a library, the system that defines the semantics
 - **Separates** a structural cost paid on every edit (fix) from an imagined incident (do not fix), beside the never-twice floor and the speculative-hardening rule
-- **Turns an answer that names a system into a task with an owner,** carried to the owner the same turn as `Ask the owner: <system>`, never a board row or a recorded-not-built line
+- **Turns an answer that names a system into a task with an owner,** carried to the owner the same turn as `Ask the owner: <system>`, never an unowned backlog row or a recorded-not-built line
 - **Closes the family:** a census for the class, deletion of what a bigger tool subsumes, the not-ready owner wired in switched off, the named owner recorded where the next session finds it
-- **Pairs with [`/rubber-duck-review`](../rubber-duck-review/):** its Review Criteria make a reimplemented system's semantics a blocking `Ask the owner:` finding
+- **In every second-opinion review:** this skill's Review Criteria join every [`/rubber-duck-review`](../rubber-duck-review/) pass on your own changes and make a reimplemented system's semantics a blocking `Ask the owner:` finding
 - **Hands the deletion audit to [`/never-twice`](../never-twice/)** and the type mechanics to [`/no-invalid-states`](../no-invalid-states/)
 
 ## Plugin-Ready Layout

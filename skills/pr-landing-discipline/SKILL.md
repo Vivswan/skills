@@ -99,7 +99,7 @@ Bot reviewers (e.g. Copilot code review) and humans leave comments on every push
 - **Speculative hardening:** a hostile caller who cannot reach the code, "consider validating", "for robustness", a race in a single-user tool, a check for an input the code never receives. Declined in one sentence and recorded, not built (the `/rubber-duck-review` skill's step 6 carries the exception for a repository with outside users or a hostile-input surface, where the user sets the bar).
 
   A comment that names the input and the damage is the first bullet, whatever its wording.
-- **Hand-rolls what a library does:** a comment naming the library or a tool already in the repository, and what it covers, earns the replacement, per the `/code-standards` skill. Code the change adds, moves, touches, reuses, or depends on counts. A large library or an unclear fit goes to the owner and holds the PR. Dependency weight never keeps it. A comment naming no library is the next bullet.
+- **Hand-rolls what a library does:** a comment naming the library or a tool already in the repository, and what it covers, earns the replacement in code the change adds, moves, touches, reuses, or depends on (the `/code-standards` skill). One naming a system that owns the semantics, a large library, or an unclear fit goes to the owner and holds the PR, whatever the dependency weight. Otherwise, the next bullet applies.
 - **Style, naming, or structure opinions** the repository's linter and formatter do not enforce, and rewording that says the same thing: declined in one sentence. An opinion the linter already reports is resolved without a reply, since the red check carries it.
 - **Restating the diff, praise, a summary:** resolved, no reply.
 
