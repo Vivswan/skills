@@ -1,6 +1,6 @@
 ---
 name: no-invalid-states
-description: Use when code or a design guards invariants with repeated runtime checks, lifecycle flags, or the same guard at every consumer, or when asked to make invalid states unrepresentable or parse-don't-validate.
+description: Use when code or a design guards invariants with repeated runtime checks, lifecycle flags, or the same guard at every consumer, when a configuration's common path needs a flag or a check mints its own allow list beside an existing exemption, or when asked to make invalid states unrepresentable or parse-don't-validate.
 license: SEE LICENSE IN LICENSE.md
 metadata:
   author: Vivswan
@@ -33,6 +33,7 @@ Use this skill when the code shows any of these signals:
 - structs, classes, or interfaces that permit contradictory field combinations
 - incorrect operation ordering that could be rejected statically
 - casts, non-null assertions, or type ignores used to quiet the checker
+- a configuration whose common path needs a flag, or a check that mints its own allow list beside the exemption the repository already has
 
 Do not use this skill to add abstraction to code that is already simple, or in place of a bug hunt. It improves representation, not behavior.
 
@@ -108,6 +109,16 @@ Pick by situation, not by favorite mechanism:
 | An invariant spans construction (fields must agree)                         | Private fields, factory or constructor that validates, immutability |
 | The invariant is really about the data store                                | Schema constraints: NOT NULL, CHECK, foreign keys, unique           |
 
+Configuration carries two representation choices of its own:
+
+```text
+before: tool --base-a | --base-b | --base-c    three flags for one lookup, and the common case needs one set
+after:  tool                                   the common path by default, and tool --base <other> opts out
+```
+
+- **The default is the common path.** Setting nothing gets the common case, and the flag is the opt-out, not the opt-in: one knob per behavior, never three flags for one. A common case behind a flag is a value a caller can set wrong, the same defect as a state a caller can set invalid. Changing an existing default is a behavior change, reported under step 5, never silent.
+- **A new check reuses the existing exemption.** A lint rule's disable comment or a typography check's allow list is already the way to be exempt, so a new check uses the same comment syntax under its own rule name or adds its own entries to the same list, never a second mechanism.
+
 Detailed, idiomatic guidance with code examples lives in the per-language references:
 
 - [references/rust.md](references/rust.md): enums, newtypes, typestate with `PhantomData`, consuming `self`, `TryFrom` boundaries, unsafe behind a safe API
@@ -180,6 +191,7 @@ Skills that run code reviews (such as `/rubber-duck-review`) expand this section
   - repeated validation of already-validated values
   - field combinations that should be impossible to represent
 - consumer-side guards that an owner-side resolution would remove: the same check repeated at N call sites, or a flag every consumer must remember to honor. This applies when the state has enumerable mutation points where the question could be resolved once
+- a new check that invents its own way to be exempt (a fresh allow list) when the repository already has one (a lint rule's disable comment, a typography check's allow list), or a configuration whose common path needs a flag, or several flags for one behavior: the fix gives the check its own entries in the existing mechanism, or makes the common path the default behind one override
 - for each finding, the stronger representation (sum type, newtype, typestate, validating constructor) or owner-side resolution that would remove the invalid state
 
 Triage the resulting findings with the workflow above.
