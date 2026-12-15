@@ -24,7 +24,7 @@ Open every PR as a DRAFT; from there the `/pr-landing-discipline` skill owns it:
 
 Show the change rather than describe it. A PR body is text, so its picture is a fenced block: the flow and the real captured output, each where the change moved it, and a diagram, table, or the contract's own shape where nothing runs. The reader skims the blocks and gets the change without reading a paragraph. Shape the body to the change; never force every PR through one template.
 
-**Two parts.** Part one is for a human skimming: the change shown (the opening block, in one of the shapes below), then the fewest words. Part two, at the BOTTOM, is a single collapsible section, collapsed by default, for anything written for another agent or tool rather than the human reader:
+**Two parts.** Part one is for a human skimming: the change shown (the opening block, in one of the shapes below or in the form the template check below selects), then the fewest words. Part two, at the BOTTOM, is a single collapsible section, collapsed by default, for anything written for another agent or tool rather than the human reader:
 
 ```markdown
 <details>
@@ -52,7 +52,9 @@ Show the change rather than describe it. A PR body is text, so its picture is a 
 | `## Results` (measured shape)                | One before/after table of metrics and a one-line footer: judge, runs, aggregation                                                                                                      |
 | `Technical details`                          | No length cap. One fact per line, one sentence each                                                                                                                                    |
 
-When the diff adds, moves, touches, reuses, or depends on a library-shaped category (parsers, fetchers, retry loops, and the rest of the list the `/code-standards` skill's `references/design.md` owns), `## How` carries one more bullet (in the measured shape, the last of `## Reasoning`'s 3 to 4): `**Library:** <package>, covers <what>` or `**Library:** searched <where>; none fits because <reason>`. The landing gate refuses the PR without it (the `/pr-landing-discipline` skill).
+When the diff adds, moves, touches, reuses, or depends on a library-shaped category (parsers, fetchers, retry loops, and the rest of the list the `/code-standards` skill's `references/design.md` owns), the body carries one more bullet: `**Library:** <package>, covers <what>` or `**Library:** searched <where>; none fits because <reason>`.
+
+It sits in `## How` (in the measured shape, the last of `## Reasoning`'s 3 to 4), or, under a template or someone else's convention, in the section that carries the mechanism, or beside the mechanism in a body with no sections. The landing gate refuses the PR without it (the `/pr-landing-discipline` skill).
 
 **Readability is an accessibility requirement.** Readers include people who take in pictures faster than prose, and a wall of prose costs them the PR. The standard is the one the `/working-text` skill states for any page: a mix of devices the reader can skim, with the detail in short paragraphs where they choose to read.
 
@@ -64,12 +66,18 @@ These rules bind PR bodies and the `/reply-and-review-discipline` skill's replie
 - **The blocks carry the change, the words only what no block can.** The defaults above are what most changes need. Go past them when this change needs it, never because a round added something.
 - **`/unslop` runs last**, where installed, over the prose that remains: the AI tells go before the body is offered.
 
-**Template check, once per session, at plan time.** Before the first PR or issue of the session, while still planning, resolve the choice once and reuse it for every PR and issue in that session:
+**Template check, once per target repository, at plan time.** Before the first PR or issue in a repository, while still planning, resolve the choice once and reuse it for every PR and issue the session opens there. The decision:
 
-1. Look for templates in the target repository, case-insensitively and at any extension (`.md`, `.txt`, none): `pull_request_template*` and `PULL_REQUEST_TEMPLATE*` at the repository root, in `.github/`, and in `docs/`, plus `.github/PULL_REQUEST_TEMPLATE/` and `.github/ISSUE_TEMPLATE/`.
-2. None found: the shapes below apply directly. Do not ask.
-3. Any found: ask the user once, in these words, "Use this repository's templates, or this skill's shapes?" Name the repository, say whether it is theirs or someone else's, and list the templates found by filename. A user who installed this skill often prefers its shapes, and a third party's maintainers usually expect their own, so ask rather than assume either way.
-4. Carry the answer for the rest of the session, for every PR and every issue in it. Answer "the skill's shapes": use the shapes below throughout. Answer "the repository's templates": use the template whose purpose matches each artifact, without asking again; where the repository ships no template for that artifact (issue templates but no PR template, or the reverse), the shapes below fill the gap.
+| Templates found | The user's own repository         | Someone else's repository   |
+| --------------- | --------------------------------- | --------------------------- |
+| none            | the shapes, no question           | the maintainers' convention |
+| any             | one question: templates or shapes | its templates, no question  |
+
+1. Look for templates in the target repository, case-insensitively and at any extension (`.md`, `.txt`, none): `pull_request_template*`, `PULL_REQUEST_TEMPLATE*`, `issue_template*`, and `ISSUE_TEMPLATE*` at the repository root, in `.github/`, and in `docs/`, plus `.github/PULL_REQUEST_TEMPLATE/` and `.github/ISSUE_TEMPLATE/`.
+2. None found in someone else's repository: read a few recent PRs and issues and match their headings and tone. Never this skill's shapes there. With no history to read, ask the user once what the maintainers expect.
+3. Any found in the user's own repository: ask once, in these words, "Use this repository's templates, or this skill's shapes?" Name the repository and list the templates by filename. A user who installed this skill often prefers its shapes, so ask rather than assume.
+4. Carry the choice for every PR and issue in that repository. Another target repository gets its own check. Templates, chosen or someone else's: the one whose purpose matches each artifact, without asking again.
+5. A template set with a gap (issue templates but no PR template, say): the none-found cell fills it.
 
 Whichever is chosen, the repository's `CONTRIBUTING` guidance still applies: honor its rules on title conventions, required sections, and linked issues inside the body you write.
 
@@ -193,7 +201,7 @@ A body that no longer matches, or no longer fits, is edited before the flip, nev
 
 What breaks, shown first; then the minimum around it, under the Readability rules above.
 
-The session's template answer, resolved at plan time above, covers issues too: fill the chosen issue template's fields and apply this principle inside them, or use the shape below when the answer was the skill's shapes or no template exists.
+The target repository's template choice, resolved at plan time above, covers issues too: fill the issue template's fields and apply this principle inside them, or use the bug shape below when the choice was the skill's shapes. When no issue template applies (none found, or the repository's templates hold and none covers issues), the none-found cell of the template check decides.
 
 ````markdown
 ## What breaks
@@ -215,3 +223,14 @@ installed: SKILL.md, README.md          (metadata.json silently missing)
 ````
 
 Include environment only when it matters: a version-specific parser bug names the version; a pure logic bug does not. When an issue includes captured output, the redaction rule above applies unchanged.
+
+**A cut from scope is parked, never dropped.** Where it goes:
+
+- **A feature left out:** a parked issue, written as an outside reader's feature request. Where the skill's shapes govern, the three lines below replace the bug shape, and under a template or someone else's convention the same three facts follow its form, with or without sections. It names no planned version and tells no session story.
+- **A limit the design now carries:** a caution on the repository's architecture page (the `/working-text` skill owns that page's recipe). With no such page, a parked issue carries it: a request to lift the limit, shaped as the feature bullet above says.
+
+```markdown
+**What it gives:** <one sentence: the outcome a reader of this repository gets>
+**Example:** <the command or page as that reader would meet it>
+**What it costs:** <one line: a new flag, a slower path, a page to keep current>
+```

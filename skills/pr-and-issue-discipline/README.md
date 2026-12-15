@@ -29,9 +29,10 @@
   - Several breaks share one multi-line `BREAKING CHANGE` footer, since release-please keeps one note per commit.
   - The block changes release-please's parsed message, not the git commit. A repository whose release tool reads the squash commit keeps its footers there.
 - **Issues too.** What breaks (shown), a minimal repro, expected vs actual, environment only when it matters.
+  - A cut from scope is parked, never dropped: an issue written as an outside reader's feature request (what it gives, an example, what it costs), or a caution on the repository's architecture page.
 - **Someone else's thread is another skill's**: replies to issue reporters and reviews of someone else's PR follow [`/reply-and-review-discipline`](../reply-and-review-discipline/), which points back here for the Readability rules and the redaction rule
-- **Template check, once per session, at plan time.** When the target repository ships a PR or issue template, ask the user once whether to use it or the skill's shapes, then carry that answer for the whole session.
-  - No template means the shapes apply directly.
+- **Template check, once per target repository, at plan time.** When the user's own repository ships a PR or issue template, ask the user once whether to use it or the skill's shapes, then carry that answer for every PR and issue in that repository. Someone else's templates are used without asking.
+  - No template means the shapes apply directly in the user's own repository. In someone else's, the convention its recent PRs and issues show, never the skill's shapes.
   - `CONTRIBUTING` guidance is honored either way. A repository's convention sets headings and tone, never how the body reads: it stays skimmable inside any convention.
 - **Re-read before the human reads.** Before the PR is offered ready, the body is checked against the final diff: every claim, the scope, the part-one sorting, the title, and the size. It is edited before the flip.
 - **Hands the PR over once it exists.** Opened as a draft, then [`/pr-landing-discipline`](../pr-landing-discipline/) owns the draft flips, the review rounds, who merges, and the gates before landing.
