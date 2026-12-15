@@ -735,23 +735,44 @@ function checkPlaceholderMarkersStillInTemplate(): void {
   }
 }
 
-// rubber-duck-review's launcher names the page of every installed skill of
-// this collection that declares '## Review Criteria' in the reviewer prompt,
-// no registry. Guard both halves: the SKILL.md must still state that rule, and
-// every declared section must actually contain criteria (an empty section
-// silently contributes nothing). Context-scoped criteria use a different
-// heading (e.g. '## Orchestration Review Criteria') and are exempt.
-function checkReviewCriteriaAutoDiscovery(dirs: readonly string[]): void {
-  const skillMd = join(SKILLS_DIR, "rubber-duck-review", "SKILL.md");
+// The page is pinned to the launcher's heading, not a sentence, so the prose around it can change.
+function checkCompanionHeadingOnReviewPage(): void {
+  const skillDir = join(SKILLS_DIR, "rubber-duck-review");
+  const skillMd = join(skillDir, "SKILL.md");
+  const launcher = join(skillDir, "scripts", "criteria.mts");
   requireFile(skillMd);
-  const anchor =
-    "naming the page of every installed skill of this collection that declares `## Review Criteria`";
-  if (!readFileSync(skillMd, "utf-8").includes(anchor)) {
+  requireFile(launcher);
+
+  const headings = [
+    ...readFileSync(launcher, "utf-8").matchAll(/^const COMPANION_HEADING = "([^"]+)";$/gm),
+  ].map((match) => match[1]);
+  const heading = headings[0];
+  if (heading === undefined) {
     fail(
-      `${rel(skillMd)}: missing the companion auto-discovery rule` +
-        ` (expected the phrase ${JSON.stringify(anchor)})`,
+      `${rel(launcher)}: cannot find 'const COMPANION_HEADING = "..."' -- scripts/smoke.mts` +
+        ` reads the heading there to pin ${rel(skillMd)} to it, so update its pattern to match`,
     );
   }
+
+  if (headings.length > 1) {
+    fail(
+      `${rel(launcher)}: 'const COMPANION_HEADING = "..."' is declared more than once,` +
+        " remove the stale one",
+    );
+  }
+
+  const page = readFileSync(skillMd, "utf-8");
+  if (!["`", "'", '"'].some((quote) => page.includes(`${quote}${heading}${quote}`))) {
+    fail(
+      `${rel(skillMd)}: must name the heading ${JSON.stringify(heading)}, whole and in quotes` +
+        ` or backticks, that ${rel(launcher)} appends to the reviewer prompt (COMPANION_HEADING)`,
+    );
+  }
+}
+
+// An empty '## Review Criteria' section silently contributes nothing.
+// A context-scoped heading ('## Orchestration Review Criteria') is exempt: the launcher skips it.
+function checkReviewCriteriaAutoDiscovery(dirs: readonly string[]): void {
   const declaring = new Set<string>();
   for (const dir of dirs) {
     const path = join(dir, "SKILL.md");
@@ -1095,6 +1116,7 @@ function main(): void {
   checkHomepageIdentity(marketplace, manifest, codexManifests);
   checkTemplate(templateSkillMd);
   checkPlaceholderMarkersStillInTemplate();
+  checkCompanionHeadingOnReviewPage();
   checkReviewCriteriaAutoDiscovery(dirs);
   checkPinnedSnapshotRevision();
   checkGrepTermsCoveredByWordList();
