@@ -39,7 +39,10 @@ npx skills add Vivswan/skills -g --skill verify-with-controls
 - **Delegates review loops to builders** and gates each landing with an integration review
 - **Gates every landing**: direct pushes onto a mainline or PRs with per-track bases (independent or stacked), with reviews and CI watchers either way
 - **Keeps a fleet monitor**, one role with two instruments. The `fleet-events` daemon, where the harness gives it a session to read, messages only what needs the lead's judgment (a stuck call, a stall, a stranded job, an idle worktree, a wipe) and notes the rest in its log. A sweep-driven monitor subagent is the fallback on any harness, and judgment stays the lead's
-- **Sweeps finished agents, tasks, and worktrees** so only live work stays visible, under the [`/worktree-hygiene`](../worktree-hygiene/) rules for removals, handovers, and shared trees
+- **Sweeps finished agents, tasks, worktrees, branches, and tags** every few completion notices and at every phase boundary, so only live work stays visible, under the [`/worktree-hygiene`](../worktree-hygiene/) rules for removals, handovers, and shared trees
+- **Re-scans the board and backlog before every wait**, so startable work never sits while the lead waits
+- **Keeps one task per row on the board**, with every running row naming its agent
+- **Writes the user's documents itself**, the design page, the decisions log, and the proposal table, rather than handing them to a builder
 
 ## Layout
 
