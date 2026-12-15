@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
 // The module-order check of the Python shape standard: the two readings a
 // reviewer otherwise takes by scrolling, made exact.
-//   a module-level assignment below the first def        -> finding, exit 1
-//   a function naming a function defined below it         -> finding, exit 1
-//   a statement after the if __name__ == "__main__" block -> finding, exit 1
+//   a module-level assignment below the first def        -> finding
+//   a function naming a function defined below it         -> finding
+//   a statement after the if __name__ == "__main__" block -> finding
+// The order is a default, not a law, so a finding is a warning: printed, and
+// under GitHub Actions also a ::warning annotation, with exit 0 either way.
 // Python's own ast and symtable modules read the files, so the parse and the
 // scope rules are the interpreter's, not a port: the program below runs under
 // python3 with -I, and a file Python cannot parse is an unreadable input
@@ -20,7 +22,8 @@ const USAGE = [
   "  <path>    a .py file, or a directory walked for .py files (hidden directories, node_modules, venv, and __pycache__ skipped)",
   "  --python  the interpreter that parses the files (default: python3)",
   "prints: findings one per line as file:line: message, then one stderr line that readability outranks the order",
-  "exits: 0 every module is in order; 1 findings; 2 usage, no interpreter, or a file Python cannot parse",
+  "        under GitHub Actions (GITHUB_ACTIONS=true) each finding is also a ::warning file=<absolute path>,line=<line>::<message> command, so the run shows annotations",
+  "exits: 0 the files were read, findings or none (a finding warns, never fails the run); 2 usage, no interpreter, or a file Python cannot parse",
 ].join("\n");
 
 const SKIPPED_DIRS = new Set(["node_modules", "venv", "__pycache__"]);
@@ -224,11 +227,22 @@ function readArgs(argv: readonly string[]): { python: string; paths: string[] } 
   return { python: values.python, paths: positionals };
 }
 
-/** A file Python could not parse outranks the findings: the run is incomplete. */
-function exitStatus(report: Report): number {
-  if (report.unreadable.length > 0) return 2;
-  if (report.findings.length > 0) return 1;
-  return 0;
+/** A workflow command's message, escaped as @actions/core escapes it: `%` first, so no escape is escaped twice. */
+function escapeData(text: string): string {
+  return text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+}
+
+/** A workflow command's property value: the message escapes, plus the two delimiters of the property list. */
+export function escapeProperty(text: string): string {
+  return escapeData(text).replace(/:/g, "%3A").replace(/,/g, "%2C");
+}
+
+/**
+ * The runner rewrites a path under the workspace relative to it, so a step run from a subdirectory annotates the right file.
+ * `@actions/core`'s `warning(message, {file, startLine})` prints the same line, not used: a dependency costs the skill a package.json and the bundle block (docs/authoring.md, Dependencies) for five replace calls.
+ */
+function annotation(finding: Finding): string {
+  return `::warning file=${escapeProperty(finding.file)},line=${finding.line}::${escapeData(finding.message)}`;
 }
 
 if (import.meta.main) {
@@ -242,10 +256,16 @@ if (import.meta.main) {
     const files = pythonFiles(paths.map((p) => resolve(p)));
     const report = checkFiles(files, python);
     const show = (f: Finding) => `${relative(process.cwd(), f.file)}:${f.line}: ${f.message}`;
-    for (const f of report.findings) console.log(show(f));
+    const annotate = process.env.GITHUB_ACTIONS === "true";
+    for (const f of report.findings) {
+      console.log(show(f));
+      if (annotate) console.log(annotation(f));
+    }
     for (const f of report.unreadable) console.error(`unreadable: ${show(f)}`);
     if (report.findings.length > 0) console.error(REFRAIN);
-    process.exit(exitStatus(report));
+
+    // A finding warns and never fails the run. A file Python could not parse left the run incomplete.
+    process.exit(report.unreadable.length > 0 ? 2 : 0);
   } catch (error) {
     console.error(`${SELF}: ${error instanceof Error ? error.message : String(error)}\n\n${USAGE}`);
     process.exit(2);

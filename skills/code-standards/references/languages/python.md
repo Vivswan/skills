@@ -52,7 +52,9 @@ tools/transcribe.py:14: main uses transcribe, defined below it; a function sits 
 tools/transcribe.py:88: SEGMENTS is assigned below the first def; module constants sit in one block after the imports
 ```
 
-A finding is a place to look, not a verdict. The author who answers one with what reads better keeps the code and says so in a line; the checker exists so the order is a choice made on purpose, never an accident of writing.
+A finding is a place to look, not a verdict, so the checker warns and never fails the run: exit 0 with the findings printed. Under GitHub Actions each finding is also a `::warning` command, which the run shows as an annotation within GitHub's per-step limit.
+
+The author who answers one with what reads better keeps the code and says so in a line; the checker exists so the order is a choice made on purpose, never an accident of writing.
 
 What it reads, exactly:
 
