@@ -131,6 +131,7 @@ How to apply:
   - The one exception: a library that needs a runtime or API the repository has dropped is not a fit, however good.
   - Specimen: a dependency graph tool that requires the TypeScript compiler API is not a fit for a repository pinned to a TypeScript that no longer ships one. The hand-rolled parser walk stays, and the reason is recorded where the walk lives.
 - **At review:** a reviewer treats hand-rolled code whose whole job a good library does as a finding that names the library. A finding that names no library is a style opinion.
+- **A system that already owns the semantic:** "A library does this" extends to "a system already owns this semantic" (an evaluator, a platform's API, a protocol). The finding shape is the `Ask the owner:` one. The `/think-long-term` skill owns the question.
 
 ## Heal at the Boundary, or Refuse There
 

@@ -23,6 +23,7 @@ body:
         - rubber-duck-review
         - session-events
         - think-in-trees
+        - think-long-term
         - verify-with-controls
         - watch-github
         - working-text

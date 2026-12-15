@@ -63,7 +63,7 @@ Worked examples of the judgment, not an exhaustive list:
 
 ## Workflow
 
-1. **Name the class** in one sentence: "any new Event member can ship without a roster entry." If you cannot, it is not a class yet: fix the instance and move on.
+1. **Name the class** in one sentence: "any new Event member can ship without a roster entry." If you cannot, it is not a class yet: fix the instance and move on. At the second hit of one class, the class may be the design itself: ask the `/think-long-term` skill's questions before fixing the class inside it.
 2. **Find the substrate** that admits new members: two artifacts synced by convention, a string where a closed set belongs, state kept in prose, a hand-typed ritual.
 3. **Climb** as close to rung 1 as the task allows: the most durable rung within its scope and authority.
    - A rung-1 or rung-2 response of a kind the task did not ask for (a CI check inside a docs sweep) is a scope change: name it to the owner in one line, built only on their word.

@@ -105,7 +105,9 @@ Bot reviewers (e.g. Copilot code review) and humans leave comments on every push
 
 The one-sentence decline IS the thread's convergence. The bot's summary verdict ("Changes recommended") is not a gate, and the bot never substitutes for the blocking review under Companion Gates.
 
-**Toil budget.** When rounds keep yielding one finding at a time (around ten rounds in), stop fixing instances one at a time. Enumerate the recurring finding classes, sweep each whole class across the change in one pass, then resume the loop. One 35-round convergence collapsed to a few batch sweeps once the finding classes were enumerated.
+**Toil budget.** When rounds keep yielding one finding at a time, stop fixing instances one at a time. At the SECOND same-class round, the `/think-long-term` skill's questions come before the sweep: the class may be the design, and round ten is too late. Enumerate the recurring finding classes, sweep each whole class across the change in one pass, then resume the loop.
+
+One 35-round convergence collapsed to a few batch sweeps once the finding classes were enumerated.
 
 Read thread state via GraphQL, never from comment timestamps (a thread with no new comments can still be unresolved):
 
