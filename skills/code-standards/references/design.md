@@ -1,6 +1,6 @@
 # Design Standards: Full Detail
 
-The deep version of five standards: fix the class, general-purpose over special-case, maintainability over effort, prefer a library over hand-rolling, heal at the boundary or refuse there. They share one root: a design should absorb change instead of being rewritten by it.
+The deep version of six standards: fix the class, general-purpose over special-case, retry with exponential backoff and a cap, maintainability over effort, prefer a library over hand-rolling, heal at the boundary or refuse there. They share one root: a design should absorb change instead of being rewritten by it.
 
 ## Fix the Class, Not the Instance
 
@@ -47,6 +47,27 @@ Canonical case: one page grew THREE independent problem-band renderers across th
 - Below that level, sharing any given function is a per-function judgment with no mechanical rule. Share when sharing is easy and uncomplicating (or when consistency is itself the point), and duplicate when a shared helper would accrete flags as its callers diverge. Not-DRY sometimes makes growth simpler than DRY.
 - Only unify where divergence is user-visible or correctness-relevant. Incidental duplication that is clearer duplicated stays duplicated, and deliberate test oracles exist precisely to disagree.
 - The unified pipeline itself follows `/no-invalid-states`: a discriminated union over the variants, not a flag soup a caller can set wrong. A "one pipeline" whose inputs can express nonsense states has traded N drift sites for one corruption site.
+
+## Retry With Exponential Backoff and a Cap
+
+A retry waits a small delay, doubles it after each failure, and stops growing at a cap. It keeps trying while the operation is still worth retrying. Never a fixed wait.
+
+```text
+attempt 1 fails -> wait 1s
+attempt 2 fails -> wait 2s
+attempt 3 fails -> wait 4s
+attempt 4 fails -> wait 8s
+attempt 5 fails -> wait 10s (the cap)
+attempt 6 fails -> wait 10s, and so on while the operation is still worth retrying
+```
+
+Why: a fixed wait is wrong at both ends. Too short keeps hitting a service that is already struggling, and too long leaves a short blip unanswered for the whole wait. Doubling finds the gap on its own, and the cap keeps a long outage from growing the wait past use.
+
+How to apply:
+
+- **Three parameters, named where they are set:** the first delay, the doubling, the cap.
+- **The loop ends when the operation stops being worth retrying:** the error is not transient, a deadline passed, the caller no longer wants the result.
+- **A retry loop is on the library search list** (Prefer a Library Over Hand-Rolling, below): search before writing one.
 
 ## Maintainability Over Effort
 
