@@ -8,7 +8,7 @@ metadata:
 
 # PR Landing Discipline
 
-> A PR is live work until it lands. Draft while commits are pending, ready the moment it converges. Every review round triaged the cycle it appears, the line counts read against the stated purpose, and the merge left to a human by default.
+> A PR is live work until it lands. Draft while work is pending, ready the moment it converges. Every review round triaged the cycle it appears, the line counts read against the stated purpose, and the merge left to a human by default.
 
 These rules apply to any session that carries a change from "opened" to "landed": a PR through its review rounds to the merge, or a patch to a direct push.
 
@@ -17,7 +17,7 @@ These rules apply to any session that carries a change from "opened" to "landed"
 ## When to Apply
 
 - A review round just landed on an open PR
-- A PR converges, or new commit-requiring work appears on a ready PR
+- A PR converges, or new work is decided for a ready PR
 - A change is about to land, by PR merge or direct push
 - Deciding who merges a converged PR
 
@@ -25,8 +25,8 @@ These rules apply to any session that carries a change from "opened" to "landed"
 
 - **Open every PR as a DRAFT**, and keep it draft through its review loop.
 - **Flip READY the moment it converges**: never batched, never held back. Flip only after the body re-read the `/pr-and-issue-discipline` skill defines, since the body was written at open and the diff has moved since.
-- **Flip BACK TO DRAFT** the moment new commit-requiring work appears on a ready PR (a fresh valid review comment, a gate finding), before the fix round starts.
-- **Draft state tracks pending commits.** CONVERGENCE gates the merge offer. A fresh comment needing only a reply does not bounce a ready PR back to draft, since its reply-and-resolve lands the same cycle, no commit. A PR is offered for merge only while the full converged definition below holds.
+- **Flip BACK TO DRAFT the moment work is decided for a ready PR**, not when that work starts: a valid review comment, a gate finding, a rebase, a reshape, a body rewrite that waits on a re-capture, an amendment queued behind a builder. A PR waiting its turn is a draft while it waits.
+- **Draft state tracks pending work, and CONVERGENCE gates the merge offer**: a PR is offered only while the full converged definition below holds. A comment needing only a reply does not bounce a ready PR back to draft, since its reply-and-resolve lands the same cycle and leaves nothing pending.
 
 **Converged** means the review has converged as the `/rubber-duck-review` skill defines it (step 7 owns the single definition), plus the PR-specific bar: CI fully green and every review thread resolved (fixed or answered).
 

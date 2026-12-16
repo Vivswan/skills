@@ -55,4 +55,4 @@ The operator removes the label in exactly two cases: set by someone other than a
 
 Both confirmations hold and the head is converged: merge with the repository's merge method (`--squash`, `--merge`, or `--rebase`) and `--match-head-commit "$head"`, so a push racing the merge fails it instead of landing, and report.
 
-Check 1 fails: the label comes off and the rules above apply. Check 2 or convergence fails: the finding is triaged under [Draft Discipline](../SKILL.md#draft-discipline) (a commit-requiring finding flips the PR back to draft), the label stays, and the report says why.
+Check 1 fails: the label comes off and the rules above apply. Check 2 or convergence fails: the finding is triaged under [Draft Discipline](../SKILL.md#draft-discipline) (a finding that needs more than a reply flips the PR back to draft), the label stays, and the report says why.
