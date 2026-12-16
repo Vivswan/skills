@@ -8,7 +8,7 @@ metadata:
 
 # Session Events
 
-One daemon per Claude Code session, started by the session as a background task, polls a system for the targets that session watches. Each poll's alerts arrive as one message, and every event is a log line any agent can read. What it polls is a source: a script of a few lines that says what a target is, how it is read, and what its events say.
+One daemon per Claude Code session and source, started by the session as a background task, polls a system for the targets that session watches. Each poll's alerts arrive as one message, and every event is a log line any agent can read. What it polls is a source: a script of a few lines that says what a target is, how it is read, and what its events say.
 
 Three sources ship in this catalog, and a session writes its own source for anything else that must be polled:
 
@@ -165,7 +165,7 @@ What the fence does not spell out:
 
 ## The Envelope and the Text
 
-A frame to a session's inbox is user-role text: the same channel the owner types in, with no data channel. Two rules follow.
+A frame to a session's inbox is user-role text: the same channel the owner types in, with no data channel. Three rules follow.
 
 - **The envelope names the sender and its mode.** The daemon wraps every message in the frame the specimen shows (`from`, `from-name`, `from-mode`), with `from_mode` on the frame too, the one shape the client renders as a named sender when measured against the other frame shapes. The attribute values escape `&`, `"`, `<`, and `>`.
 - **The mode is the session's permission mode.** A session that bypasses permission prompts is `bypass`, the default, and one that asks is `prompting`. The receiver holds a frame whose mode does not match its own, so start the daemon with the mode of the session it serves.
@@ -189,7 +189,7 @@ One poll's alerts are one message, at least 1.1 s after the one before, since th
 
 - **A local subagent** spawned with the Agent tool shares its session's inbox socket and pid (`CLAUDE_CODE_MESSAGING_SOCKET` and `CLAUDE_PID` are the session's, with `CLAUDE_CODE_CHILD_SESSION=1`). A `watch` run inside it reaches the session's daemon, and the events land with the session.
 - **A teammate** from agent teams is a separate process with its own socket and runs its own daemon.
-- **A fleet's lead** runs the daemon in its own session as its own background task, with `--mode` matching the session, and watches on behalf of everyone. A builder never runs `watch` there. The lead forwards a line to a builder by one message when it wants that builder to act.
+- **A fleet:** the `/orchestrator-mode` skill's page owns who runs the daemon there and who watches. The lead forwards a line to a builder by one message when it wants that builder to act.
 
 ## Files
 
