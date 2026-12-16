@@ -19,7 +19,8 @@
     "lint:json": "bun scripts/lint-json.mts",
     "check:fix": "biome check --write .",
     "check:docs": "bun scripts/check-docs.mts",
-    "check": "bun run typecheck && bun run lint && bun run lint:json && bun run check:docs && bun run test && bun run validate && bun run smoke",
+    "check:static": "bun run typecheck && bun run lint && bun run lint:json && bun run check:docs && bun run validate && bun run smoke",
+    "check": "bun run check:static && bun run test",
     "check:staged": "bun scripts/check-staged.mts"
   },
   "devDependencies": {
