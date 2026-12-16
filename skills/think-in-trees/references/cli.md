@@ -4,7 +4,7 @@ Commands are branches, flags are leaves, a provider or a mode is a nested branch
 
 ## The specimen
 
-The CLI tree, before and after, with the five faults it exposed, is the specimen at the top of this skill's SKILL.md. Two of its shapes bear repeating here.
+The CLI tree, before and after, with the five faults it exposed, is the specimen at the top of this skill's [`SKILL.md`](../SKILL.md). Two of its shapes bear repeating here.
 
 ```text
 |-- install

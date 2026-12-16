@@ -1,14 +1,12 @@
 # Think in Trees
 
-`/think-in-trees` fires whenever an agent works out where something belongs or how a set of things relates: a file or folder, a command or flag, a page, a menu item, a setting, an alert, a task, a step in a failing chain. The tree is the analysis; the drawing is how the owner sees it.
+`/think-in-trees` fires whenever an agent works out where something belongs or how a set of things relates: a file or folder, a command or flag, a page, a menu item, a setting, an alert, a task, a step in a failing chain. The tree is the analysis. The drawing is how the owner sees it.
 
-```text
-hold the whole tree
-  -> first level = the dimension the reader arrives with
-  -> run the checks
-  -> agree, then move
-  -> guard it
-```
+1. Hold the whole tree.
+2. First level: the dimension the reader arrives with.
+3. Run the checks.
+4. Agree, then move.
+5. Guard it.
 
 The checks need no judgment once the picture exists: look-alike siblings, one concept under two names, a child under the wrong parent, a leaf missing from its listing, a leaf legal only under another leaf, a node with more than about eight children, two rows that say one thing.
 

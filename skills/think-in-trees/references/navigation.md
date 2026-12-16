@@ -1,10 +1,10 @@
 # Navigation as a Tree
 
-A menu, a dashboard, a home page: the reader goes here, then there. One place per thing. Names are invented; the shapes are real.
+A menu, a dashboard, a home page: the reader goes here, then there. One place per thing. Names are invented, and the shapes are real.
 
 ## A side menu
 
-Before: top tabs with sub-tabs, sign-out hidden in a menu, a "Computers" page nobody could place.
+**Before:** top tabs with sub-tabs, sign-out hidden in a menu, a "Computers" page nobody could place.
 
 ```text
 [Sites] [Activity | Usage] [Settings | Domain] [Computers]        (menu) Sign out
@@ -23,13 +23,13 @@ Before: top tabs with sub-tabs, sign-out hidden in a menu, a "Computers" page no
 `-- Sign out               a leaf in view, not an item in a hidden menu
 ```
 
-What it showed: sub-tabs were siblings pretending to be children; one thing was reachable two ways; "sign everyone out" lived under Settings and belonged under Access > Users.
+**What it showed:** sub-tabs were siblings pretending to be children, and one thing was reachable two ways. "Sign everyone out" lived under Settings and belonged under Access > Users.
 
-What changed: a side menu in two groups with sign-out as its last leaf, and the rule the owner gave: one place per thing.
+**What changed:** a side menu in two groups with sign-out as its last leaf, and the rule the owner gave: one place per thing.
 
 ## A home page of a lab
 
-Before: one grid of about thirty tiles, every app and every machine tool mixed, in the order a configuration map happened to serialise.
+**Before:** one grid of about thirty tiles, every app and every machine tool mixed, in the order a configuration map happened to serialise.
 
 ```text
 [Cockpit] [DNS] [Files] [Git Mirror] [Home Automation] [Media] [Netdata]
@@ -53,9 +53,9 @@ Before: one grid of about thirty tiles, every app and every machine tool mixed, 
     `-- <cloud-1>  <cloud-2>  <dns provider>  <mesh network>  <git host>
 ```
 
-What it showed: which tile is a lab app and which a machine tool; the kill switches lived in seven consoles and nobody could find them in a hurry; the page ordered groups alphabetically because a map serialises that way, a defect only the tree view exposed.
+**What it showed:** which tile is a lab app and which a machine tool. The kill switches lived in seven consoles, and nobody could find them in a hurry. The page ordered groups alphabetically because a map serialises that way, a defect only the tree view exposed.
 
-What changed: a layout list that fixes the order, and the kill switches in one column with a one-line instruction each.
+**What changed:** a layout list that fixes the order, and the kill switches in one column with a one-line instruction each.
 
 ## Rules on this surface
 

@@ -4,7 +4,7 @@ A failure that crosses layers is found by laying out the path it walks. A queue 
 
 ## The call tree a secret walks
 
-The symptom: a release step failed with "token is not set", though the token was set in the repository and two workflows had already used it.
+**The symptom:** a release step failed with "token is not set", though the token was set in the repository and two workflows had already used it.
 
 ```text
 ci.yml                        passes TOKEN explicitly
@@ -13,18 +13,15 @@ ci.yml                        passes TOKEN explicitly
         `-- "token is not set"
 ```
 
-What it showed: secrets pass one edge at a time; the third level got none. No log said so; the tree did.
+**What it showed:** secrets pass one edge at a time, and the third level got none. No log said so, but the tree did.
 
-What changed: one line in the second workflow, and a rule for the repository's own CI pages: a reusable workflow chain is drawn with what each edge passes.
+**What changed:** one line in the second workflow, and a rule for the repository's own CI pages: a reusable workflow chain is drawn with what each edge passes.
 
 ## A landing queue
 
-Before: status to the owner as prose, with two builders stacked on a branch that had not landed.
+**Before:** status to the owner as prose, with two builders stacked on a branch that had not landed.
 
-```text
-"installer is building, audit is nearly done, fence waits on audit, detect and tiers are
- both ready and based on fence, the VM is busy"
-```
+> installer is building, audit is nearly done, fence waits on audit, detect and tiers are both ready and based on fence, the VM is busy
 
 ```text
 main
@@ -34,9 +31,9 @@ main
             `-- detect  tiers     stacked on fence: rebase after it lands
 ```
 
-What it showed: who holds the one heavy slot, who is stacked on whom, which builders must rebase.
+**What it showed:** who holds the one heavy slot, who is stacked on whom, which builders must rebase.
 
-What changed: the status became that tree; collisions on the shared machine stopped.
+**What changed:** the status became that tree, and collisions on the shared machine stopped.
 
 ## Rules on this surface
 

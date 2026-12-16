@@ -4,12 +4,11 @@ A configuration surface has owners and targets. Held as a tree, the pattern repe
 
 ## Settings as code for repositories, organizations, and users
 
-Before: a tool applied one repository's settings from a file in that repository, and a central mode applied others from a folder; organization and user scopes were an open question.
+**Before:** a tool applied one repository's settings from a file in that repository, and a central mode applied others from a folder. Organization and user scopes were an open question. Org settings, user settings, a user who administers an org: no answer.
 
 ```text
 .github/settings.yml          this repository
 .github/repos/*.yml           other repositories, central mode
-org settings?  user settings?  a user who administers an org?        (no answer)
 ```
 
 ```text
@@ -34,9 +33,9 @@ example-org/                      AN ORGANIZATION that governs itself instead
     `-- repos/api.yml                 -> example-org/api
 ```
 
-What it showed: the same shape at both levels, so a new scope is one more branch; a user who administers an organization governs it from the same home.
+**What it showed:** the same shape at both levels, so a new scope is one more branch. A user who administers an organization governs it from the same home.
 
-What changed: the architecture adopted the tree as a hierarchical settings folder with an outer-to-inner merge, and an unreserved name in the tree is refused so a typo is loud.
+**What changed:** the architecture adopted the tree as a hierarchical settings folder with an outer-to-inner merge, and an unreserved name in the tree is refused so a typo is loud.
 
 ## Rules on this surface
 
