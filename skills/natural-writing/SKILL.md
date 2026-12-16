@@ -29,14 +29,14 @@ Where the destination repository's own documentation standard sanctions bold-lab
 
 The catalog of signs changes over time (models change, and the community adds new tells). Prefer the live page, fall back to the bundled snapshot:
 
-1. Live: fetch <https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing> (raw wikitext: `https://en.wikipedia.org/w/index.php?title=Wikipedia:Signs_of_AI_writing&action=raw`). Do this when auditing text for AI tells, when the user asks for a thorough pass, or when the bundled snapshot looks stale for the topic at hand.
+1. Live: fetch the Wikipedia page linked above when auditing text for AI tells, when the user asks for a thorough pass, or when the bundled snapshot looks stale for the topic at hand. Step 2 of "Maintaining the snapshot" below has the raw wikitext fetch.
 2. Snapshot: [references/signs-catalog.md](references/signs-catalog.md) is a distilled copy of the full page, reorganized as writing rules. Use it as the working checklist for every invocation. It is enough when offline or for routine drafting.
 
 Snapshot last synced: 2026-10-03, from page revision 1378298730 (2026-10-03T21:44:53Z). See "Maintaining the snapshot" below for how to update it.
 
 [references/words-to-avoid.md](references/words-to-avoid.md) lists the words and phrases the page flags, organized for scanning, plus ready-made grep commands for the mechanical checks.
 
-The lists also ship as Vale rules in this skill's `vale/` folder (vocabulary, significance, formula phrases, trailing participles); the upstream catalog's docs/vale.md (https://github.com/Vivswan/skills/blob/main/docs/vale.md) shows the wiring.
+The lists also ship as Vale rules in this skill's `vale/` folder (vocabulary, significance, formula phrases, trailing participles). The upstream catalog's [Vale page](https://github.com/Vivswan/skills/blob/main/docs/vale.md) shows the wiring.
 
 ## Workflow
 
@@ -72,12 +72,12 @@ The dash rule (7) is this skill's own rule, stricter than the Wikipedia page, wh
 
 Before delivering, reread the output against the checklist above. Scan it against the term lists in `references/words-to-avoid.md` (they are written for reading, not for `grep -f`). Two checks are mechanical, so run them on the draft file:
 
+- **Dash punctuation and machine artifacts:** any hit outside quoted material is a bug, unless the destination's style guide calls for that dash. Unspaced en dashes in numeric ranges like 2024–2025 are allowed and not flagged.
+- **High-signal AI vocabulary:** hits are prompts to reread the sentence, not automatic errors.
+
 ```bash
-# Dash punctuation and machine artifacts: any hit outside quoted material is a bug, unless the destination's style guide calls for that dash.
-# (Unspaced en dashes in numeric ranges like 2024–2025 are allowed and not flagged.)
 grep -nE '—| – | - |turn0|oaicite|oai_citation|contentReference|attributableIndex|attached_file|grok[_-]|(start|end)_span|ppl-ai-file-upload|【|\[cite:|\[web:[0-9]|:::writing|utm_source=(chatgpt\.com|openai|copilot\.com)|referrer=grok\.com|↩|XX-XX|INSERT_|PASTE_' draft.md
 
-# High-signal AI vocabulary: hits are prompts to reread the sentence, not automatic errors
 grep -inE 'delve|deep dive|tapestry|testament|pivotal|crucial|underscor|showcas|foster(ing|s)|garner|meticulous|vibrant|intrica|boasts|bolster|interplay|stands as|serves as|not just|not only' draft.md
 ```
 
@@ -99,7 +99,12 @@ When asked to update this skill from Wikipedia (or when the snapshot looks stale
 1. Check whether the page changed since the pinned revision:
 
    ```bash
-   curl -fsSL 'https://en.wikipedia.org/w/api.php?action=query&titles=Wikipedia:Signs_of_AI_writing&prop=revisions&rvprop=ids|timestamp&format=json'
+   curl -fsSL -G 'https://en.wikipedia.org/w/api.php' \
+     -d action=query \
+     -d 'titles=Wikipedia:Signs_of_AI_writing' \
+     -d prop=revisions \
+     -d 'rvprop=ids|timestamp' \
+     -d format=json
    ```
 
    If `revid` equals the revision pinned under "Source of truth" above, nothing to do.
@@ -107,7 +112,10 @@ When asked to update this skill from Wikipedia (or when the snapshot looks stale
 2. Otherwise fetch and read the full current wikitext:
 
    ```bash
-   curl -fsSL 'https://en.wikipedia.org/w/index.php?title=Wikipedia:Signs_of_AI_writing&action=raw' -o /tmp/signs.txt
+   curl -fsSL -G 'https://en.wikipedia.org/w/index.php' \
+     -d 'title=Wikipedia:Signs_of_AI_writing' \
+     -d action=raw \
+     -o /tmp/signs.txt
    ```
 
 3. Compare it section by section against `references/signs-catalog.md`. Fold in new signs, drop removed ones, and update `references/words-to-avoid.md` to match.

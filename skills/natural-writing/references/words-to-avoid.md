@@ -2,15 +2,26 @@
 
 Term lists from [Wikipedia:Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing), grouped by pattern for scanning a draft against.
 
-- The lists are written for reading, not for `grep -f`. For mechanical checks, use the two grep commands in SKILL.md step 4 (dash punctuation and tool residue are hard errors, the vocabulary grep is a prompt to reread).
+- The lists are written for reading, not for `grep -f`. For mechanical checks, use the two grep commands in [SKILL.md step 4](../SKILL.md#4-self-review-pass).
+- Dash punctuation and tool residue are hard errors. The vocabulary grep is a prompt to reread.
 - A hit is not automatically wrong. It means reread the sentence against the catalog and rewrite if the underlying pattern is there.
 - Clusters of hits are the real signal.
 
 ## AI vocabulary (empirically overused words)
 
-additionally (sentence-initial), align with, boasts, bolstered, causal (Grok), correlate (Grok), crucial, deep dive, delve, emphasizing, empirical (Grok), enduring, enhance, fostering, garner, highlight (verb), highlighting, interplay, intricate, intricacies, key (adjective), landscape (abstract noun), meticulous, meticulously, pivotal, robust, showcase, showcasing, tapestry (abstract noun), testament, underscore (verb), underscores, valuable, vibrant
+additionally (sentence-initial), align with, boasts, bolstered, causal (Grok), correlate (Grok), crucial, deep dive, delve
 
-Era notes: 2023 to mid-2024 output leans on delve, tapestry, testament, intricate, bolstered, garner. Mid-2024 to mid-2025 output leans on align with, fostering, showcasing, enduring, vibrant. Mid-2025 onward leans on emphasizing, enhance, highlighting, showcasing.
+emphasizing, empirical (Grok), enduring, enhance, fostering, garner, highlight (verb), highlighting, interplay, intricate, intricacies
+
+key (adjective), landscape (abstract noun), meticulous, meticulously, pivotal, robust, showcase, showcasing
+
+tapestry (abstract noun), testament, underscore (verb), underscores, valuable, vibrant
+
+Era notes, what each era's output leans on:
+
+- **2023 to mid-2024:** delve, tapestry, testament, intricate, bolstered, garner
+- **Mid-2024 to mid-2025:** align with, fostering, showcasing, enduring, vibrant
+- **Mid-2025 onward:** emphasizing, enhance, highlighting, showcasing
 
 ## Inflated significance and legacy
 
@@ -28,7 +39,11 @@ independent coverage, media outlets, trade publications, cited in, profiled in, 
 
 ## Superficial trailing analysis (sentence-final participles)
 
-, highlighting, , underscoring, , emphasizing, , ensuring, , reflecting, , symbolizing, , contributing to, , cultivating, , fostering, , encompassing, , enhancing, , demonstrating, , confirming, , illustrating, , facilitating, valuable insights, resonate with
+`, highlighting`, `, underscoring`, `, emphasizing`, `, ensuring`, `, reflecting`, `, symbolizing`, `, contributing to`, `, cultivating`
+
+`, fostering`, `, encompassing`, `, enhancing`, `, demonstrating`, `, confirming`, `, illustrating`, `, facilitating`
+
+valuable insights, resonate with
 
 ## Weasel attributions
 
@@ -54,19 +69,50 @@ not just, not only ... but also, isn't just, doesn't just, it's not ... it's, is
 
 I hope this helps, of course!, certainly!, you're absolutely right, would you like, is there anything else, let me know, here is a, here's a, detailed breakdown
 
-as of my last knowledge update, up to my last training update, while specific details are limited, not widely documented, not publicly available, in the provided search results, based on available information, should be treated as ... rather than, maintains a low profile, keeps personal details private, as an AI language model, I'm sorry, I cannot
+as of my last knowledge update, up to my last training update, while specific details are limited, not widely documented, not publicly available, in the provided search results, based on available information, should be treated as ... rather than, maintains a low profile, keeps personal details private
+
+as an AI language model, I'm sorry, I cannot
 
 ## Placeholders
 
-[Your Name], [Describe, [link to, XX-XX, INSERT_, PASTE_, TODO, TBD
+`[Your Name]`, `[Describe`, `[link to`, `XX-XX`, `INSERT_`, `PASTE_`, `TODO`, `TBD`
 
 ## Process writing (summaries and self-reports)
 
-ensured that ... adheres to, refined, enhanced, enriched, streamlined, in compliance with, complies with, neutrality, neutral tone, encyclopedic tone, clarity, flow, preserved, preserving, retained, retaining, avoided, avoiding, ensuring, aiming to, added sourced, added verified, improved attribution, with independent sources, per reviewer feedback, addressed reviewer feedback, I understand your concern about AI-generated, I understand the concerns regarding AI-generated
+ensured that ... adheres to, refined, enhanced, enriched, streamlined, in compliance with, complies with, neutrality, neutral tone, encyclopedic tone, clarity, flow
+
+preserved, preserving, retained, retaining, avoided, avoiding, ensuring, aiming to
+
+added sourced, added verified, improved attribution, with independent sources
+
+per reviewer feedback, addressed reviewer feedback
+
+I understand your concern about AI-generated, I understand the concerns regarding AI-generated
 
 ## Tool residue (grep patterns)
 
-turn0, oaicite, oai_citation, contentReference, attributableIndex, attached_file, grok_card, grok_render_citation_card_json, 【, [cite:, [web:, start_span, end_span, ppl-ai-file-upload, :::writing, utm_source=chatgpt.com, utm_source=openai, utm_source=copilot.com, referrer=grok.com, ↩
+```text
+turn0
+oaicite
+oai_citation
+contentReference
+attributableIndex
+attached_file
+grok_card
+grok_render_citation_card_json
+【
+[cite:
+[web:
+start_span
+end_span
+ppl-ai-file-upload
+:::writing
+utm_source=chatgpt.com
+utm_source=openai
+utm_source=copilot.com
+referrer=grok.com
+↩
+```
 
 ## Punctuation and formatting (this skill's rules)
 

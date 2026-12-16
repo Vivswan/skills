@@ -29,7 +29,7 @@ Watch for: _independent coverage_, _local/regional/national media outlets_, _tra
 
 LLMs prove importance by cataloging where a subject was covered and what kind of sources those are. They often echo notability-guideline language verbatim, as if the justification for the edit leaked into the text, and often misattribute their own superficial analysis to the named source.
 
-The sign is narrow. Press releases cite clippings too; the tell is the focus on the sources themselves (their contents, their availability in a public search, their place in the media landscape) in that idiosyncratic phrasing.
+The sign is narrow. Press releases cite clippings too. The tell is the focus on the sources themselves (their contents, their availability in a public search, their place in the media landscape) in that idiosyncratic phrasing.
 
 Instead: Report the substance a source contains, not the fact of coverage. Never claim a source says something it does not.
 
@@ -109,7 +109,12 @@ Instead: _Is, are, was, has._ The plainest linking verb is usually right, and us
 
 Watch for: _in connection with/to_, _connected with/to_, _in association with_, _associated with_, and intensified forms like _particularly/widely associated_.
 
-LLMs allude to two subjects being "connected to" or "associated with" each other instead of stating the relationship: "sources identified John Doe as being associated with leadership of ExampleCorp" for "John Doe was the CEO of ExampleCorp". It often rides with promotional buzz and AI vocabulary, sometimes stacked (_particularly/widely associated_).
+LLMs allude to two subjects being "connected to" or "associated with" each other instead of stating the relationship:
+
+- **AI:** "sources identified John Doe as being associated with leadership of ExampleCorp"
+- **Plain:** "John Doe was the CEO of ExampleCorp"
+
+It often rides with promotional buzz and AI vocabulary, sometimes stacked (_particularly/widely associated_).
 
 The fix words are plain: _of_, _for_, _by_, or a defined relationship (_working in/with_, _used in/for_, _caused by_). This indirection alone proves nothing, but its abundance alongside other signs does.
 
@@ -119,8 +124,8 @@ Instead: State the actual relationship. "Is associated with the orchestra" becom
 
 Three templates:
 
-- _Not just X, but Y_: "not only dismissive but also unnecessarily harsh"; "doesn't just undermine the argument; it questions their very right to participate".
-- _Not X, but Y_: "It's not a mirror but a portal"; "Not a career, not a body of work, not sustained relevance — just an algorithmic moment".
+- _Not just X, but Y_: "not only dismissive but also unnecessarily harsh", or "doesn't just undermine the argument; it questions their very right to participate".
+- _Not X, but Y_: "It's not a mirror but a portal", or "Not a career, not a body of work, not sustained relevance — just an algorithmic moment".
 - _Y rather than X_: the reversed form, especially common in Grok output and present in ChatGPT and Claude output too ("Rather than simply retelling a classical legend, the film adapts…").
 
 The construction preemptively corrects a misconception nobody had.
@@ -129,7 +134,11 @@ Instead: Assert the true thing directly. Use contrast only when a real, relevant
 
 ### 2.5 Rule of three
 
-Triads everywhere: "adjective, adjective, adjective"; "short phrase, short phrase, and short phrase"; three-item example lists ("tiles, metals, and plastics") used to make thin analysis look comprehensive.
+Triads everywhere:
+
+- "adjective, adjective, adjective"
+- "short phrase, short phrase, and short phrase"
+- three-item example lists ("tiles, metals, and plastics") used to make thin analysis look comprehensive
 
 The sign is stronger where nobody would bother with such a flourish, such as an edit summary.
 
@@ -139,11 +148,15 @@ Instead: Let the content set the count. Two items, four items, one item. If ever
 
 ### 3.1 Title Case headings
 
-AI headings capitalize All Main Words ("Impact of Technology and Digitalization"). Instead: Sentence case, unless the house style says otherwise.
+AI headings capitalize All Main Words ("Impact of Technology and Digitalization").
+
+Instead: Sentence case, unless the house style says otherwise.
 
 ### 3.2 Boldface overuse
 
-Mechanical "key takeaways" bolding: every occurrence of chosen terms, bold scattered through running prose, bold **assurances** in arguments. Instead: Bold almost nothing. One defined term at first use is plenty.
+Mechanical "key takeaways" bolding: every occurrence of chosen terms, bold scattered through running prose, bold **assurances** in arguments.
+
+Instead: Bold almost nothing. One defined term at first use is plenty.
 
 ### 3.3 Inline-header vertical lists
 
@@ -163,11 +176,15 @@ Rewrite with a comma, a colon, parentheses, or two sentences. Hyphens remain for
 
 ### 3.5 Emoji as formatting
 
-Emoji decorating headings or bullet lists (🚀 for launches, 🧠 for analysis, 👋 welcome sections). Instead: None, unless the user's own style calls for them.
+Emoji decorating headings or bullet lists (🚀 for launches, 🧠 for analysis, 👋 welcome sections).
+
+Instead: None, unless the user's own style calls for them.
 
 ### 3.6 Unnecessary tables
 
-Small, minimally formatted tables for facts that read naturally as prose ("Market Valuation (2024) | ~USD 2.1 billion"), and Markdown table syntax pasted inside a wikitable, which renders as garbage. Instead: Prose for a handful of facts. Tables only for genuinely tabular data, in the destination's markup.
+Small, minimally formatted tables for facts that read naturally as prose ("Market Valuation (2024) | ~USD 2.1 billion"), and Markdown table syntax pasted inside a wikitable, which renders as garbage.
+
+Instead: Prose for a handful of facts. Tables only for genuinely tabular data, in the destination's markup.
 
 ### 3.7 Curly quotation marks and apostrophes
 
@@ -177,23 +194,33 @@ Instead: Match the destination. Straight quotes in code, wikis, Markdown, and ho
 
 ### 3.8 Skipped heading levels
 
-Starting sections at h3 with no h2 above them, common in chatbot output and rare in hand-written documents. Instead: Descend one level at a time.
+Starting sections at h3 with no h2 above them, common in chatbot output and rare in hand-written documents.
+
+Instead: Descend one level at a time.
 
 ### 3.9 Thematic breaks between sections
 
-A horizontal rule (`---` / `----`) between each section, a Markdown-output habit. Instead: Headings separate sections on their own.
+A horizontal rule (`---` / `----`) between each section, a Markdown-output habit.
+
+Instead: Headings separate sections on their own.
 
 ### 3.10 Title heading at the top
 
-A heading repeating the document's title before the content, because the model does not picture the title as already there. Instead: Start with the content. The title exists once, where the medium puts it.
+A heading repeating the document's title before the content, because the model does not picture the title as already there.
+
+Instead: Start with the content. The title exists once, where the medium puts it.
 
 ### 3.11 Headings that only contain other headings
 
-A heading whose entire body is more headings, with no text of its own. Instead: A heading earns its place with content. Merge or drop empty levels.
+A heading whose entire body is more headings, with no text of its own.
+
+Instead: A heading earns its place with content. Merge or drop empty levels.
 
 ### 3.12 Level 1 headings for sections
 
-Sections set at h1 (`=` in wikitext, `#` in Markdown), often from mistranslated Markdown. Most media reserve h1 for the title. Instead: Sections start at h2 and descend one level at a time.
+Sections set at h1 (`=` in wikitext, `#` in Markdown), often from mistranslated Markdown. Most media reserve h1 for the title.
+
+Instead: Sections start at h2 and descend one level at a time.
 
 ## 4. Chat artifacts leaking into deliverables
 
@@ -223,7 +250,9 @@ Instead: Fill every blank with real content or remove the frame. Grep for `[`, `
 
 ### 5.1 Wrong markup for the medium
 
-Markdown syntax (`**bold**`, `## heading`, `[text](url)`, `---`) in destinations that use another language (wikitext, HTML, plain email, rich-text platforms), or a mix of both from a partial conversion. The double footprint (for example, Markdown headers plus fenced ` ```wikitext ` blocks) is a strong tell. Related: hallucinated wikitext, non-existent templates, plausible-sounding but non-existent categories, and broken syntax generally.
+Markdown syntax (`**bold**`, `## heading`, `[text](url)`, `---`) in destinations that use another language (wikitext, HTML, plain email, rich-text platforms), or a mix of both from a partial conversion. The double footprint (for example, Markdown headers plus fenced ` ```wikitext ` blocks) is a strong tell.
+
+Related: hallucinated wikitext, non-existent templates, plausible-sounding but non-existent categories, and broken syntax generally.
 
 Recent models also drop words or punctuation inside category markup, breaking it visibly. A broken category may be fixed by the time you look, so an audit checks earlier revisions.
 
@@ -254,7 +283,8 @@ Documented failure modes:
 
 - Broken external links: multiple dead, never-archived links in one piece signal invented references.
 - Invalid DOIs and ISBNs: checksums fail, or the DOI resolves to an unrelated paper (real-looking citation, wrong target).
-- Book citations without page numbers: a plausible book, an unverifiable claim; or a real book and page whose text doesn't contain the claim.
+- Book citations without page numbers: a plausible book, an unverifiable claim.
+- Or a real book and page whose text doesn't contain the claim.
 - Declared-but-unused references, wrong reference-reuse syntax, and footnotes attached to sentences they don't support.
 - Stale or placeholder access dates (`access-date=2025-XX-XX`, or a date a year before the edit).
 
@@ -284,10 +314,12 @@ Instead: Commit messages and summaries state what changed and why, in the projec
 Common in older models, rarer now, still instantly recognizable:
 
 - Didactic disclaimers: _it's important/crucial to note/remember/ consider_, _worth noting_, _may vary_, safety caveats for imagined readers.
-- Forced synonym cycling (elegant variation): repetition penalties in older models rotated synonyms for the same referent ("the constraints of socialist realism", then "the challenging climate of Soviet artistic constraints", then "state-imposed artistic norms"), blurring it with each rotation. Call the same thing by the same name every time, because repetition of the right word is clarity, not a defect.
+- Forced synonym cycling (elegant variation): repetition penalties in older models rotated synonyms for the same referent, blurring it with each rotation.
 - Section summaries: _In summary_, _In conclusion_, _Overall_, sections titled "Conclusion" that restate the piece, paragraph-final restatements.
 - Prompt-refusal residue: _as an AI language model_, _I cannot… but I can…_, _I'm sorry_.
 - Abrupt cutoffs: text that stops mid-sentence from a token limit.
+
+One synonym-cycling rotation: "the constraints of socialist realism", then "the challenging climate of Soviet artistic constraints", then "state-imposed artistic norms". Call the same thing by the same name every time, because repetition of the right word is clarity, not a defect.
 
 Caveat on synonym cycling: some non-native English writers are taught to avoid repetition too, and the source page reclassified it as historical in 2026.
 
@@ -316,9 +348,8 @@ The page lists signals that do NOT indicate AI. Don't contort writing to avoid t
 - Unsourced content (mostly human), or conversely present-but-real citations.
 - Correct markup, or bizarre markup errors of the human kind.
 
-Also from the source's caveats:
+Also from the source's caveats: humans detect AI text barely better than chance. In a 2025 preprint, expert annotators caught 90% of AI text and misflagged 3.3% of human text, and participants who rarely used LLMs were near coin-flip. Automated detectors have real error rates.
 
-- Humans detect AI text barely better than chance. In a 2025 preprint, expert annotators caught 90% of AI text and misflagged 3.3% of human text; participants who rarely used LLMs were near coin-flip. Automated detectors have real error rates.
-- Human writing is drifting toward LLM style as people absorb it.
-- So in audit mode: report signs and density, state likelihood, never claim certainty.
-- The deeper problems behind the signs (fabrication, unverified claims, promotion) matter more than the surface tells. Fixing only the surface makes text harder to check, not better.
+Human writing is drifting toward LLM style as people absorb it. So in audit mode: report signs and density, state likelihood, never claim certainty.
+
+The deeper problems behind the signs (fabrication, unverified claims, promotion) matter more than the surface tells. Fixing only the surface makes text harder to check, not better.
