@@ -65,7 +65,7 @@ These are devices that carried real pages well, with the content each fits. A pa
 - **Values and states:**
   - **Which value wins, and where inheritance stops:** an ASCII tree with the winner on each leaf. A table cannot show the branch.
   - **Two states side by side:** a status matrix, resolved by one prose line saying what left means and what right means. The matrix holds the states, the sentence holds the reading.
-  - **A break between versions:** a table with an old form, a new form, and a column for what the old form does now. The fourth column is the observable symptom, not the rule.
+  - **A break between versions:** a table with an old form, a new form, and a column for what the old form does now. The last column is the observable symptom, not the rule.
 - **What runs and how code is arranged:**
   - **What a command does:** its real captured output, then the fewest words. The output is the fact, and prose about it is a copy.
   - **How code is arranged:** a mermaid diagram whose boxes name real files and exports, closed by a link to the test that demonstrates it. A box a checker can verify does not rot.
@@ -103,13 +103,14 @@ Every reader of these pages skims, then reads one section closely. Both readers 
 
 ### Shape
 
+- **Open with one orienting sentence** saying what the page is and what it is not, then whatever the reader needs first. Never background.
 - **The most important point opens each section.** A reader who stops after the first sentence leaves with the right fact.
 - **Headings tell the story on their own** ("What gates what", "When the version changes"), never the reader's level or situation ("Simple version", "If you are new here").
   - Read in sequence, the headings are the page's outline.
   - They appear only on a page above about 500 words.
 - **One idea per paragraph,** 1 to 3 sentences, under 70 words.
 - **Short sentences,** one idea each, about 20 words.
-- **No nesting past one level.** A list inside a list is content asking for a different device: a table, a tree, a subsection, whichever shows it.
+- **No nesting past one level.** A parent bullet with children is wanted structure, and a third level is content asking for a different device: a table, a tree, a subsection, whichever shows it.
 - **The page reads from beginning to end.**
   - Sections follow the order a reader meets the subject.
   - A fact is introduced before it is used.
@@ -144,7 +145,6 @@ Every reader of these pages skims, then reads one section closely. Both readers 
 - **Cut only what the reader does not need.** Implementation detail, repetition, and filler go, while definitions, reasoning, limitations, and next steps stay.
   - A cut is a content change the PR names.
   - A restructure (below) moves every fact and cuts none.
-- **Open with one orienting sentence** saying what the page is and what it is not, then whatever the reader needs first. Never background.
 
 ### Placement by reader
 
@@ -198,7 +198,7 @@ bun "<skill-dir>/scripts/docs-probe.mts" --base <template-dir> docs/*.md
 
 The path check leaves alone, on purpose: placeholders (`<skill-dir>/x`), globs, `owner/repo` slugs, absolute paths, and bare file names (`package.json`). It also leaves alone a path whose first segment exists nowhere between the page and the root, nor under a `--base` (a page describing another layout).
 
-A path resolves against the root, the page's directory, every directory between, and each `--base`. So a skill's reference page may name a script under its own `scripts/` folder, and a page describing a template may name a file by the path it will have in the repositories generated from it.
+A slash path resolves against the root, the page's directory, every directory between, and each `--base`. A `./` or `../` path and a relative link resolve from the page's directory alone. So a skill's reference page may name a script under its own `scripts/` folder, and a page describing a template may name a file by the path it will have in the repositories generated from it.
 
 The cap becomes a gate, not a taste, when the repository's check command enforces it: through a published package (the same cap ships as a Vale rule under `vale/`, for repositories that already run Vale) or through the repository's own probe. A skill's script stays an instrument, called at its installed path, never copied into a repository.
 
@@ -206,11 +206,11 @@ The cap becomes a gate, not a taste, when the repository's check command enforce
 
 Reshaping prose moves facts. The change must move all of them and only them.
 
-1. Census before: the headings and anchors (`grep -n '^#' <page>`), and the probe's finding count.
+1. Census before: the headings and anchors as the page renders them (`grep -n '^#' <page>` approximates, less any heading inside a fence), and the probe's finding count.
 2. **Reshape.**
    - Every fact of the old paragraph lands somewhere on the new page.
    - A fact the old page did not state does not appear.
-3. Census after: the same headings and anchors (another page may link to one), and the probe clean.
+3. Census after: every heading and anchor from before still present (another page may link to one), a sub-heading added only for a group the PR body names, and the probe clean.
 4. **Review the pair** with the `/rubber-duck-review` skill where installed, with this standing question.
    - List every fact of the old page absent from the new, and every fact of the new page absent from the old.
    - Both lists empty is the pass.
@@ -219,7 +219,7 @@ The PR body shows one paragraph before and after, as the specimen above does, an
 
 ## The architecture page
 
-The page kind with the most to rot has its own recipe in [`references/architecture-page.md`](references/architecture-page.md). The recipe is one layering declaration, a lint that fails in both directions, a module map rendered from the declaration, and a page test. The page test checks that every diagram box names a file that exists and a symbol it exports.
+The page kind with the most to rot has its own recipe in [`references/architecture-page.md`](references/architecture-page.md). The recipe is one layering declaration, a lint that fails in both directions, a module map rendered from the declaration, and a page test. The page test checks that every file a diagram box names exists, and that every symbol listed after it is one the file exports.
 
 ## Review Criteria
 
@@ -234,7 +234,7 @@ The page kind with the most to rot has its own recipe in [`references/architectu
   - A paragraph or list item over 70 words (run `docs-probe.mts` rather than counting by eye), or a paragraph over three sentences.
   - A heading naming the reader's level or situation instead of the content.
   - Headings that do not outline the page when read in sequence, or headings on a page under about 500 words.
-  - A section whose key point sits after the setup, or a list nested inside a list.
+  - A section whose key point sits after the setup, or a list nested past one level.
   - A page whose top layer (headings, figures, diagrams, captured blocks, the shape of tables, first sentences, emphasized text) does not carry the story on its own.
 - **Words:** a mechanism named by a coined metaphor instead of what it does, a term used before its one-line gloss, or a word the reader rejected left standing on another page.
 - **Facts:**
