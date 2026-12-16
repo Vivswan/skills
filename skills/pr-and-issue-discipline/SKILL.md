@@ -8,7 +8,7 @@ metadata:
 
 # PR and Issue Discipline
 
-> Show the change, do not describe it: a fenced block is the text form of a picture, so the reader skims it and gets the change, flow first, then output, each where it moved. The fewest words after, under a hard size budget, in the shape that fits the change. Anything written for a tool or another agent sits in one collapsed section at the bottom.
+> Show the change, do not describe it: a fenced block is the text form of a picture, so the reader skims it and gets the change, flow first, then the capture, each where it moved. The fewest words after, under a hard size budget, in the shape that fits the change. Anything written for a tool or another agent sits in one collapsed section at the bottom.
 
 These rules apply to any session that opens or updates a PR or writes an issue. "The author" below is whoever prepared the change, human or agent, alone or in a multi-agent session.
 
@@ -24,7 +24,7 @@ Open every PR as a DRAFT. From there the `/pr-landing-discipline` skill owns it:
 
 ## PR Bodies: Show the Change, Shaped to It
 
-Show the change rather than describe it. A PR body is text, so its picture is a fenced block: the flow and the real captured output, each where the change moved it, and a diagram, table, or the contract's own shape where nothing runs. The reader skims the blocks and gets the change without reading a paragraph.
+Show the change rather than describe it. A PR body is text, so its picture is a fenced block: the real capture and the drawn flow, each where the change moved it, and a diagram, table, or the contract's own shape where nothing runs. The reader skims the blocks and gets the change without reading a paragraph.
 
 Shape the body to the change. Never force every PR through one template.
 
@@ -63,14 +63,15 @@ An agent that believes this change cannot fit the cap asks the user before publi
 | Region                                | Budget                                                 |
 | ------------------------------------- | ------------------------------------------------------ |
 | Part one prose, outside fenced blocks | 150 words, hard cap (about 200 for the measured shape) |
-| Flow blocks, where the flow moved     | fenced, so outside the prose count                     |
+| Flow, where the flow moved            | one Mermaid block, uncounted, or one sentence, counted |
 | `## How`                              | 3 to 6 bullets by default, or one small table          |
 | `## Proof`                            | 2 to 4 bullets by default, latest totals only          |
 | `## Reasoning` (measured shape)       | 3 to 4 bullets, one sentence each, bold lead-in        |
 | `## Results` (measured shape)         | one before/after metrics table and a one-line footer   |
 | `Technical details`                   | no length cap, one fact per line, one sentence each    |
 
-- **Flow blocks:** one ASCII text block per state inside `## Before` and `## After`, or one block with both lines under a single opening section, ahead of the output.
+- **Flow:** one Mermaid block per state inside `## Before` and `## After`, or one block with a `before` and an `after` subgraph under a single opening section, ahead of the capture.
+  - A flow too small to draw is one short sentence in the same place.
 - **`## How` bullets:** one sentence each, about 15 words.
 - **`## Results` footer:** the judge, the runs, the aggregation.
 
@@ -154,17 +155,18 @@ A repository that wants GitHub to offer the shapes copies each file's part above
 For every form:
 
 - **The opening blocks:**
-  - **Blocks show, prose tells.** The opening blocks are the flow as it ran and an actual command with its actual output, complete enough to stand alone, each only when the change moved it.
+  - **Blocks show, prose tells.** The opening blocks are the flow as it ran and a real capture, complete enough to stand alone, each only when the change moved it.
+  - **A capture is an actual command with its actual output,** or for a page or a config the lines as `sed -n` prints them.
   - **Never manufacture output,** or add a block only to satisfy a format.
   - **Where nothing runs,** the block is a diagram, a table, or the contract shape itself.
-  - **The measured shape's `## Problem` is the one prose opening.**
-- **The flow and the output, in each state:**
-  - **Flow first, then output, inside each state.** Under `## Before` and `## After` the flow block precedes the output block, no prose between them.
-  - **Under one opening section** (`## What this adds`, `## What this specifies`) a `before:` and an `after:` line share one block, ahead of the output or contract block.
-  - **Each block is there only when the change moved it:** a flow change with unchanged output shows the flow alone, a changed output with no flow change shows the output alone.
+  - **The measured shape's `## Problem` is the one prose opening.** A flow written as one sentence stands where its block would and is not an opening paragraph.
+- **The flow and the capture, in each state:**
+  - **Flow first, then the capture, inside each state.** Under `## Before` and `## After` the flow precedes the capture, no prose between them.
+  - **Under one opening section** (`## What this adds`, `## What this specifies`) a `before` and an `after` subgraph share one Mermaid block, or one sentence names both states, ahead of the capture or contract block.
+  - **Each block is there only when the change moved it:** a flow change with an unchanged capture shows the flow alone, a changed capture with no flow change shows the capture alone.
   - **Never a block or a sentence saying nothing changed,** and no `## Pipeline` section of its own.
-  - **The flow is plain ASCII in a text block, never mermaid:** arrows between steps, a branch on its own indented line.
-  - **The After flow is the flow as the code runs it now,** held to the same truth as the After output.
+  - **The flow is a Mermaid block, or one short sentence, never an arrow chain in a text fence.** A fence holds what a machine printed or will read, and `step -> step` typed by hand is prose in a box.
+  - **The After flow is the flow as the code runs it now,** held to the same truth as the After capture.
 - **`## How` and `## Reasoning`:**
   - **`## How` is 3 to 6 bullets by default,** more when the mechanism has more moving parts.
   - **One small table may replace them** where it explains the mechanism faster, never a second copy of the flow.
@@ -185,7 +187,7 @@ For every form:
 **Technical details is a fact list with no length cap.** Written for a bot reviewer or the next agent, read by a human who opened it on purpose. As long as the facts require, and shaped so every line can be skipped on its own:
 
 - **One fact per line, one sentence per line.** A line that needs a second sentence is two facts.
-- **Guard and refusal lists use one pattern:** `**Refused: \`--flag\`.** one-clause reason`.
+- **Guard and refusal lists use one pattern:** ``**Refused: `--flag`.** one-clause reason``.
 - **Files take one line,** grouped with braces: `scripts/{sweep.mts,probe.mts}`, `tests/skills/orchestrator-mode/sweep.test.ts`.
 - **No round numbers, no process narrative.**
   - "Copilot round four" and "codex round two" name the session, not the change.
@@ -268,11 +270,11 @@ Over the cap means cut, not justify. Move detail down into part two, which has r
 Publishing over the cap is the user's call. What usually drifts:
 
 - **Every claim still true.**
-  - The opening blocks are still accurate: the After flow and the After output are what the code does now.
+  - The opening blocks are still accurate: the After flow and the After capture are the code, or the page, as it is now.
   - The Proof and Results numbers are the final run's.
   - Every file named as current still exists under that name.
 - **A moved facet left out, or an unmoved one shown.**
-  - A state section without the flow when the change moved one, or without the output when it changed, fails the re-read.
+  - A state section without the flow when the change moved one, or without the capture when it changed, fails the re-read.
   - So does a block for a facet the change did not move.
   - Fix either before the flip.
 - **Scope drift.** Work the review rounds added or removed is in the body, or its absence is deliberate.

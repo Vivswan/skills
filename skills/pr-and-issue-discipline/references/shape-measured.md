@@ -12,11 +12,16 @@ Part one runs to about 200 words. The filled example sits under the rule at the 
 
 ## Fix
 
-<!-- the flow before and after, one text block, plain ASCII, arrows between steps -->
+<!-- the flow before and after: one Mermaid block with a before and an after subgraph, or one short sentence -->
 
-```text
-before: step -> step -> step
-after:  step -> changed step -> step
+```mermaid
+flowchart LR
+  subgraph before
+    a1[step] --> a2[step] --> a3[step]
+  end
+  subgraph after
+    b1[step] --> b2[changed step] --> b3[step]
+  end
 ```
 
 ## Reasoning
@@ -60,6 +65,8 @@ Delete the section when there is no such detail. -->
 
 ---
 
+Above the rule is the template. Its rules are the comments, read raw or in the PR edit box.
+
 Filled, from a router that rendered its policy with worked examples the judge then scored:
 
 ````markdown
@@ -70,9 +77,15 @@ against the examples instead of the rules. Policy recall fell on prompts the exa
 
 ## Fix
 
-```text
-before: load policy.yaml -> render(policy + examples) -> router prompt
-after:  load policy.yaml -> render(policy) -> router prompt   (examples only under --with-examples)
+```mermaid
+flowchart LR
+  subgraph before
+    a1[load policy.yaml] --> a2["render(policy + examples)"] --> a3[router prompt]
+  end
+  subgraph after
+    b1[load policy.yaml] --> b2["render(policy), examples only under --with-examples"]
+    b2 --> b3[router prompt]
+  end
 ```
 
 ## Reasoning
