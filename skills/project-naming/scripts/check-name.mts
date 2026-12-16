@@ -133,16 +133,21 @@ const {
 const { RATE_LIMIT_BASE_MS, renderCell, unknown } = await import("./core/cells.mts");
 
 const USAGE = [
-  "usage: check-name.mts [--domain <tld>]... [--registries <id,id,...>] [--github-stars <n>] [--no-arxiv] [--json] <name>...",
+  "usage: check-name.mts [--domain <tld>]... [--registries <id,id,...>] [--github-stars <n>]",
+  "                      [--no-arxiv] [--json] <name>...",
   "       check-name.mts --list-registries",
-  "  --domain <tld>          a DNS column per zone (default: com, ai, dev; the list replaces the default)",
-  "  --registries <id,...>   the availability columns to run; the gate columns run on every name regardless",
-  "  --github-stars <n>      stars from which an exact-name GitHub repository is taken (default 1000); one with 20 or more stars under it reads free(repo with <n> stars)",
+  "  --domain <tld>          a DNS column per zone (default: com, ai, dev)",
+  "                          the list replaces the default",
+  "  --registries <id,...>   the availability columns to run",
+  "                          the gate columns run on every name regardless",
+  "  --github-stars <n>      stars from which an exact-name GitHub repository is taken (default 1000)",
+  "                          one with 20 or more stars under it reads free(repo with <n> stars)",
   "  --no-arxiv              skip the arXiv column (one request every three seconds)",
   "  --json                  one JSON object, rows and failures, instead of the table",
   "  --list-registries       the live column table: id, label, taken control, gate",
-  "exits: 0 every row printed and every control answered as expected;",
-  "       1 a control answered wrongly: the named columns are not evidence; 2 usage error",
+  "exits: 0 every row printed and every control answered as expected",
+  "       1 a control answered wrongly: the named columns are not evidence",
+  "       2 usage error",
 ].join("\n");
 
 export type Row = { name: string; cells: Record<string, Cell> };
