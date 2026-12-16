@@ -5,11 +5,16 @@ The filled example sits under the rule at the end. -->
 
 ## What this specifies
 
-<!-- the flow, when the contract changes one: a before: line and an after: line in one block, plain ASCII -->
+<!-- the flow, when the contract changes one: one Mermaid block with a before and an after subgraph, or one short sentence -->
 
-```text
-before: step -> step
-after:  step -> check -> step
+```mermaid
+flowchart LR
+  subgraph before
+    a1[step] --> a2[step]
+  end
+  subgraph after
+    b1[step] --> b2[check] --> b3[step]
+  end
 ```
 
 <!-- the contract itself: its schema, table, or layout, in a block, not in prose -->
@@ -49,10 +54,16 @@ Filled, from a smoke test that mirrors three manifest files per skill:
 ````markdown
 ## What this specifies
 
-```text
-before: build -> smoke test reads SKILL.md -> green
-after:  build -> smoke test reads three files -> mirrored fields match? -> yes: green
-                                                                        -> no:  fails, field named
+```mermaid
+flowchart LR
+  subgraph before
+    a1[build] --> a2[smoke test reads SKILL.md] --> a3[green]
+  end
+  subgraph after
+    b1[build] --> b2[smoke test reads three files] --> b3{mirrored fields match?}
+    b3 -- yes --> b4[green]
+    b3 -- no --> b5[fails, field named]
+  end
 ```
 
 ```text

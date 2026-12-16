@@ -4,10 +4,11 @@ Use it when something runs and its output or its flow moved. The filled example 
 
 ## Before
 
-<!-- the flow as it ran: plain ASCII, arrows between steps, a branch on its own indented line. Only when the flow moved -->
+<!-- the flow as it ran, only when the flow moved: a Mermaid block, or one short sentence when it is too small to draw -->
 
-```text
-step -> step -> step
+```mermaid
+flowchart LR
+  a[step] --> b[step] --> c[step]
 ```
 
 <!-- the real captured output, complete enough to stand alone. Only when the output changed -->
@@ -21,9 +22,11 @@ output as it was
 
 <!-- the same order: the flow as it runs now, then the real output now. Each block only when that facet moved -->
 
-```text
-step -> step -> branch? -> yes: step
-                        -> no:  step
+```mermaid
+flowchart LR
+  a[step] --> b[step] --> c{branch?}
+  c -- yes --> d[step]
+  c -- no --> e[step]
 ```
 
 ```text
@@ -68,8 +71,9 @@ Filled, from a sweep script whose probe killed agents mid-build:
 ````markdown
 ## Before
 
-```text
-probe start -> fixed 120s -> timeout -> agent marked dead (mid-build)
+```mermaid
+flowchart LR
+  a[probe start] --> b[fixed 120s] --> c[timeout] --> d[agent marked dead, mid-build]
 ```
 
 ```text
@@ -79,9 +83,11 @@ scripts/sweep.mts: probe timed out after 120s; agent marked dead (it was mid-bui
 
 ## After
 
-```text
-probe start -> 120s up -> build lock held? -> yes: extend to 300s -> live verdict
-                                           -> no:  120s verdict
+```mermaid
+flowchart LR
+  a[probe start] --> b[120s up] --> c{build lock held?}
+  c -- yes --> d[extend to 300s] --> e[live verdict]
+  c -- no --> f[120s verdict]
 ```
 
 ```text

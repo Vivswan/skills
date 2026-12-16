@@ -24,7 +24,7 @@ Open every PR as a DRAFT. From there the `/pr-landing-discipline` skill owns it:
 
 ## PR Bodies: Show the Change, Shaped to It
 
-Show the change rather than describe it. A PR body is text, so its picture is a fenced block: the flow and the real captured output, each where the change moved it, and a diagram, table, or the contract's own shape where nothing runs. The reader skims the blocks and gets the change without reading a paragraph.
+Show the change rather than describe it. A PR body is text, so its picture is a fenced block: the real capture and the drawn flow, each where the change moved it, and a diagram, table, or the contract's own shape where nothing runs. The reader skims the blocks and gets the change without reading a paragraph.
 
 Shape the body to the change. Never force every PR through one template.
 
@@ -63,14 +63,15 @@ An agent that believes this change cannot fit the cap asks the user before publi
 | Region                                | Budget                                                 |
 | ------------------------------------- | ------------------------------------------------------ |
 | Part one prose, outside fenced blocks | 150 words, hard cap (about 200 for the measured shape) |
-| Flow blocks, where the flow moved     | fenced, so outside the prose count                     |
+| Flow, where the flow moved            | one Mermaid block, uncounted, or one sentence, counted |
 | `## How`                              | 3 to 6 bullets by default, or one small table          |
 | `## Proof`                            | 2 to 4 bullets by default, latest totals only          |
 | `## Reasoning` (measured shape)       | 3 to 4 bullets, one sentence each, bold lead-in        |
 | `## Results` (measured shape)         | one before/after metrics table and a one-line footer   |
 | `Technical details`                   | no length cap, one fact per line, one sentence each    |
 
-- **Flow blocks:** one ASCII text block per state inside `## Before` and `## After`, or one block with both lines under a single opening section, ahead of the output.
+- **Flow:** one Mermaid block per state inside `## Before` and `## After`, or one block with a `before` and an `after` subgraph under a single opening section, ahead of the capture.
+  - A flow too small to draw is one short sentence in the same place.
 - **`## How` bullets:** one sentence each, about 15 words.
 - **`## Results` footer:** the judge, the runs, the aggregation.
 
@@ -157,13 +158,13 @@ For every form:
   - **Blocks show, prose tells.** The opening blocks are the flow as it ran and an actual command with its actual output, complete enough to stand alone, each only when the change moved it.
   - **Never manufacture output,** or add a block only to satisfy a format.
   - **Where nothing runs,** the block is a diagram, a table, or the contract shape itself.
-  - **The measured shape's `## Problem` is the one prose opening.**
+  - **The measured shape's `## Problem` is the one prose opening.** A flow written as one sentence stands where its block would and is not an opening paragraph.
 - **The flow and the output, in each state:**
-  - **Flow first, then output, inside each state.** Under `## Before` and `## After` the flow block precedes the output block, no prose between them.
-  - **Under one opening section** (`## What this adds`, `## What this specifies`) a `before:` and an `after:` line share one block, ahead of the output or contract block.
+  - **Flow first, then the capture, inside each state.** Under `## Before` and `## After` the flow precedes the capture, no prose between them.
+  - **Under one opening section** (`## What this adds`, `## What this specifies`) a `before` and an `after` subgraph share one Mermaid block, or one sentence names both states, ahead of the capture or contract block.
   - **Each block is there only when the change moved it:** a flow change with unchanged output shows the flow alone, a changed output with no flow change shows the output alone.
   - **Never a block or a sentence saying nothing changed,** and no `## Pipeline` section of its own.
-  - **The flow is plain ASCII in a text block, never mermaid:** arrows between steps, a branch on its own indented line.
+  - **The flow is a Mermaid block, or one short sentence, never an arrow chain in a text fence.**
   - **The After flow is the flow as the code runs it now,** held to the same truth as the After output.
 - **`## How` and `## Reasoning`:**
   - **`## How` is 3 to 6 bullets by default,** more when the mechanism has more moving parts.

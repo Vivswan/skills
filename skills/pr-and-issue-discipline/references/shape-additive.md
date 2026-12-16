@@ -5,11 +5,16 @@ The filled example sits under the rule at the end. -->
 
 ## What this adds
 
-<!-- the flow, when the addition changed one: a before: line and an after: line in one block, plain ASCII, arrows between steps -->
+<!-- the flow, when the addition changed one: one Mermaid block with a before and an after subgraph, or one short sentence -->
 
-```text
-before: step -> step
-after:  step -> new step -> step
+```mermaid
+flowchart LR
+  subgraph before
+    a1[step] --> a2[step]
+  end
+  subgraph after
+    b1[step] --> b2[new step] --> b3[step]
+  end
 ```
 
 <!-- the real captured output of the new capability, complete enough to stand alone -->
@@ -45,9 +50,15 @@ Filled, from a CI matrix that learned to build only the shards a change reaches:
 ````markdown
 ## What this adds
 
-```text
-before: push -> every context -> every shard built
-after:  push -> changed contexts -> dependency closure -> shards in the closure only
+```mermaid
+flowchart LR
+  subgraph before
+    a1[push] --> a2[every context] --> a3[every shard built]
+  end
+  subgraph after
+    b1[push] --> b2[changed contexts] --> b3[dependency closure]
+    b3 --> b4[shards in the closure only]
+  end
 ```
 
 ```text
