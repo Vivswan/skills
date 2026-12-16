@@ -1,6 +1,7 @@
 <!-- /pr-and-issue-discipline shape: additive feature.
-Copy the part above the horizontal rule into .github/PULL_REQUEST_TEMPLATE/; the comments vanish when the body renders.
-Use it for something new, added beside what exists; its flow may still show what happened without it. The filled example sits under the rule at the end. -->
+Copy the part above the horizontal rule into .github/PULL_REQUEST_TEMPLATE/. The comments vanish when the body renders.
+Use it for something new, added beside what exists. Its flow may still show what happened without it.
+The filled example sits under the rule at the end. -->
 
 ## What this adds
 
@@ -20,8 +21,9 @@ output
 
 ## How
 
-<!-- 3 to 6 bullets, one sentence each, about 15 words, a bold lead-in; the mechanism, never the flow again.
-When the diff touches a library-shaped category, the last bullet is **Library:** package, covers what (or: searched where; none fits because) -->
+<!-- 3 to 6 bullets, one sentence each, about 15 words, a bold lead-in. The mechanism, never the flow again.
+When the diff touches a library-shaped category, the last bullet is **Library:** package, covers what
+(or: searched where; none fits because) -->
 
 - **...**
 - **...**
@@ -57,7 +59,8 @@ changed: api -> dependency closure {base, api} -> shards: [base, base+api]
 ## How
 
 - **Validates the manifest** against the checkout before anything else runs.
-- **Dependencies are declared per context** in the manifest, and the closure is transitive over them.
+- **Dependencies are declared per context** in the manifest, and the closure is transitive over
+  them.
 - **The matrix is one shard per closure entry,** in the manifest's own order.
 - **Library:** `ajv`, covers the manifest schema validation.
 

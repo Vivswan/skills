@@ -1,5 +1,5 @@
 <!-- /pr-and-issue-discipline shape: contract or documentation PR.
-Copy the part above the horizontal rule into .github/PULL_REQUEST_TEMPLATE/; the comments vanish when the body renders.
+Copy the part above the horizontal rule into .github/PULL_REQUEST_TEMPLATE/. The comments vanish when the body renders.
 Use it when the PR defines a contract rather than executable behavior: nothing runs, so the contract itself is the picture.
 The filled example sits under the rule at the end. -->
 
@@ -20,7 +20,7 @@ the contract, as the reader will see it
 
 ## How
 
-<!-- 3 to 6 bullets, one sentence each, about 15 words, a bold lead-in; the mechanism, never the flow again -->
+<!-- 3 to 6 bullets, one sentence each, about 15 words, a bold lead-in. The mechanism, never the flow again -->
 
 - **...**
 - **...**
@@ -36,7 +36,7 @@ the contract, as the reader will see it
 <details>
 <summary>Technical details</summary>
 
-<!-- one fact per line; accepted deviations from the contract belong here. Delete the section when there is no such detail. -->
+<!-- one fact per line. Accepted deviations from the contract belong here. Delete the section when there is no such detail. -->
 
 - **Accepted deviation:** ...
 
@@ -51,13 +51,13 @@ Filled, from a smoke test that mirrors three manifest files per skill:
 
 ```text
 before: build -> smoke test reads SKILL.md -> green
-after:  build -> smoke test reads the three files -> mirrored fields match? -> yes: green
-                                                                            -> no:  fails, field named
+after:  build -> smoke test reads three files -> mirrored fields match? -> yes: green
+                                                                        -> no:  fails, field named
 ```
 
 ```text
-SKILL.md                    disable-model-invocation: true
-agents/openai.yaml          policy.allow_implicit_invocation: false   <- must pair with the line above
+SKILL.md             disable-model-invocation: true
+agents/openai.yaml   policy.allow_implicit_invocation: false   <- must pair with the line above
 
 agents/openai.yaml          .codex-plugin/plugin.json
 interface.display_name      == interface.displayName
@@ -79,7 +79,8 @@ interface.brand_color       == interface.brandColor
 <details>
 <summary>Technical details</summary>
 
-- **Accepted deviation:** `longDescription` is not mirrored, since the codex manifest carries the long form alone.
+- **Accepted deviation:** `longDescription` is not mirrored, since the codex manifest carries the
+  long form alone.
 
 </details>
 ````
