@@ -1,10 +1,10 @@
 # Folders as Trees
 
-A folder tree is read before any file is opened, and it costs nothing to read. Three runs, each a before, the tree, what it showed, what changed. Names are invented; the shapes are real.
+A folder tree is read before any file is opened, and it costs nothing to read. Three runs, each a before, the tree, what it showed, what changed. Names are invented, and the shapes are real.
 
 ## A platform by concept
 
-Before: 22 modules in one folder, their scripts in another, every option declared in one file far from the module that read it.
+**Before:** 22 modules in one folder, their scripts in another, every option declared in one file far from the module that read it.
 
 ```text
 src/platform/
@@ -34,13 +34,13 @@ src/platform/
 `-- image/        card.nix  oci.nix  installer.nix
 ```
 
-What it showed: each concept's module and its script side by side; an option belongs in the module that reads it; three scripts had copied one HTTP helper, which fell out into one shared library.
+**What it showed:** each concept's module and its script side by side. An option belongs in the module that reads it. Three scripts had copied one HTTP helper, which fell out into one shared library.
 
-What changed: eight pure-move commits, each with a build-output proof, then the feature rounds built on the folders.
+**What changed:** eight pure-move commits, each with a build-output proof, then the feature rounds built on the folders.
 
 ## Apps by state ownership
 
-Before: every app one file in one folder, one secrets file for all of them, first-run seeds as shell inside strings.
+**Before:** every app one file in one folder, one secrets file for all of them, first-run seeds as shell inside strings.
 
 ```text
 apps/
@@ -69,15 +69,15 @@ tests/            mirrors src/, so a folder carries its proof by shape
 `-- platform/     app.nix  machine.nix  secrets.nix  deploy.nix  ...
 ```
 
-What it showed: which apps hold hand-set state, from the path alone; a secret belongs beside its only reader (readers became a build check); an 80-line seed in a string is a file.
+**What it showed:** which apps hold hand-set state, from the path alone. A secret belongs beside its only reader (readers became a build check), and an 80-line seed in a string is a file.
 
-What changed: three rounds (the split, per-app secrets, seeds as files), then the tests moved out of `src/` into a tree that mirrors it.
+**What changed:** three rounds (the split, per-app secrets, seeds as files), then the tests moved out of `src/` into a tree that mirrors it.
 
 A folder may exist only to tell the reader a fact no code reads. The test is the reader, not the code: does a reader learn something here they could not learn as fast another way? A level whose fact the file names already show fails it (a `scripts/` folder holding every `.ts` file).
 
 ## A provider as a sibling folder
 
-Before: provider code mixed into the portable app, infrastructure files at the root, twenty tests in one folder.
+**Before:** provider code mixed into the portable app, infrastructure files at the root, twenty tests in one folder.
 
 ```text
 packages/
@@ -105,13 +105,13 @@ packages/
         `-- src/  shared/  with-domain/  without-domain/
 ```
 
-What it showed: provider words inside portable code; a second provider is a sibling folder; `if (noDomain)` scattered through one path was two systems sharing one engine.
+**What it showed:** provider words inside portable code. A second provider is a sibling folder. `if (noDomain)` scattered through one path was two systems sharing one engine.
 
-What changed: one pure-rename move of 148 files, then three guards: tests mirror sources, a size cap per folder never raised except for a new concept, and a portable-words check. Two files stayed where older builds load them by path.
+**What changed:** one pure-rename move of 148 files, then three guards: tests mirror sources, a size cap per folder never raised except for a new concept, and a portable-words check. Two files stayed where older builds load them by path.
 
 ## Rules on this surface
 
-- **Concept folders, never kind folders.** `actions/` with 25 files is a kind; `commands/{line, site, install, backup, auth}` is concepts.
+- **Concept folders, never kind folders.** `actions/` with 25 files is a kind. `commands/{line, site, install, backup, auth}` is concepts.
 - **The file inside the folder** follows the `/code-standards` skill: named after its main public thing, helpers beside it, every sibling on one template.
 - **A move is a pure move,** its own change, with an export census and an equal test count (the `/code-standards` skill's structure page).
 - **A folder is a concept:** the base sits beside one file per variant, so adding a variant adds one file and nothing else moves.

@@ -1,10 +1,10 @@
 # A Docs Site as a Tree
 
-A reader arrives with a question. The first level is the kind of question, and a page is named like the screen or the job it describes. Names are invented; the shapes are real.
+A reader arrives with a question. The first level is the kind of question, and a page is named like the screen or the job it describes. Names are invented, and the shapes are real.
 
 ## Runbooks by situation
 
-Before: 24 runbooks in one folder, four kinds of situation interleaved, "something broke" with no home.
+**Before:** 24 runbooks in one folder, four kinds of situation interleaved, "something broke" with no home.
 
 ```text
 docs/runbooks/
@@ -34,13 +34,13 @@ docs/
 `-- decisions.md  eight families, a contents list on top
 ```
 
-What it showed: the four kinds; three apps with enough human steps for a page each; a decisions file written in arrival order carried duplicates that only grouping into families exposed.
+**What it showed:** the four kinds, and three apps with enough human steps for a page each. A decisions file written in arrival order carried duplicates that only grouping into families exposed.
 
-What changed: a pure move with links repointed, and the decisions file regrouped into families, kept as one file at the owner's word.
+**What changed:** a pure move with links repointed, and the decisions file regrouped into families, kept as one file at the owner's word.
 
 ## A page per screen
 
-Before: `docs/{start, use, run, about}`, where `run/` held eight unrelated pages and meant nothing to the reader.
+**Before:** `docs/{start, use, run, about}`, where `run/` held eight unrelated pages and meant nothing to the reader.
 
 ```text
 docs/
@@ -67,13 +67,13 @@ docs/
 `-- about/        security  between-sites  how-it-is-built
 ```
 
-What it showed: the docs tree should mirror the product's own tree; "something went wrong" lived in three folders; one 181-line page held seven topics.
+**What it showed:** the docs tree should mirror the product's own tree. "Something went wrong" lived in three folders, and one 181-line page held seven topics.
 
-What changed: pages moved and split, no text rewritten, and the sidebar order became the tree order.
+**What changed:** pages moved and split, no text rewritten, and the sidebar order became the tree order.
 
 ## Rules on this surface
 
-- **A page about a screen is named like the screen; a page about a job is named like the job.**
+- **A page about a screen is named like the screen,** and a page about a job like the job.
 - **The docs tree mirrors the product tree.** A dashboard with six screens has six pages under one folder, in the menu's order.
 - **A folder name that means nothing to the reader** (`run/`, `misc/`, `other/`) is a missing first level.
-- **The words on each page** follow the `/working-text` skill; this page owns only where the page sits.
+- **The words on each page** follow the `/working-text` skill. This page owns only where the page sits.

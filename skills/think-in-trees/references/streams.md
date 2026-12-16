@@ -4,7 +4,7 @@ Alerts, notifications, mail from a system: a flat stream hides what the reader i
 
 ## Alert tiers
 
-Before: one stream of mails under one subject shape, a dozen a day.
+**Before:** one stream of mails under one subject shape, a dozen a day.
 
 ```text
 [lab] unit media failed      [lab] unit media recovered     [lab] disk 81%
@@ -22,9 +22,9 @@ Before: one stream of mails under one subject shape, a dozen a day.
     `-- a canary fired  a new admin user or token  a budget line crossed
 ```
 
-What it showed: three reader actions (read later, look now, act now) under one prefix.
+**What it showed:** three reader actions (read later, look now, act now) under one prefix.
 
-What changed: the subject carries the tier, the body says what to do, and the digest replaced a dozen mails a day.
+**What changed:** the subject carries the tier, the body says what to do, and the digest replaced a dozen mails a day.
 
 ## Rules on this surface
 
