@@ -30,7 +30,7 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/think-in-trees
 - Puts the dimension the flat form hid on the first level: situation kind, state ownership, concept, account, reader action, dependency
 - Runs the seven checks and names each fault with its node
 - Moves as a pure move, then splits and rewrites, then adds a guard so the tree holds: a folder cap, tests mirroring sources, a sidebar in tree order
-- Carries one specimen per surface in `references/`: folders, CLI, docs, navigation, config, streams, debugging
+- Carries a specimen page per surface in `references/`: folders, CLI, docs, navigation, config, streams, debugging
 - Hands the file inside the folder to [`/code-standards`](../code-standards/), a flag legal only under another flag to [`/no-invalid-states`](../no-invalid-states/), and the words beside the picture to [`/working-text`](../working-text/)
 
 ## Plugin-Ready Layout

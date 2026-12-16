@@ -21,6 +21,6 @@ The CLI tree, before and after, with the five faults it exposed, is the specimen
 
 - **Group titles are one word** and say what is under them: `vaults`, `auth`, `install`, `transfer`, `agent`.
 - **A flag legal only under another flag is a branch.** Draw it as one, then make it one: a subcommand, or a type the `/no-invalid-states` skill owns.
-- **The CLI tree mirrors the code tree.** A command's code lives in the folder the tree says: `commands/install/`, `commands/vault/`.
+- **The CLI tree mirrors the code tree.** A command's code lives in the folder the tree says: `commands/install/`, `commands/vaults/`.
 - **Siblings read apart at a glance.** Two flags one hyphen apart are renamed before anything else.
 - **The help lists every leaf.** A flag the parser accepts and the help omits is a missing leaf, found only by drawing.
