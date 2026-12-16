@@ -147,7 +147,7 @@ Front matter, headings, fences, tables, comments, and generated regions are not 
 - a unit over the cap (`--max-words`, default 70), with the line it starts on
 - a repository path the prose names that does not exist: a backticked `<dir>/<file>.<ext>`, `./<file>`, `../<file>`, or `<dir>/`, or a relative link target
 
-Replace the angle-bracket placeholders with the repository's own paths.
+Replace the angle-bracket placeholders with the repository's own paths. Run the probe from the repository root: `--root` defaults to the current directory.
 
 ```bash
 bun "<skill-dir>/scripts/docs-probe.mts" README.md docs/*.md               # exit 0: docs-probe: 4 page(s) clean (cap 70 words)
@@ -155,20 +155,13 @@ bun "<skill-dir>/scripts/docs-probe.mts" --shape-only <skill pages>          # a
 bun "<skill-dir>/scripts/docs-probe.mts" --base <template-dir> docs/*.md     # pages that name files a template or generator writes into other repositories
 ```
 
-```text usage=skills/working-text/scripts/docs-probe.mts
-usage: docs-probe.mts [--root <dir>] [--base <dir>]... [--max-words <n>] [--shape-only] <page.md>...
-  --root        the repository root paths resolve against (default: cwd)
-  --base        a directory under the root that paths also resolve against (repeatable)
-  --max-words   the cap on a paragraph or list item (default: 70)
-  --shape-only  word counts only; skip the check that named paths exist
-exits: 0 every page is clean; 1 findings, one per line as page:line: message; 2 usage or an unreadable page
-```
+`bun "<skill-dir>/scripts/docs-probe.mts" --help` lists every flag and exit code.
 
 The path check leaves alone, on purpose: placeholders (`<skill-dir>/x`), globs, `owner/repo` slugs, absolute paths, and bare file names (`package.json`). It also leaves alone a path whose first segment exists nowhere between the page and the root, nor under a `--base` (a page describing another layout).
 
 A path resolves against the root, the page's directory, every directory between, and each `--base`. So a skill's reference page may name a script under its own `scripts/` folder, and a page describing a template may name a file by the path it will have in the repositories generated from it.
 
-The cap becomes a gate, not a taste, when the repository's check command enforces it: through a published package (the same cap ships as a Vale rule under `vale/`, for repositories that already run Vale) or through the repository's own probe. A skill's script stays an instrument run from the skill directory, never copied into a repository.
+The cap becomes a gate, not a taste, when the repository's check command enforces it: through a published package (the same cap ships as a Vale rule under `vale/`, for repositories that already run Vale) or through the repository's own probe. A skill's script stays an instrument, called at its installed path, never copied into a repository.
 
 ## Restructuring an existing page
 

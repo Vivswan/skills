@@ -29,7 +29,7 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/claude-remote-
 
 - [`SKILL.md`](./SKILL.md): the specimen, the command, the workflow, the gotchas
 - [`references/protocol.md`](./references/protocol.md): the two diagrams, the socket and registry files, the wire format, the five facts the bridge rests on, why it copies nothing
-- [`scripts/bridge.mts`](./scripts/bridge.mts): the bridge. Its command line is the [usage block](./SKILL.md#the-command) in SKILL.md. Runs with bun alone
+- [`scripts/bridge.mts`](./scripts/bridge.mts): the bridge. Its worked calls are under [The command](./SKILL.md#the-command) in SKILL.md, and `--help` lists its arguments and exit codes. Runs with bun alone
 
 ## Requirements
 

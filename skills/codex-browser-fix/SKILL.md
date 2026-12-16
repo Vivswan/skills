@@ -45,19 +45,11 @@ bun "<skill-dir>/scripts/browser-plugin-preflight.mts"          # sync + verify
 bun "<skill-dir>/scripts/browser-plugin-preflight.mts" --check  # read-only verify
 ```
 
-```text usage=skills/codex-browser-fix/scripts/browser-plugin-preflight.mts
-usage: browser-plugin-preflight.mts [--check] [--plugin-dir <dir>]
-  --check             verify only, nothing written; exit 1 on drift
-  --plugin-dir <dir>  the bundled Chrome plugin directory of a non-standard install
-the codex home is $CODEX_HOME or ~/.codex
-exits: 0 synchronized, or verified current; 1 a missing file or a stale setting; 2 usage
-```
-
-It prints the app bundle version, the plugin path to import `browser-client.mjs` from, and which caches were synchronized. Re-run it after every desktop app update or restart.
+It prints the app bundle version, the plugin path to import `browser-client.mjs` from, and which caches were synchronized. Re-run it after every desktop app update or restart. `bun "<skill-dir>/scripts/browser-plugin-preflight.mts" --help` lists every flag and exit code.
 
 A failure names the missing file or stale setting and exits 1. A missing `config.toml`, bundle, or executable is an error, never a pass, under `--check` too.
 
-What it changes, and nothing else (`<home>` is the codex home):
+What it changes, and nothing else (`<home>` is the codex home, `$CODEX_HOME`, else `~/.codex`):
 
 - **`<home>/plugins/cache/openai-bundled/chrome`:** every existing pinned version entry, the current version's entry, and the `latest` link follow the installed app bundle.
 - **`<home>/plugins/cache/openai-bundled/browser`:** the current version's companion copy and its `latest` link only.

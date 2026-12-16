@@ -101,8 +101,8 @@ The carrier follows the fact at that spot. Real-shaped examples, tell first in e
 ```
 
 ```ts
-// `--help` prints this block.
-// tests/repo/usage-blocks.test.ts holds the fence on SKILL.md equal to it.
+// template/scripts/self-build.mts owns this block.
+// scripts/smoke-checks.mts holds every skill script's copy equal to it.
 ```
 
 ```ts

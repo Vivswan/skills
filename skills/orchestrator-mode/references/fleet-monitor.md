@@ -9,6 +9,8 @@ bun "<skill-dir>/scripts/fleet-events.mts" daemon                       # once p
 bun "<skill-dir>/scripts/fleet-events.mts" watch session --repo <root>  # this session's subagents, plus the worktree reading
 ```
 
+`<root>` is an absolute path: a relative `--repo .` is a usage error, exit 2.
+
 The lead goes back to work. Some polls later, unasked:
 
 ```text
@@ -31,7 +33,7 @@ Under the daemon no turn is spent on "nothing changed yet", and no subagent swee
 | `--repo <root>`           | adds the worktree reading of that repository for every worktree no agent claims, by sidecar or by its own commands: what `sweep.mts` prints, every poll |
 | `--quiet-after <minutes>` | how long an open turn with nothing pending stands before it is stuck (default 10)                                                                       |
 
-The transcript reading is incremental: each poll reads what an `agent-*.jsonl` gained since the last. The interval is 60 s while something moves, backing off to 300 s. The command contract (`--help`) is quoted under The Daemon at the end of this page.
+The transcript reading is incremental: each poll reads what an `agent-*.jsonl` gained since the last. The interval is 60 s while something moves, backing off to 300 s. `bun "<skill-dir>/scripts/fleet-events.mts" --help` lists the commands, flags, and exit codes.
 
 A restarted daemon carries on from the state it saved. A reading in any other shape, another version's included, starts the target over: every transcript is read again, and what stands is said once more. When what `watch` was told is unreadable too, the poll fails and the log says to `watch` the target again.
 
@@ -58,10 +60,10 @@ Its alert leaves `status`, and nothing more is said of it while its transcript i
 
 The fleet monitor is a role: watch the fleet, and report each transition with how long the state behind it has held. It judges nothing, so every call and every action stays the lead's.
 
-| Instrument                | Reads                                                           | Harness                                                                                                                                     | The pick                                                                                                                  |
-| ------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| the `fleet-events` daemon | a session's agent transcripts, plus the worktrees with `--repo` | a Claude Code lead. File-sink mode (`--id <name>`, The Daemon below) changes only the delivery: every poll still reads a session transcript | the default wherever there is a session to read                                                                           |
-| the monitor subagent      | the sweep's worktree rows, plus the ledger                      | any harness, any worker: Codex, Copilot, a human                                                                                            | the fallback wherever there is no session to read. For workers without a Claude transcript its rows are the whole reading |
+| Instrument                | Reads                                                           | Harness                                                                                                                                   | The pick                                                                                                                  |
+| ------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| the `fleet-events` daemon | a session's agent transcripts, plus the worktrees with `--repo` | a Claude Code lead. File-sink mode (`--id <name>` in its `--help`) changes only the delivery: every poll still reads a session transcript | the default wherever there is a session to read                                                                           |
+| the monitor subagent      | the sweep's worktree rows, plus the ledger                      | any harness, any worker: Codex, Copilot, a human                                                                                          | the fallback wherever there is no session to read. For workers without a Claude transcript its rows are the whole reading |
 
 Both say what moved and for how long, and the rest of this page reads the same rows either way. The daemon's events are What Arrives, and the subagent's brief is The Monitor Subagent.
 
@@ -169,7 +171,7 @@ What remains is the judgment layer: what the readings mean, when to act, and wha
 
 The measurement rules that are not monitor-specific live in the `/verify-with-controls` skill: evidence-or-error probes, positive and negative controls, suspecting the instrument, postconditions over logs, the look-then-send re-measure. This file keeps their monitor-specific instantiations and wiring.
 
-Each script prints its contract with `--help`. This page quotes those blocks, and a test upstream keeps every quote equal to its script, so the script is the source where the prose around it disagrees.
+Each script lists its commands, flags, and exit codes on `--help` (`bun <skill-dir>/scripts/<script>.mts --help`), and the script is the source where the prose around it disagrees.
 
 ## The Monitor Subagent
 
@@ -211,25 +213,7 @@ The boundary: the monitor reads worktrees, never transcripts. A Claude Code work
 
 ## The Sweep
 
-The one-shot reading is one command, `bun <skill-dir>/scripts/sweep.mts <repo-root>` (`<skill-dir>` is this skill's root). It prints, once, what the daemon reads from the worktrees on every poll with `--repo`:
-
-```text usage=skills/orchestrator-mode/scripts/sweep.mts
-usage: sweep.mts <repo-root> [--base <ref>] [--transcripts <dir>]
-  --base <ref>         aheadBehind against this committish (e.g. origin/develop) instead of origin's default branch
-  --transcripts <dir>  add one liveness line over the agent-*.jsonl transcripts in the directory
-prints: one JSON line each, in this order, each only when its condition holds
-  {"control":"FAILED","reason":...}          the sweep itself is broken
-  {"lsof":{"ok":false,"error":...}}          process attribution is down: no lsof, a timeout or signal, exit 2 and above, or no records on exit 0 (rows carry processes:[])
-  {"lsof":{"ok":true,"degraded":true,...}}   lsof exited 1 with no records, answering for no process (rows carry processes:[]); exit 1 with records is a complete reading, no line
-  {"defaultRef":{"ok":false,"error":...}}    origin's default branch is unresolvable (rows carry aheadBehind:null)
-  {"baseRef":{"ok":false,"error":...}}       the --base ref is unresolvable or ambiguous (same, never a fallback)
-  {"worktree":...,"ok":true,...}             one per worktree: branch, headSha, aheadBehind {ahead, behind}, treeFileCount,
-                                             dirtyCount, untrackedCount, newestDirtyMtime, statusHash, processes [{pid, command, state}]
-  {"worktree":...,"ok":false,"error":...}    vanished dir, git failure, or readings that moved mid-row
-  {"transcripts":{...}}                      only with --transcripts: mtime, sizeBytes, lastEventAgeSeconds,
-                                             lastEventType per agent
-exits: 0 the sweep ran (ok:false rows included); 1 control failure; 2 usage error
-```
+The one-shot reading is one command, `bun <skill-dir>/scripts/sweep.mts <repo-root>` (`<skill-dir>` is this skill's root). It prints, once, what the daemon reads from the worktrees on every poll with `--repo`.
 
 It prints one JSON line per worktree of `<repo-root>` (one row, example values, spread over lines here for width):
 
@@ -305,17 +289,11 @@ The row is data. These rules are what it means:
 
 ## Content Claims: probe.mts
 
-Any claim about file content ("the sentence landed", "the key set matches", "this track touched only its territory") runs through the probe script, never a raw grep. `bun <skill-dir>/scripts/probe.mts <subcommand> ...`:
+Any claim about file content ("the sentence landed", "the key set matches", "this track touched only its territory") runs through the probe script, never a raw grep. The two calls a landing needs, a token table run against a tree and a track's changed set:
 
-```text usage=skills/orchestrator-mode/scripts/probe.mts
-usage: probe.mts <subcommand> ...
-  probe count <file> <literal>        count whitespace-normalized matches, with evidence
-  probe json-keys <file> [<file2>]    parsed key paths; with two files, the key-set diff
-  probe set <repo-root> <base-ref>    changed files: committed (base..HEAD) + dirty union
-  probe tokens <table.json> <root>    run a token table against a tree
-prints: one JSON object; a match carries its start line's text and its line range (endLine);
-  a tokens table maps tree-relative files to [{"text": ..., "expect": <n> | ">=1"}, ...]
-exits: 0 ok (a measurement succeeded, or a check passed); 1 a failed check or a broken probe; 2 usage
+```bash
+bun <skill-dir>/scripts/probe.mts tokens /tmp/fleet-<sessionId>/tokens.json <worktree>
+bun <skill-dir>/scripts/probe.mts set <worktree> <branch-point>
 ```
 
 Every result is evidence-bearing or a loud error, never a bare number:
@@ -384,7 +362,7 @@ rm -f "$out" "$patches"
 - `grep exit 1` is clean for this HEAD, and `grep exit 0` is a flag to the lead carrying the hit lines. No `grep exit` line means the needle file is empty or a git read failed, and the reading says nothing: the `&&` chain stops before the grep, so a broken probe cannot print a clean verdict.
 - Only added lines are read: a track that redacts PII carries the PII in its removed lines by definition.
 - The hit is read before it is flagged, like every other count in this file. A 4+ digit needle coinciding with a year or a sha fragment is named as such, and a hit on a provenance phrase is flagged against the fixture it describes.
-- **The commit's builder is the ledger grant whose globs cover its paths** (`ledger.mts show`). Two workers granted `docs/guide.md`, one worded "Intro only", the other "Examples only": both globs cover an Intro-only commit, so when more than one grant covers a path the lead reads the commit's hunks against the grants' wording in the `show` output. A hunk no wording covers is a territory breach to flag, never a guess.
+- **The commit's builder is the ledger grant whose globs cover its paths** (`ledger.mts <file> show`). Two workers granted `docs/guide.md`, one worded "Intro only", the other "Examples only": both globs cover an Intro-only commit, so when more than one grant covers a path the lead reads the commit's hunks against the grants' wording in the `show` output. A hunk no wording covers is a territory breach to flag, never a guess.
 
   Never a trailer in the message: commit messages carry content only, per the `/code-standards` skill, so an `Agent: <name>` trailer is a finding. One invented for attribution was stripped from 350 commits by a history rewrite once the standards were read.
 - A commit pushed between two reports is caught at the next one, not before the push. The check that runs before anything merges is the landing gate's. The PR-side text (title, body, comments) is also the landing gate's read, and this read covers what leaves a worktree as commits.
@@ -415,28 +393,20 @@ test -s "$needles" &&
 
 ## Standing States: ledger.mts
 
-Per-worker standing state lives in a ledger file the LEAD creates at session start, so it survives the lead's context loss, a monitor handover, and a session handover. The lead reads every daemon event against it before acting, and a monitor subagent checks every would-be flag against it before reporting: an `idle` on a parked worker is expected, a head move on one is not. `bun <skill-dir>/scripts/ledger.mts <file> <command>`:
+Per-worker standing state lives in a ledger file the LEAD creates at session start, so it survives the lead's context loss, a monitor handover, and a session handover. The lead reads every daemon event against it before acting, and a monitor subagent checks every would-be flag against it before reporting: an `idle` on a parked worker is expected, a head move on one is not.
 
-```text usage=skills/orchestrator-mode/scripts/ledger.mts
-usage: ledger.mts <file> <command> [args...]
-commands:
-  init                                create an empty ledger (never clobbers an existing one)
-  state <worker> <state>              set standing state; states: active, dormant-by-design, landing-gate, landed-swept
-  flag <worker> <text>                record a standing flag (an identical standing flag is refused)
-  retract <flag-hash-prefix>          mark a flag retracted (unique prefix match)
-  grant <worker> <wording> <glob...>  record a territory grant with its exact wording
-  show [worker]                       print the whole ledger, or one worker
-prints: one JSON result per command; mutations (state, flag, retract, grant) hold the <file>.lock lockfile
-exits: 0 ok; 1 refused, not found, or a corrupt ledger; 2 usage
-```
+The standing states are `active`, `dormant-by-design`, `landing-gate`, and `landed-swept`.
 
 `init` does not create parent directories. Quote the `grant` wording and every glob, or the shell splits the wording and expands the globs:
 
 ```bash
 mkdir -p /tmp/fleet-<sessionId>
 bun <skill-dir>/scripts/ledger.mts /tmp/fleet-<sessionId>/ledger.json init
+bun <skill-dir>/scripts/ledger.mts <file> state <worker> dormant-by-design
 bun <skill-dir>/scripts/ledger.mts <file> grant <worker> "<wording>" "<glob>"...
 ```
+
+`retract` takes a unique prefix of the flag's hash.
 
 Saves are temp-plus-rename atomic. `init` is an atomic create-if-absent (it never clobbers an existing ledger). The mutating commands (`state`, `flag`, `retract`, `grant`) run under a lockfile, and a mutation never proceeds unlocked.
 
@@ -511,19 +481,9 @@ The row's one size-scaling reading is `treeFileCount`, backed by a per-worktree 
 
 ## Pinned Copies: baseline.mts
 
-A whole-file ownership claim is an exact copy pinned before the risky step and compared after it, byte for byte, so drift is a visible diff and never a count. `bun <skill-dir>/scripts/baseline.mts <command> ...`:
+A whole-file ownership claim is an exact copy pinned before the risky step and compared after it, byte for byte, so drift is a visible diff and never a count. `pin` takes its file arguments relative to the tree root (the worked calls are under Verifying a Landing).
 
-```text usage=skills/orchestrator-mode/scripts/baseline.mts
-usage: baseline.mts pin <baseline-dir> <tree-root> <file...>
-       baseline.mts check <baseline-dir> <tree-root>
-  pin    copy the exact current content of each file (paths relative to tree-root) into baseline-dir, keeping
-         the relative paths, and write a manifest.json listing the pinned set; if anything fails, the previous
-         baseline is left untouched and every file is reported as pinned or not
-  check  compare every manifest entry against the tree byte for byte; per file: identical | drifted (with the
-         unified diff) | missing-in-tree | missing-baseline
-prints: one JSON summary object on stdout; findings and unified diffs on stderr
-exits: 0 clean; 1 drift found or ok:false; 2 usage error
-```
+A failed `pin` leaves the previous baseline in place, so a `check` after it can pass against the old set. The lead proceeds only after a `pin` that exited 0.
 
 ## Verifying a Landing
 
@@ -531,7 +491,7 @@ exits: 0 clean; 1 drift found or ok:false; 2 usage error
 - In a cherry-pick, rebase, or squash-merge landing workflow, verify by PATCH CONTENT (subject match + patch diff + files exist at the mainline's remote tip), never by sha. The worktree's sha is never the landed sha, so a sha-identity rule reports every successful landing as lost work.
 - **The rebase is the risk, not the intent.** "Did this track touch the file" and "did this track's rebase preserve the file" are different questions. A clean replay can drop another landing's lines with no conflict marker, and the silent no-op is the failure that hides.
 
-  The check is executable, not hand-minted. For whole-file ownership, pin exact copies before the rebase and check after. Drift, including a deleted line coming back, is a visible diff:
+  The check is executable, not hand-minted: `pin` before the rebase, `check` after (Pinned Copies above). Drift, including a deleted line coming back, is a visible diff:
 
   ```bash
   bun <skill-dir>/scripts/baseline.mts pin   /tmp/fleet-<sessionId>/baseline <tree-root> <file...>
@@ -546,31 +506,3 @@ exits: 0 clean; 1 drift found or ok:false; 2 usage error
   The flip is INVALID for a dependent (stacked) successor. Its branch already contains the sibling's tokens before the restack, so the pre-restack probe correctly passes and the rule would report a false failure. Verify dependent successors by stack ancestry and the per-site postconditions in `references/landing.md` instead.
 - **A disjointness claim is bound to when it was measured.** A track measured disjoint at spawn can grow into a real collision with a sibling that is already strict-ready. Re-verify with `probe set <worktree> <base>` whenever a track's file set grows, never once.
 - **Executable landing baselines, negative-controlled.** For a wave where each landing ships whole files, keep one runnable per-landing check: file presence, a minimum size, and a structural count (exported symbols, section headings: something a mangled merge cannot preserve by accident). Then negative-control the CHECKER itself, in addition to its tokens, against a ref that lacks the files (the pre-landing mainline), per `/verify-with-controls` rule 6.
-
-## The Daemon
-
-The same readings run as a session-events source, `bun <skill-dir>/scripts/fleet-events.mts`, which the lead's session starts once as a background task and which delivers each agent's stuck calls, stranded jobs, and stalls as alerts, and records the rest as notes (its `--help`):
-
-```text usage=skills/orchestrator-mode/scripts/fleet-events.mts
-usage: fleet-events.mts <command> [options]
-  daemon [--interval <s>] [--mode bypass|prompting] [--id <name> [--pid <pid>]]
-  watch <target> [the source's flags] [--id <name>]
-  unwatch <target> | --all [--id <name>]
-  wait [--since <id>] [--timeout <s>] [--id <name>]
-  poll | status | stop [--id <name>]
-the daemon serves the Claude Code session named by CLAUDE_CODE_MESSAGING_SOCKET and exits with it;
---id <name> names a file-sink daemon for a non-Claude agent instead, --pid <pid> ends it with that process;
---mode is the session's permission mode, carried in the envelope: bypass (the default) or prompting;
---interval is 60 s by default, 1 to 86400
-targets: session (this session's transcript and subagents dir, found by CLAUDE_CODE_SESSION_ID under ~/.claude/projects), or an absolute path to a session directory
---repo <root>            add the worktree reading for every worktree of this repository that no agent claims (absolute path)
---quiet-after <minutes>  an open turn with nothing pending is stuck after this long (default 10)
-unwatch agent:<name>     takes off the watch the agent with that agentId, else every agent of that name in the event texts, until its transcript moves again; status lists it under removed:
-the session-events skill must be installed beside this one; without it every command exits 2 naming the install: npx skills add Vivswan/skills -g --skill session-events
-files: <dir>/<pid>-<start>.fleet-events.{state.json,events.jsonl,log} and <dir>/<pid>.fleet-events.sock for a session; <id>.fleet-events.* for a file sink;
-  <dir> is $SESSION_EVENTS_DIR, else $XDG_RUNTIME_DIR/session-events, else $CLAUDE_CODE_TMPDIR/session-events-<uid>, else <os tmpdir>/session-events-<uid>, else /tmp/session-events-<uid>
-prints: one message per poll with alerts, wrapped in <cross-session-message from="uds:<socket>" from-name="fleet-events" from-mode="<mode>"> and ending "automated notice from fleet-events; no reply needed";
-  wait prints the new events as JSON lines, then cursor: <id>
-exits: 0 ok (stop with no daemon running, and a second daemon start, are ok too); 2 usage, a state file that is not JSON, or no runtime directory;
-       3 no daemon answers for this session: stderr names the socket and the background command that starts one; 4 wait only: the timeout passed with no newer line
-```

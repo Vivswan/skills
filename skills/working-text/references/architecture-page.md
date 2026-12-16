@@ -51,11 +51,13 @@ The page header says what the checks prove: existence only. A caption-only box (
 
 ## The recipe
 
-The three commands ship with the `/working-text` skill under `scripts/architecture/`, beside the readers they share, and run from there: `<skill-dir>` below is the installed skill's folder, and nothing is copied into the repository. On first run each command bundles itself with its dependencies into the skill's own `.build` folder, so the repository's tree and its `node_modules` stay untouched.
+The three commands ship with the `/working-text` skill under `scripts/architecture/`, beside the readers they share, and are called at that path: `<skill-dir>` below is the installed skill's folder, and nothing is copied into the repository. On first run each command bundles itself with its dependencies into the skill's own `.build` folder, so the repository's tree and its `node_modules` stay untouched.
 
 The output prefixes are `arch-lint:`, `render-architecture-map:`, and `check-architecture-page:`.
 
-The commands below use `<docs>/architecture.md` for the page. Put it wherever the repository keeps its pages.
+Each command lists its flags and exit codes on `--help`, for example `bun <skill-dir>/scripts/architecture/lint.mts --help`.
+
+Run the commands from the repository root: `--root` defaults to the current directory. The commands below use `<docs>/architecture.md` for the page. Put it wherever the repository keeps its pages.
 
 ### 1. Declare the layers, then make the lint pass
 
@@ -67,14 +69,6 @@ The commands below use `<docs>/architecture.md` for the page. Put it wherever th
 
 ```bash
 bun <skill-dir>/scripts/architecture/lint.mts --root .            # exit 0: arch-lint: imports under src match architecture.yml
-```
-
-```text usage=skills/working-text/scripts/architecture/lint.mts
-usage: lint.mts [--config <architecture.yml>] [--root <dir>] [--mermaid]
-  --config   the layering declaration (default: <root>/architecture.yml)
-  --root     the repository root the paths are relative to (default: cwd)
-  --mermaid  print the module map instead of linting
-exits: 0 the tree matches the declaration; 1 forbidden or stale edges; 2 usage or an unreadable graph
 ```
 
 | Message                                                                          | What to do                                                                       |
@@ -102,16 +96,6 @@ bun <skill-dir>/scripts/architecture/render-map.mts --page <docs>/architecture.m
 bun <skill-dir>/scripts/architecture/render-map.mts --page <docs>/architecture.md --check  # exit 1 on drift, before a change lands
 ```
 
-```text usage=skills/working-text/scripts/architecture/render-map.mts
-usage: render-map.mts --page <path> [--config <architecture.yml>] [--root <dir>] [--region <name>] [--check]
-  --page     the markdown page carrying the generated region
-  --config   the layering declaration (default: <root>/architecture.yml)
-  --root     the repository root (default: cwd)
-  --region   the generated region's name (default: architecture-map)
-  --check    exit 1 when the committed region differs, instead of rewriting it
-exits: 0 written or already current; 1 drift under --check; 2 usage, no region, or an unreadable declaration
-```
-
 ### 3. Author the concept diagrams, box by box, against real symbols
 
 One hand-authored mermaid flowchart per concept, above the module map. Rules per box and per diagram:
@@ -135,16 +119,6 @@ bun <skill-dir>/scripts/architecture/check-page.mts --page <docs>/architecture.m
 # exit 0: check-architecture-page: <docs>/architecture.md names real code (concept diagrams: <n>)
 ```
 
-```text usage=skills/working-text/scripts/architecture/check-page.mts
-usage: check-page.mts --page <path> [--root <dir>] [--repo-url <prefix>] [--expect-diagrams <n>]
-  --page             the architecture page to check
-  --root             the repository root the label paths are relative to (default: cwd)
-  --repo-url         the URL prefix an absolute demonstration link maps onto the root with
-                     (e.g. https://github.com/owner/repo/blob/main/); relative links resolve from the page
-  --expect-diagrams  the number of concept diagrams the page must carry
-exits: 0 the page names real code; 1 problems, each printed; 2 usage or an unreadable page
-```
-
 | Message                                                                       | What to do                                                                          |
 | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | `"<label>": src/engine/nowhere.ts does not exist`                             | The file moved or the path is mistyped. Fix the box                                 |
@@ -155,7 +129,7 @@ exits: 0 the page names real code; 1 problems, each printed; 2 usage or an unrea
 
 ### 5. Wire the gates
 
-The three commands are the agent's instruments, run from the skill directory while the page is authored and before a change to the layering or the page lands. Where the repository publishes a docs site, the page is part of it.
+The three commands are the agent's instruments, called at their installed path while the page is authored and before a change to the layering or the page lands. Where the repository publishes a docs site, the page is part of it.
 
 A gate the repository runs in its own check command is a published package or the repository's own code, never the skill's scripts or a copy of them. `render-map.mts --check` and `check-page.mts` above show what such a gate proves: no drift inside the generated region, and every box naming real code.
 

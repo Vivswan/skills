@@ -164,7 +164,7 @@ const ENTRY = join(dirname(import.meta.dir), "scripts", "fleet-events.mts");
 // The source process that spawned this bundle and waits on it; null when this file runs as source.
 const WRAPPER_PID = import.meta.path.endsWith(".mts") ? null : process.ppid;
 
-// The `--quiet-after` default; `--help` shows it, and tests/repo/usage-blocks.test.ts holds a page's fence equal to `--help`.
+// The `--quiet-after` default, as `--help` prints it.
 const DEFAULT_QUIET_AFTER_MINUTES = 10;
 
 // An unclaimed worktree that worked is idle after this many polls with no worker and no change.

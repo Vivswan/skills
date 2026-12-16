@@ -44,13 +44,7 @@ Ruff has no rule for module order (`E402` covers imports alone, and ruff takes n
 bun "<skill-dir>/scripts/python-order.mts" src/
 ```
 
-```text usage=skills/code-standards/scripts/python-order.mts
-usage: python-order.mts [--python <exe>] <path>...
-  <path>    a .py file, or a directory walked for .py files (hidden directories, node_modules, venv, and __pycache__ skipped)
-  --python  the interpreter that parses the files (default: python3)
-prints: findings one per line as file:line: message, then one stderr line that readability outranks the order
-exits: 0 every module is in order; 1 findings; 2 usage, no interpreter, or a file Python cannot parse
-```
+`bun "<skill-dir>/scripts/python-order.mts" --help` lists every flag and exit code.
 
 ```text
 $ bun "<skill-dir>/scripts/python-order.mts" tools/

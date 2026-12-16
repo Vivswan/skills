@@ -163,18 +163,9 @@ bun "<skill-dir>/scripts/check-name.mts" --registries github-repo,arxiv \
   --github-stars 1000 <name> ...
 ```
 
-```text usage=skills/project-naming/scripts/check-name.mts
-usage: check-name.mts [--domain <tld>]... [--registries <id,id,...>] [--github-stars <n>] [--no-arxiv] [--json] <name>...
-       check-name.mts --list-registries
-  --domain <tld>          a DNS column per zone (default: com, ai, dev; the list replaces the default)
-  --registries <id,...>   the availability columns to run; the gate columns run on every name regardless
-  --github-stars <n>      stars from which an exact-name GitHub repository is taken (default 1000); one with 20 or more stars under it reads free(repo with <n> stars)
-  --no-arxiv              skip the arXiv column (one request every three seconds)
-  --json                  one JSON object, rows and failures, instead of the table
-  --list-registries       the live column table: id, label, taken control, gate
-exits: 0 every row printed and every control answered as expected;
-       1 a control answered wrongly: the named columns are not evidence; 2 usage error
-```
+A repeated `--domain <tld>` replaces the default zones `com`, `ai`, `dev`, and `--registries` accepts a `dns-<tld>` column for those zones only: `--registries dns-org` without `--domain org` exits 2.
+
+`bun "<skill-dir>/scripts/check-name.mts" --help` lists every flag and exit code.
 
 One row per name, one column per registry. The registries live in one table in `scripts/columns/registries/table.mts`, and `--list-registries` prints it. Every cell reads `free`, `free(<note>)`, `taken(<why>)`, or `unknown(<why>)`, except the `say` column's `note(<reading>)`.
 

@@ -131,7 +131,7 @@ const NAME_PATTERN = /^[a-z0-9-]{1,40}$/;
 // A file sink's --id is the stem of its files: one path segment, no leading dot, room left for the suffixes.
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
-// The floor of every poll interval; `--help` quotes it, and tests/repo/usage-blocks.test.ts pins that text to SKILL.md.
+// The floor of every poll interval, as `--help` prints it.
 const MIN_INTERVAL_SECONDS = 1;
 
 // A day: past that, the poll timer's milliseconds overflow the 32-bit timer and fire at once.

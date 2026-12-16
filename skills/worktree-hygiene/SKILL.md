@@ -124,24 +124,7 @@ What each exit means and what to do:
 - **Exit 2, usage error:** fix the invocation.
 - **Exit 3, BROKEN measurement:** a ref that does not resolve, a git failure, a probe that could not run, a shallow clone. The question was never answered, so never retry with the gate removed.
 
-`bun "<skill-dir>/scripts/retire-branch.mts" --help`:
-
-```text usage=skills/worktree-hygiene/scripts/retire-branch.mts
-usage: retire-branch.mts --branch <name> [options]
-
-  --branch <name>       the branch to retire (required)
-  --repo-root <path>    repository to operate in (default: cwd)
-  --remote <name>       remote to fetch the mainline from (default: origin)
-  --mainline <name>     branch the work must have landed on (default: main)
-  --original-tip <sha>  pre-rebase tip to also prove landed
-  --no-writer-check     skip the lsof live-writer probe (hosts without a usable lsof)
-  --execute             actually remove the worktree and delete the branch
-
-prints: one [gate] line per step; without --execute the destructive steps read 'would ... (add --execute)' and
-        the run ends 'REHEARSED: every gate passed for <branch>; nothing was destroyed'
-exits: 0 every requested step passed; 1 a gate refused on the evidence;
-       2 usage error; 3 broken measurement (the question was never answered)
-```
+`bun "<skill-dir>/scripts/retire-branch.mts" --help` lists every flag and exit code.
 
 `--original-tip` is for a branch rebased before it landed: the OLD tip must prove landed too. `--no-writer-check` is for a host where lsof cannot answer, and the run says so out loud.
 

@@ -32,7 +32,7 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/watch-github -
 ## Layout
 
 - [`SKILL.md`](./SKILL.md): the subscribe-and-act workflow, the targets, the event texts and CI rules, the polling budget, the command contract, who runs the daemon, and the gotchas
-- [`scripts/github-events.mts`](./scripts/github-events.mts): the CLI entry, run with bun. It composes the source and hands it to the `/session-events` library. Its commands and exit codes are the usage block under the skill page's [Commands](./SKILL.md#commands).
+- [`scripts/github-events.mts`](./scripts/github-events.mts): the CLI entry, run with bun. It composes the source and hands it to the `/session-events` library. The skill page's [Commands](./SKILL.md#commands) points at its `--help` and covers the exit codes.
 - `scripts/targets/`, the targets:
   - [`pr.mts`](./scripts/targets/pr.mts): the pull request target, its cursor, and its event texts
   - [`branch.mts`](./scripts/targets/branch.mts): the branch tip target, its cursor, and its event texts
