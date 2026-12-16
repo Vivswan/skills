@@ -22,7 +22,7 @@ Scope:
 Creating:
 
 - "Save this as a memory" / "make this a skill" / "remember this"
-- The decision is made to encode a lesson or workflow for future sessions (deciding the response to a correction is `/never-twice`'s job, and its rung 3 hands off here)
+- The decision is made to encode a lesson or workflow for future sessions. Deciding the response to a correction is `/never-twice`'s job, and its rung 3 hands off here. One correction is a data point, not a rule for every place: it holds where it was said, and Creating step 2 asks whether it holds everywhere.
 
 Fixing:
 
@@ -47,13 +47,15 @@ Fixing:
   - Skimmable throughout: short front-loaded paragraphs, no text blobs (the example-led rule above governs content order). Readability for the reader outranks style rules, and accuracy rules always bind. The prose of a skill page or a memory body follows the `/working-text` skill; the frontmatter description stays a trigger under this skill.
   - Form follows the change in any section: no mandated format beyond this bar, never a visual plus prose re-explaining it, programmer register. The `/natural-writing` bullet below states when that skill applies to prose.
   - No backwards compatibility, folders included: splits, merges, and retirements are normal changes, with every deletion audited per the `/never-twice` skill (Deleting a Guard). A compatibility contract the hosting repo declares (such as published install paths) still binds folder moves there.
-- **Memories** record the why, convert relative dates to absolute, and link related memories. One fact per memory, whatever the store holds (a file, a record, an entry), so a wrong one can be deleted without taking a right one with it. A wrong memory gets deleted, not patched around.
+- **Memories** record the why, convert relative dates to absolute, and link related memories.
+  - A memory never restates a skill's rule: it routes to the skill, which stays the rule's one owner.
+  - One fact per memory, whatever the store holds (a file, a record, an entry), so a wrong one can be deleted without taking a right one with it. A wrong memory gets deleted, not patched around.
 - When rewriting prose, apply the `/natural-writing` skill if it is present and invocable. If your harness lets only the user invoke it, suggest they run `/natural-writing` rather than silently skipping the step.
 
 ## Creating
 
 1. **Check for an existing home first.** A skill or memory that already covers the topic gets updated. Duplicates drift apart.
-2. **Pick skill vs memory.**
+2. **Pick skill vs memory.** Before a correction becomes a skill rule, ask whether it holds everywhere or only where it was said: a preference for one place stays in that place.
    - General-purpose behavior any user could install: skill.
    - Personal or project fact, policy, or preference: memory, at the right scope.
    - A skill that encodes a personal workflow rather than an auto-detectable task should be explicit-invocation-only. That means `disable-model-invocation: true` in the frontmatter, and `policy.allow_implicit_invocation: false` in `agents/openai.yaml` for Codex.
@@ -80,7 +82,7 @@ Work around the broken step to complete what the user actually asked for. The fi
 
 ### 4. Fold the fix in, don't append a note
 
-Rewrite the affected step so it is correct as written and meets the quality bar. Keep copy-paste blocks runnable.
+Rewrite the affected step so it is correct as written and meets the quality bar. A new rule deletes the one it supersedes: an edit that only adds text leaves two rules where one was meant. Keep copy-paste blocks runnable.
 
 A one-off warning bolted to the end leaves the broken instructions in place. A rewrite that deletes rules follows the deletion audit in the `/never-twice` skill (Deleting a Guard).
 
@@ -101,11 +103,12 @@ A skill or memory edit is a change like any other: run whatever checks and revie
 
 ## Worked Examples
 
-**A creation.** The user corrects the agent twice for hard-wrapping commit messages at 72 columns.
+**A creation.** The user corrects the agent twice for stamping the times in its reports in UTC. They want their own time zone.
 
-- That is a memory, not a skill: personal policy, applies across repos, nothing installable.
-- Save it as a user-level memory, `commit-message-rules`, with the correction as the specimen and the why (and update the index, if the memory system has one).
+- That is a memory, not a skill: a personal fact, applies across repos, nothing installable, and no installed skill's topic covers it.
+- Save it as a user-level memory, `report-time-zone`, with the correction as the specimen and the why (and update the index, if the memory system has one).
 - Example-led, not quote-led: it records the rule and a concrete before/after, not the user's exact words.
+- Had an installed skill carried the rule, say a reporting skill that names the zone, the memory would route to that skill instead of restating it.
 
 **A skill defect.** While following a review skill, `claude -p --output-format stream-json` exits with an error and an empty output file.
 

@@ -24,6 +24,7 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/craft-skills-a
 ## What It Does
 
 - Creates new skills and memories example-led, in the right home and scope, wired into their catalog or index
+- Keeps each rule in one owner, a memory routing to the skill rather than restating it ([The Quality Bar](./SKILL.md#the-quality-bar-creating-and-fixing-alike))
 - Separates skill defects from transient failures (outages, sandboxes, local config)
 - Finishes the user's task first, then repairs the skill or memory
 - Edits the canonical source when authorized, or reports the defect with a proposed fix
