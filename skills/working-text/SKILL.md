@@ -18,7 +18,7 @@ Where `/unslop` is installed, it runs last over the prose that remains.
 
 ## The specimen
 
-One paragraph of a CI guide, an example from one repository's page on its `merge-gate` check, 73 words carrying three rules and two exceptions:
+One paragraph of a CI guide, an example from one repository's page on its check that gates every merge, `merge-gate`, 73 words carrying three rules and two exceptions:
 
 ```markdown
 The judgment, whole: every needed result must be `success`, or `skipped` for a job named in `allowed-skips`. Anything else (`failure`, `cancelled`, a skip the list does not name) fails the gate, and the step summary lists every job with its result. The default workflow names `checks` alone, so a scheduled run passes on `ci` and an all-skipped run cannot pass; the release workflow names nothing, since none of its gating jobs may skip.
@@ -86,14 +86,16 @@ Every reader of these pages skims, then reads one section closely. Both readers 
 Shape:
 
 - **The most important point opens each section.** A reader who stops after the first sentence leaves with the right fact.
-- **Headings tell the story on their own** ("What gates what", "When the version changes"), never the reader's level ("Simple version"). Read in sequence, the headings are the page's outline. They appear only on a page above about 500 words.
+- **Headings tell the story on their own** ("What gates what", "When the version changes"), never the reader's level or situation ("Simple version", "If you are new here"). Read in sequence, the headings are the page's outline. They appear only on a page above about 500 words.
 - **One idea per paragraph,** 1 to 3 sentences, under 70 words. **Short sentences,** one idea each, about 20 words.
 - **No nesting past one level.** A list inside a list is content asking for a different device: a table, a tree, a subsection, whichever shows it.
 - **The page reads from beginning to end.** Sections follow the order a reader meets the subject. A fact is introduced before it is used.
 
 Words:
 
-- **Plain, direct, active.** "The build writes the lockfile" rather than "the lockfile is written by the build". One term per thing, kept for the whole page. A name the reader has not met is defined where it first appears, in plain words before the mechanism name ("the check that gates every merge" comes before its job name, `merge-gate`).
+- **Plain, direct, active.** "The build writes the lockfile" rather than "the lockfile is written by the build". One term per thing, kept for the whole page. A name the reader has not met, on a page or in a thread, gets a one-line gloss where it first appears, in plain words before the mechanism name ("the check that gates every merge" comes before its job name, `merge-gate`).
+- **A mechanism is named by what it does.** The literal noun (the retry loop, the lockfile, the merge check), never a metaphor coined for it (a door, a shore, a lane, a pass note).
+- **A word the reader rejected is swept from every page** in the same round, not only from the page where it was met.
 - **Example first, then the rule.** The block or the row shows it. The sentence after says what it means.
 - **Show the artifact.** Log lines, error text, and tree output are quoted verbatim, never paraphrased.
 - **Programmer register.** Precise nouns, the repository's own names, no marketing. `/unslop`, where installed, removes the AI tells that survive.
@@ -101,10 +103,22 @@ Words:
 Facts:
 
 - **One owner per fact.** A fact lives on one page. Other pages link to it in the sentence that needs it (`the [retry page](retries.md#the-limit) owns this limit`) and never restate it. A separate links or navigation section exists only when the page is an index.
+- **A configuration file is the document of what it configures.** A lint config or a workflow file is read for its keys and values, so a change to it with no page edit is the normal case. A page restating the file is the duplicate, and a page carries what the file cannot say: why a value is set, and what follows from it.
 - **Every internal link works.** The target exists and the anchor names a heading on it. The probe checks the targets, and the anchors are read.
 - **Mark what kind of fact it is.** A confirmed fact stands bare. An assumption, a claim supplied by someone else, a risk, a recommendation, or anything not independently verified is labeled as such where it appears ("a guess, to save a round trip" or "reported by the user, not reproduced").
 - **Cut only what the reader does not need.** Implementation detail, repetition, and filler go, while definitions, reasoning, limitations, and next steps stay. A cut is a content change the PR names, and a restructure (below) moves every fact and cuts none.
 - **Open with one orienting sentence** saying what the page is and what it is not, then whatever the reader needs first. Never background.
+
+### Placement by reader
+
+Which page a fact goes to follows from who reads that page:
+
+| Page                 | Reader                             | Carries                                                                               |
+| -------------------- | ---------------------------------- | ------------------------------------------------------------------------------------- |
+| README               | anyone meeting the project         | the ideal picture of the project, what it is meant to do, usually a diagram or a tree |
+| a decisions page     | the next agent, nobody else        | the decisions behind the code, never what the code itself shows                       |
+| AGENTS.md            | an agent working in the repository | the working rules an agent needs there, which the `/code-standards` skill owns        |
+| the lead's plan file | the lead of a multi-agent session  | the lead's own working state, read and written by the lead alone                      |
 
 ### Prose inside artifacts
 
@@ -121,6 +135,7 @@ The artifact-specific facts:
 
 - **An action description** is a literal block (`|`).
 - **Input and output descriptions** are one sentence each.
+- **CLI help text is read by a programmer.** Technical, short, direct. A flag whose name says it all gets no description.
 - **Never `${{` inside an action or workflow description.** GitHub evaluates it when the file loads, and a stray `${{` fails the action as soon as it loads.
 
 ## The probe
@@ -175,10 +190,12 @@ The page kind with the most to rot has its own recipe in `references/architectur
 - A paragraph or list item over 70 words (run `docs-probe.mts` rather than counting by eye), or a paragraph over three sentences.
 - Prose that describes what a device would show in one glance: a command without its output, a rule the reader must reconstruct from a paragraph, a break whose observable symptom is not stated.
 - A device change with no gain (a one-line list turned into a name-and-description table), device monotony where regrouping or merging the content would have read faster (table after table, bullet after bullet), or content carried twice (a paragraph re-explaining a diagram, a bullet restating an arrow, but not a diagram's alt text or one-sentence screen-reader equivalent).
-- A fact restated on a second page where a link to its owner would do.
+- A fact restated on a second page where a link to its owner would do, or a page restating a configuration file's keys and values rather than why a value is set or what follows from it.
+- A fact on a page its reader does not open: code-visible detail on a decisions page, a README that is not the project's ideal picture.
+- A mechanism named by a coined metaphor instead of what it does, a term used before its one-line gloss, or a word the reader rejected left standing on another page.
 - An internal link whose target or anchor does not resolve.
 - A links or navigation section on a page that is not an index.
-- A heading naming the reader's level instead of the content.
+- A heading naming the reader's level or situation instead of the content.
 - Headings that do not outline the page when read in sequence, or headings on a page under about 500 words.
 - A section whose key point sits after the setup, or a list nested inside a list.
 - Bullets carrying a line of reasoning that should be prose.
@@ -189,5 +206,5 @@ The page kind with the most to rot has its own recipe in `references/architectur
 - A reshaped page that lost a fact, added one, or dropped a heading anchor another page links to.
 - An architecture page whose module map shows an edge the code does not draw.
 - A box naming a symbol its file does not export, or a concept diagram with no `Demonstrated by:` line.
-- Prose inside a code artifact, per this skill's "Prose inside artifacts" subsection, that breaks the page rules. An action description that is not a literal block, or that gives an input or output more than one sentence. `${{` inside an action or workflow description.
+- Prose inside a code artifact, per this skill's "Prose inside artifacts" subsection, that breaks the page rules. An action description that is not a literal block, or that gives an input or output more than one sentence. `${{` inside an action or workflow description. A CLI flag given a description its name already carries.
 - Wall-of-text prose anywhere a human skims: docs, reports, PR text (the `/pr-and-issue-discipline` skill owns the PR body's content).

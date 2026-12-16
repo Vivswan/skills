@@ -31,6 +31,7 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/working-text -
 ## What It Does
 
 - Picks the device from the content, with a worked before/after on a real paragraph. Includes the rule to break a convention when the content reads better without it.
+- Keeps the words plain: a mechanism named by what it does, a configuration file as its own document, help text written for a programmer, and each fact on the page its reader opens.
 - Probes a page: paragraphs and list items over 70 words, and backticked paths or relative links that do not exist, each with its line.
 - Restructures an existing page without losing or inventing a fact: headings and anchors censused before and after, a review that lists every fact absent or new.
 - For an architecture page: declares the import layering once in `architecture.yml` and lints the tree against it both ways. Renders the module map into a generated region, and checks that every diagram box names a file that exists and a symbol it exports.
