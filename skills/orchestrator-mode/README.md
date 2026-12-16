@@ -21,9 +21,12 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/session-events
 npx skills add https://github.com/Vivswan/skills/tree/main/skills/orchestrator-mode -g
 ```
 
-Beyond the required `/session-events` skill, four companion skills carry rules this one points at, so an install should add all four too. The PR body format lives in [`/pr-and-issue-discipline`](../pr-and-issue-discipline/), and the landing mechanics (draft discipline, comment convergence, line accounting, who merges) in [`/pr-landing-discipline`](../pr-landing-discipline/).
+Beyond the required `/session-events` skill, four companion skills carry rules this one points at, so an install should add all four too:
 
-The worktree rules (removal safety, handovers, shared trees) live in [`/worktree-hygiene`](../worktree-hygiene/), and the fleet monitor's general measurement rules (the six controls a reading survives before it becomes a claim) in [`/verify-with-controls`](../verify-with-controls/):
+- [`/pr-and-issue-discipline`](../pr-and-issue-discipline/): the PR body format.
+- [`/pr-landing-discipline`](../pr-landing-discipline/): the landing mechanics (draft discipline, comment convergence, line accounting, who merges).
+- [`/worktree-hygiene`](../worktree-hygiene/): the worktree rules (removal safety, handovers, shared trees).
+- [`/verify-with-controls`](../verify-with-controls/): the fleet monitor's general measurement rules (the six controls a reading survives before it becomes a claim).
 
 ```bash
 npx skills add Vivswan/skills -g --skill pr-and-issue-discipline
@@ -34,25 +37,37 @@ npx skills add Vivswan/skills -g --skill verify-with-controls
 
 ## What It Does
 
-- **Decomposes work by dependency graph** and parallelizes the independent tracks. Dependent tracks may build concurrently against a predecessor branch or a named interface stub.
-- **Gives every subagent an explicit file whitelist** so branches merge cleanly
-- **Delegates review loops to builders** and gates each landing with an integration review
-- **Gates every landing**: direct pushes onto a mainline or PRs with per-track bases (independent or stacked), with reviews and CI watchers either way
-- **Keeps a fleet monitor**, one role with two instruments. The `fleet-events` daemon, where the harness gives it a session to read, messages only what needs the lead's judgment (a stuck call, a stall, a stranded job, an idle worktree, a wipe) and notes the rest in its log. A sweep-driven monitor subagent is the fallback on any harness, and judgment stays the lead's
-- **Sweeps finished agents, tasks, worktrees, branches, and tags** every few completion notices and at every phase boundary, so only live work stays visible, under the [`/worktree-hygiene`](../worktree-hygiene/) rules for removals, handovers, and shared trees
-- **Re-scans the board and backlog before every wait**, so startable work never sits while the lead waits
-- **Keeps one task per row on the board**, with every running row naming its agent
+- **Sets the fleet up:**
+  - Decomposes work by dependency graph and parallelizes the independent tracks. Dependent tracks may build concurrently against a predecessor branch or a named interface stub.
+  - Gives every subagent an explicit file whitelist so branches merge cleanly
+  - Keeps one task per row on the board, with every running row naming its agent
+- **Gates the work:**
+  - Delegates review loops to builders and gates each landing with an integration review
+  - Gates every landing: direct pushes onto a mainline or PRs with per-track bases (independent or stacked), with reviews and CI watchers either way
+- **Keeps a fleet monitor**, one role with two instruments.
+  - The `fleet-events` daemon, where the harness gives it a session to read, messages only what needs the lead's judgment (a stuck call, a stall, a stranded job, an idle worktree, a wipe) and notes the rest in its log.
+  - A sweep-driven monitor subagent is the fallback on any harness, and judgment stays the lead's
+- **Keeps the fleet moving:**
+  - Re-scans the board and backlog before every wait, so startable work never sits while the lead waits
+  - Sweeps finished agents, tasks, worktrees, branches, and tags every few completion notices and at every phase boundary, so only live work stays visible, under the [`/worktree-hygiene`](../worktree-hygiene/) rules for removals, handovers, and shared trees
 - **Writes the user's documents itself**, the design page, the decisions log, and the proposal table, rather than handing them to a builder
 
 ## Layout
 
-- [`SKILL.md`](./SKILL.md): the session playbook, in lifecycle order
-- [`references/spawn-briefs.md`](./references/spawn-briefs.md): what every spawn brief must contain
-- [`references/fleet-monitor.md`](./references/fleet-monitor.md): the monitor role's two instruments (the daemon's events and what it cannot see, the monitor subagent's brief), and the judgment and instruments that stay the lead's
-- [`references/landing.md`](./references/landing.md): the two landing gates (direct commits, and PRs with per-track independent or stacked bases)
-- [`scripts/fleet-events.mts`](./scripts/fleet-events.mts): the fleet monitor's daemon instrument, this skill's source for the `/session-events` daemon, run with bun: `daemon`, `watch`, `unwatch`, `wait`, `poll`, `status`, `stop`. Its target is a session's subagents, with `--repo <root>` for the worktrees. It bundles its one dependency, `zod`, into the skill's `.build` folder on first run.
-- [`scripts/fleet/`](./scripts/fleet): the fleet readings: `git.mts` for the worktrees and `processes.mts` for the processes in them, shared by the daemon and `sweep.mts`; `transcript-tail.mts`, the sweep's `--transcripts` sensor; `transcripts.mts`, the daemon's reducer of what each agent waits on.
-- [`scripts/`](./scripts): the lead's instruments, `sweep.mts` (the one-shot worktree reading), `probe.mts`, `ledger.mts`, and `baseline.mts`. Run with bun; the first three also run on Node 24.3+, but `baseline.mts` bundles its one dependency, `diff`, into the skill's `.build` folder on first run and needs bun.
+- **[`SKILL.md`](./SKILL.md)**: the session playbook, in lifecycle order
+- **[`references/spawn-briefs.md`](./references/spawn-briefs.md)**: what every spawn brief must contain
+- **[`references/fleet-monitor.md`](./references/fleet-monitor.md)**: the monitor role's two instruments (the daemon's events and what it cannot see, the monitor subagent's brief), and the judgment and instruments that stay the lead's
+- **[`references/landing.md`](./references/landing.md)**: the two landing gates (direct commits, and PRs with per-track independent or stacked bases)
+- **[`scripts/fleet-events.mts`](./scripts/fleet-events.mts)**: the fleet monitor's daemon instrument, this skill's source for the `/session-events` daemon.
+  - Run with bun: `daemon`, `watch`, `unwatch`, `wait`, `poll`, `status`, `stop`.
+  - Its target is a session's subagents, with `--repo <root>` for the worktrees.
+  - It bundles its one dependency, `zod`, into the skill's `.build` folder on first run.
+- **[`scripts/fleet/`](./scripts/fleet)**: the fleet readings.
+  - `git.mts` for the worktrees and `processes.mts` for the processes in them, shared by the daemon and `sweep.mts`.
+  - `transcript-tail.mts` is the sweep's `--transcripts` sensor, and `transcripts.mts` the daemon's reducer of what each agent waits on.
+- **[`scripts/`](./scripts)**: the lead's instruments, `sweep.mts` (the one-shot worktree reading), `probe.mts`, `ledger.mts`, and `baseline.mts`.
+  - Run with bun.
+  - The first three also run on Node 24.3+, but `baseline.mts` bundles its one dependency, `diff`, into the skill's `.build` folder on first run and needs bun.
 
 ## Plugin-Ready Layout
 
