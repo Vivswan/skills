@@ -52,6 +52,13 @@ A description is short, "Use when ...", stating the one moment the thing should 
 
 Skills carry runnable copy-paste blocks and worked examples a cold agent can follow.
 
+### Skimmable throughout
+
+Short front-loaded paragraphs, no text blobs (the example-led rule above governs content order). Readability for the reader outranks style rules, and accuracy rules always bind.
+
+- **The prose of a skill page or a memory body** follows the `/working-text` skill. The frontmatter description stays a trigger under this skill.
+- **Form follows the change in any section:** no mandated format beyond this quality bar, never a visual plus prose re-explaining it, programmer register. The `/natural-writing` rule below states when that skill applies to prose.
+
 ### Skills are read by humans too
 
 The agent reads a page at its firing moment. The human who maintains the skill reads it to correct it, so a page only an agent can follow is a bug.
@@ -72,9 +79,6 @@ The design conditions for creating, combining, and splitting skills:
 - **Every firing moment has exactly one home:** a skill states its specific moments, and triggers across the roster are pairwise disjoint. An overlap is a defect, resolved by combining or sharpening, never tolerated. This skill's create-and-fix lifecycle is such a combination: its moments share one home, one reader.
 - **Fewer skills beats more:** combine two skills that serve the same reader at the same moment.
 - **No skill becomes extremely complex or big:** split by firing moment when one grows. A complex skill never absorbs a sibling even when triggers overlap. Sharpen the descriptions instead.
-- **Skimmable throughout:** short front-loaded paragraphs, no text blobs (the example-led rule above governs content order). Readability for the reader outranks style rules, and accuracy rules always bind.
-- **The prose of a skill page or a memory body** follows the `/working-text` skill. The frontmatter description stays a trigger under this skill.
-- **Form follows the change in any section:** no mandated format beyond this bar, never a visual plus prose re-explaining it, programmer register. The `/natural-writing` rule below states when that skill applies to prose.
 - **No backwards compatibility, folders included:** splits, merges, and retirements are normal changes, with every deletion audited per the `/never-twice` skill (Deleting a Guard). A compatibility contract the hosting repo declares (such as published install paths) still binds folder moves there.
 
 ### Memories record the why
@@ -82,7 +86,7 @@ The design conditions for creating, combining, and splitting skills:
 Memories record the why, convert relative dates to absolute, and link related memories.
 
 - **A memory never restates a skill's rule:** it routes to the skill, which stays the rule's one owner.
-- **One fact per memory,** whatever the store holds (a file, a record, an entry), so a wrong one can be deleted without taking a right one with it. A wrong memory gets deleted, not patched around.
+- **One fact per memory,** whatever the store holds (a file, a record, an entry), so a wrong one can be deleted without taking a right one with it. A memory that is wrong, as opposed to merely stale, gets deleted, not patched around.
 
 ### `/natural-writing` on prose rewrites
 
