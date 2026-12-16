@@ -22,7 +22,9 @@ Scope:
 Creating:
 
 - "Save this as a memory" / "make this a skill" / "remember this"
-- The decision is made to encode a lesson or workflow for future sessions. Deciding the response to a correction is `/never-twice`'s job, and its rung 3 hands off here. One correction is a data point, not a rule for every place: it holds where it was said, and Creating step 2 asks whether it holds everywhere.
+- The decision is made to encode a lesson or workflow for future sessions.
+
+Deciding the response to a correction is `/never-twice`'s job, and its rung 3 hands off here. One correction is a data point, not a rule for every place: it holds where it was said, and Creating step 2 asks whether it holds everywhere.
 
 Fixing:
 
@@ -34,30 +36,57 @@ Fixing:
 
 ## The Quality Bar (creating and fixing alike)
 
-- **Example-, scenario-, or concept-led, never quote-led.** The concrete specimen (the failing command, the corrected block, a worked scenario) recalls far better in a future session than abstract explanation or the user's verbatim words.
-  - Structure each entry specimen-first: what happened and where, then the rule it taught, then the boundary or exceptions.
-  - Keep a short verbatim phrase only when the exact wording IS the directive (a ban, a naming rule). Otherwise paraphrase into the rule.
-  - When touching an old quote-led entry, retrofit it.
-- **Descriptions are triggers**: short, "Use when ...", stating the one moment the thing should fire, never summarizing contents. A summary-shaped description is an activation bug.
-- **Skills** carry runnable copy-paste blocks and worked examples a cold agent can follow.
-- **Skills are read by humans too.** The agent reads a page at its firing moment. The human who maintains the skill reads it to correct it, so a page only an agent can follow is a bug:
-  - Before: a protocol page drew its hops as a flowchart and again as a sequence diagram. A dedupe cut the sequence diagram as a copy of the flowchart. The maintainer read the page and could not follow it.
-  - After: both pictures stay. A flowchart and a sequence diagram show the same hops in different ways, and the maintainer needed both. What the cut took from the reader was a picture, and that is the sign the cut was wrong.
-  - One owner per fact holds for the fact's definition: one place to correct it. A reminder elsewhere repeats it in one line or points at the owner, and never redefines it.
-  - Duplication that helps a human understand stays: a picture (a diagram is never a duplicate of prose), an example under a rule, a sentence restated where the reader acts on it.
-  - Duplication that reminds the agent early stays: a rule repeated at the step where the agent acts on it, since meeting it only at its owner would be too late.
-  - A cut made for dedupe names what the reader loses. "A picture", "an example", or "the reminder at the point of use" means the cut is wrong.
-- **A skill roster stays lean and disjoint.** The design conditions for creating, combining, and splitting skills:
-  - Every firing moment has exactly one home: a skill states its specific moments, and triggers across the roster are pairwise disjoint. An overlap is a defect, resolved by combining or sharpening, never tolerated. This skill's create-and-fix lifecycle is such a combination: its moments share one home, one reader.
-  - Fewer skills beats more: combine two skills that serve the same reader at the same moment.
-  - No skill becomes extremely complex or big: split by firing moment when one grows. A complex skill never absorbs a sibling even when triggers overlap. Sharpen the descriptions instead.
-  - Skimmable throughout: short front-loaded paragraphs, no text blobs (the example-led rule above governs content order). Readability for the reader outranks style rules, and accuracy rules always bind. The prose of a skill page or a memory body follows the `/working-text` skill; the frontmatter description stays a trigger under this skill.
-  - Form follows the change in any section: no mandated format beyond this bar, never a visual plus prose re-explaining it, programmer register. The `/natural-writing` bullet below states when that skill applies to prose.
-  - No backwards compatibility, folders included: splits, merges, and retirements are normal changes, with every deletion audited per the `/never-twice` skill (Deleting a Guard). A compatibility contract the hosting repo declares (such as published install paths) still binds folder moves there.
-- **Memories** record the why, convert relative dates to absolute, and link related memories.
-  - A memory never restates a skill's rule: it routes to the skill, which stays the rule's one owner.
-  - One fact per memory, whatever the store holds (a file, a record, an entry), so a wrong one can be deleted without taking a right one with it. A wrong memory gets deleted, not patched around.
-- When rewriting prose, apply the `/natural-writing` skill if it is present and invocable. If your harness lets only the user invoke it, suggest they run `/natural-writing` rather than silently skipping the step.
+### Example-, scenario-, or concept-led, never quote-led
+
+The concrete specimen (the failing command, the corrected block, a worked scenario) recalls far better in a future session than abstract explanation or the user's verbatim words.
+
+- **Structure each entry specimen-first:** what happened and where, then the rule it taught, then the boundary or exceptions.
+- **Keep a short verbatim phrase** only when the exact wording IS the directive (a ban, a naming rule). Otherwise paraphrase into the rule.
+- **An old quote-led entry** is retrofitted when touched.
+
+### Descriptions are triggers
+
+A description is short, "Use when ...", stating the one moment the thing should fire, never summarizing contents. A summary-shaped description is an activation bug.
+
+### Skills carry runnable blocks
+
+Skills carry runnable copy-paste blocks and worked examples a cold agent can follow.
+
+### Skills are read by humans too
+
+The agent reads a page at its firing moment. The human who maintains the skill reads it to correct it, so a page only an agent can follow is a bug.
+
+**Before:** a protocol page drew its hops as a flowchart and again as a sequence diagram. A dedupe cut the sequence diagram as a copy of the flowchart. The maintainer read the page and could not follow it.
+
+**After:** both pictures stay. A flowchart and a sequence diagram show the same hops in different ways, and the maintainer needed both. What the cut took from the reader was a picture, and that is the sign the cut was wrong.
+
+- **One owner per fact** holds for the fact's definition: one place to correct it. A reminder elsewhere repeats it in one line or points at the owner, and never redefines it.
+- **Duplication that helps a human understand stays:** a picture (a diagram is never a duplicate of prose), an example under a rule, a sentence restated where the reader acts on it.
+- **Duplication that reminds the agent early stays:** a rule repeated at the step where the agent acts on it, since meeting it only at its owner would be too late.
+- **A cut made for dedupe names what the reader loses.** "A picture", "an example", or "the reminder at the point of use" means the cut is wrong.
+
+### A skill roster stays lean and disjoint
+
+The design conditions for creating, combining, and splitting skills:
+
+- **Every firing moment has exactly one home:** a skill states its specific moments, and triggers across the roster are pairwise disjoint. An overlap is a defect, resolved by combining or sharpening, never tolerated. This skill's create-and-fix lifecycle is such a combination: its moments share one home, one reader.
+- **Fewer skills beats more:** combine two skills that serve the same reader at the same moment.
+- **No skill becomes extremely complex or big:** split by firing moment when one grows. A complex skill never absorbs a sibling even when triggers overlap. Sharpen the descriptions instead.
+- **Skimmable throughout:** short front-loaded paragraphs, no text blobs (the example-led rule above governs content order). Readability for the reader outranks style rules, and accuracy rules always bind.
+- **The prose of a skill page or a memory body** follows the `/working-text` skill. The frontmatter description stays a trigger under this skill.
+- **Form follows the change in any section:** no mandated format beyond this bar, never a visual plus prose re-explaining it, programmer register. The `/natural-writing` rule below states when that skill applies to prose.
+- **No backwards compatibility, folders included:** splits, merges, and retirements are normal changes, with every deletion audited per the `/never-twice` skill (Deleting a Guard). A compatibility contract the hosting repo declares (such as published install paths) still binds folder moves there.
+
+### Memories record the why
+
+Memories record the why, convert relative dates to absolute, and link related memories.
+
+- **A memory never restates a skill's rule:** it routes to the skill, which stays the rule's one owner.
+- **One fact per memory,** whatever the store holds (a file, a record, an entry), so a wrong one can be deleted without taking a right one with it. A wrong memory gets deleted, not patched around.
+
+### `/natural-writing` on prose rewrites
+
+When rewriting prose, apply the `/natural-writing` skill if it is present and invocable. If your harness lets only the user invoke it, suggest they run `/natural-writing` rather than silently skipping the step.
 
 ## Creating
 
@@ -82,10 +111,10 @@ Work around the broken step to complete what the user actually asked for. The fi
 
 ### 3. Fix it at its canonical source
 
-- Skill in its authoring repository: edit the affected sources directly (`SKILL.md`, `references/`, `scripts/`).
-- Installed or vendored skill copy you are authorized to edit (e.g. a personal skills directory): edit that copy. Tell the user the upstream source still carries the defect if one exists.
-- Memory: edit the memory where it lives. Where the memory system keeps an index, update its entry in the same edit. A memory that is wrong, as opposed to merely stale, gets deleted, not patched around.
-- Not authorized to write: report the defect and your proposed fix to the user instead.
+- **Skill in its authoring repository:** edit the affected sources directly (`SKILL.md`, `references/`, `scripts/`).
+- **Installed or vendored skill copy you are authorized to edit** (e.g. a personal skills directory): edit that copy. Tell the user the upstream source still carries the defect if one exists.
+- **Memory:** edit the memory where it lives. Where the memory system keeps an index, update its entry in the same edit. A memory that is wrong, as opposed to merely stale, gets deleted, not patched around.
+- **Not authorized to write:** report the defect and your proposed fix to the user instead.
 
 ### 4. Fold the fix in, don't append a note
 
@@ -95,14 +124,14 @@ A one-off warning bolted to the end leaves the broken instructions in place. A r
 
 **Code first for mechanical failures.** Where each kind of fix lands:
 
-- A skill's script-backed **mechanical** behavior fails in practice (a probe misreads, a command parses wrongly, an edge case crashes): the fix lands in the script, plus a regression test that reproduces the incident.
-- **Incident-warning** prose is the scoped reservation: trap narratives and priors stay judgment-lesson-only, because the script embodies the mechanism.
-- Public **contract** documentation (CLI shapes, schemas, output fields) is different: it moves together with the interface change it describes. Where a drift gate pins doc to source, the gate enforces exactly that pairing.
-- **Documentation-only** defects (activation metadata, invocation examples, workflow prose) fix in their actual source, never by touching a script that was not the failure.
+- **Mechanical** (a skill's script-backed behavior fails in practice: a probe misreads, a command parses wrongly, an edge case crashes): the fix lands in the script, plus a regression test that reproduces the incident.
+- **Incident-warning prose** is the scoped reservation: trap narratives and priors stay judgment-lesson-only, because the script embodies the mechanism.
+- **Public contract documentation** (CLI shapes, schemas, output fields) is different: it moves together with the interface change it describes. Where a drift gate pins doc to source, the gate enforces exactly that pairing.
+- **Documentation-only defects** (activation metadata, invocation examples, workflow prose) fix in their actual source, never by touching a script that was not the failure.
 
-Why code first: a trap folded into a tested script cannot re-fire. A trap folded into prose regrows the catalog: each incident adds a warning paragraph, the file swells, and a future session hand-rolls the broken step anyway.
+**Why code first:** a trap folded into a tested script cannot re-fire. A trap folded into prose regrows the catalog: each incident adds a warning paragraph, the file swells, and a future session hand-rolls the broken step anyway.
 
-Worked case: a monitoring skill accumulated shell-probe trap prose (word-splitting, self-matching greps, a missing `timeout` binary) until the probes moved into tested scripts and the prose shrank to the judgment layer.
+**Worked case:** a monitoring skill accumulated shell-probe trap prose (word-splitting, self-matching greps, a missing `timeout` binary) until the probes moved into tested scripts and the prose shrank to the judgment layer.
 
 ### 5. Put the edit through the normal gates
 
@@ -110,14 +139,18 @@ A skill or memory edit is a change like any other: run whatever checks and revie
 
 ## Worked Examples
 
-**A creation.** The user corrects the agent twice for stamping the times in its reports in UTC. They want their own time zone.
+### A creation
+
+The user corrects the agent twice for stamping the times in its reports in UTC. They want their own time zone.
 
 - That is a memory, not a skill: a personal fact, applies across repos, nothing installable, and no installed skill's topic covers it.
 - Save it as a user-level memory, `report-time-zone`, with the correction as the specimen and the why (and update the index, if the memory system has one).
 - Example-led, not quote-led: it records the rule and a concrete before/after, not the user's exact words.
 - Had an installed skill carried the rule, say a reporting skill that names the zone, the memory would route to that skill instead of restating it.
 
-**A skill defect.** While following a review skill, `claude -p --output-format stream-json` exits with an error and an empty output file.
+### A skill defect
+
+While following a review skill, `claude -p --output-format stream-json` exits with an error and an empty output file.
 
 1. Transient? No: it reproduces every run, and `claude --help` shows `--output-format stream-json` requires `--verbose`. The root cause is the skill's documented command.
 2. Finish the review by re-running with `--verbose` added.
@@ -125,21 +158,25 @@ A skill or memory edit is a change like any other: run whatever checks and revie
 4. The fix goes into the block itself, so it stays runnable as written. No footnote saying "note: also pass --verbose".
 5. Run that repo's checks and include the edit in the same change set for review.
 
-**A stale memory.** A recalled project memory says deploys go through `make release`, but the Makefile renamed the target to `make publish` months ago.
+### A stale memory
+
+A recalled project memory says deploys go through `make release`, but the Makefile renamed the target to `make publish` months ago.
 
 1. Verify against the current repo: the memory is stale, not the build.
 2. Finish the deploy with the real target.
 3. Update the project-scoped memory (and its index entry, if the memory system has one) to name `make publish`, keeping the rename as the concrete example.
 
-**Not a defect.** The same command fails once with a backend overload error and succeeds on retry. That is transient. Finish the task and leave the skill alone.
+### Not a defect
+
+The same command fails once with a backend overload error and succeeds on retry. That is transient. Finish the task and leave the skill alone.
 
 ## Using Skills
 
 Fit is judged per invocation. When an invoked skill's guidance does not fit the task at hand, skip it (wholly or a specific rule) and tell the user why at the point of the decision.
 
-- Never follow a skill mechanically against the task's needs.
-- Never ignore one silently.
-- Standing rules the user has set (e.g. a commit gate) still hold. This covers guidance that genuinely conflicts with the work.
+- **Never follow a skill mechanically** against the task's needs.
+- **Never ignore one silently.**
+- **Standing rules the user has set** (e.g. a commit gate) still hold. This covers guidance that genuinely conflicts with the work.
 
 ## Reporting
 
