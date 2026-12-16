@@ -3,7 +3,6 @@
 modules:
   - bun
   - pr-title
-  - site
 project:
   name: Skills
   slug: skills
