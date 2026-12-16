@@ -35,23 +35,26 @@ try {
   base = await import("../../session-events/scripts/session-events.mts");
 } catch {
   console.error(
-    `the session-events skill is not installed beside this one; install it beside this skill: ${INSTALL}`,
+    `the session-events skill is not installed beside this one\ninstall it beside this skill: ${INSTALL}`,
   );
   process.exit(2);
 }
 const { runEvents, UsageError } = base;
 
-function recentWorkflows(target: Target): { ran: string[] | null; where: string } {
+function recentWorkflows(target: Target): { ran: string[] | null; where: [string, ...string[]] } {
   if (target.form === "pr") {
     return {
       ran: readPrHeadWorkflows(target.repo, target.number),
-      where: `the head of ${target.repo}#${target.number}, nor on the heads of the repository's ${RECENT_HEADS} most recently updated pull requests`,
+      where: [
+        `the head of ${target.repo}#${target.number}`,
+        `nor on the heads of the repository's ${RECENT_HEADS} most recently updated pull requests`,
+      ],
     };
   }
 
   return {
     ran: readBranchWorkflows(target.repo, target.branch),
-    where: `the last ${RECENT_HEADS} commits of ${target.repo}:${target.branch}`,
+    where: [`the last ${RECENT_HEADS} commits of ${target.repo}:${target.branch}`],
   };
 }
 
@@ -68,8 +71,14 @@ function refuseUnrunGates(target: Target): void {
   const unrun = target.gates.filter((gate) => !ran.includes(gate));
   if (unrun.length === 0) return;
 
+  // One line each: on one line the refusal runs past the 100 columns a page fence shows.
+  const [head, ...more] = where;
   throw new UsageError(
-    `--expect-workflow ${unrun.join(", ")}: no run on ${where}; workflows that ran there: ${ran.join(", ")}`,
+    [
+      `--expect-workflow ${unrun.join(", ")}: no run on ${head}`,
+      ...more,
+      `workflows that ran there: ${ran.join(", ")}`,
+    ].join("\n  "),
   );
 }
 
@@ -183,9 +192,12 @@ runEvents<Target>({
   idleInterval: 300,
   usage: [
     "targets: <owner/repo>#<n> for a pull request, <owner/repo>:<branch> for a branch tip",
-    "--expect-workflow <name> names a workflow whose run must appear on the head before CI reads green; repeatable;",
-    "  watch refuses a name no recent head of the target ran, and lists the workflows that ran there",
-    `the session-events skill must be installed beside this one; without it every command exits 2 naming the install: ${INSTALL}`,
+    "--expect-workflow <name> names a workflow whose run must appear on the head before CI reads green",
+    "  repeatable, and watch refuses a name no recent head of the target ran",
+    "  the refusal lists the workflows that ran there",
+    "the session-events skill must be installed beside this one",
+    "  without it every command exits 2 and names the install:",
+    `  ${INSTALL}`,
   ],
   parseTarget,
   poll,

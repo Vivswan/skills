@@ -219,7 +219,7 @@ export function describeVerdict(
         state: "missing",
         text: verdict.settled
           ? `${label}: CI settled on ${short} with no run of ${verdict.gates.join(", ")}; check the workflow name`
-          : `${label}: no checks on ${short} after ${NO_RUN_POLLS} polls, so no run of ${verdict.gates.join(", ")}; check the workflow name`,
+          : `${label}: no checks on ${short} in ${NO_RUN_POLLS} polls, no run of ${verdict.gates.join(", ")}; check the workflow name`,
         url: checksUrl,
       };
     case "red":

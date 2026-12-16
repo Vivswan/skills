@@ -826,24 +826,26 @@ describe("github-events.mts", () => {
       }),
     });
     await s.start({ inbox: box.path });
-    const prHeads = `the head of ${PR7}, nor on the heads of the repository's 10 most recently updated pull requests`;
+    const prHeads = `the head of ${PR7}\n  nor on the heads of the repository's 10 most recently updated pull requests`;
     const prRan = "Backend CI, CI, PR Title";
     for (const [args, refusal] of [
       [
         ["watch", PR7, "--expect-workflow", "CI", "--expect-workflow", "Checks"],
-        `--expect-workflow Checks: no run on ${prHeads}; workflows that ran there: ${prRan}`,
+        `--expect-workflow Checks: no run on ${prHeads}\n  workflows that ran there: ${prRan}`,
       ],
       [
         ["watch", PR7, "--expect-workflow", "ci", "--expect-workflow", "pr title"],
-        `--expect-workflow ci, pr title: no run on ${prHeads}; workflows that ran there: ${prRan}`,
+        `--expect-workflow ci, pr title: no run on ${prHeads}\n  workflows that ran there: ${prRan}`,
       ],
       [
         ["watch", MAIN, "--expect-workflow", "PR Title"],
-        `--expect-workflow PR Title: no run on the last 10 commits of ${MAIN}; workflows that ran there: CI`,
+        `--expect-workflow PR Title: no run on the last 10 commits of ${MAIN}\n  workflows that ran there: CI`,
       ],
     ] as Array<[string[], string]>) {
       const r = s.run(args, { inbox: box.path });
-      expect({ code: r.code, refusal: r.stderr.split("\n")[0] }).toEqual({ code: 2, refusal });
+      // The refusal opens stderr; the usage text follows it.
+      expect(r.code).toBe(2);
+      expect(r.stderr).toStartWith(`${refusal}\n`);
     }
 
     // A read that fails says nothing about the gate: the watch fails with gh's own words.
@@ -927,7 +929,7 @@ describe("a head nothing runs on, and a target whose own reads keep failing", ()
     );
     expect((await box.frames(2)).map(text)).toEqual([
       [
-        `PR ${PR7}: no checks on ${SHORT_A} after 2 polls, so no run of CI; check the workflow name`,
+        `PR ${PR7}: no checks on ${SHORT_A} in 2 polls, no run of CI; check the workflow name`,
         `${PR7_URL}/checks`,
         CLOSING,
       ].join("\n"),

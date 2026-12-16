@@ -61,12 +61,13 @@ bun "<skill-dir>/scripts/github-events.mts" watch owner/repo:main --expect-workf
 
 Issues and security alerts are future target forms of this source, never new commands or skills.
 
-`--expect-workflow <name>`, repeatable, names a gate: a workflow that registers a run of its own on the target's head. `watch` refuses a gate no recent head ran, and the refusal, one line wrapped here, lists the names to pick from:
+`--expect-workflow <name>`, repeatable, names a gate: a workflow that registers a run of its own on the target's head. `watch` refuses a gate no recent head ran, and the refusal lists the names to pick from:
 
 ```text
 $ bun "<skill-dir>/scripts/github-events.mts" watch owner/repo#12 --expect-workflow Checks
---expect-workflow Checks: no run on the head of owner/repo#12, nor on the heads of the
-repository's 10 most recently updated pull requests; workflows that ran there: CI, PR Title
+--expect-workflow Checks: no run on the head of owner/repo#12
+  nor on the heads of the repository's 10 most recently updated pull requests
+  workflows that ran there: CI, PR Title
 ```
 
 Spell a gate as the refusal lists it, case included. A workflow file's `name:` is not enough: a workflow that runs only when another calls it (`on: workflow_call`) has a name and never a run of its own.
@@ -249,9 +250,12 @@ the daemon serves the Claude Code session named by CLAUDE_CODE_MESSAGING_SOCKET 
 --mode is the session's permission mode, carried in the envelope: bypass (the default) or prompting
 --interval is 60 s by default, 1 to 86400
 targets: <owner/repo>#<n> for a pull request, <owner/repo>:<branch> for a branch tip
---expect-workflow <name> names a workflow whose run must appear on the head before CI reads green; repeatable;
-  watch refuses a name no recent head of the target ran, and lists the workflows that ran there
-the session-events skill must be installed beside this one; without it every command exits 2 naming the install: npx skills add Vivswan/skills -g --skill session-events
+--expect-workflow <name> names a workflow whose run must appear on the head before CI reads green
+  repeatable, and watch refuses a name no recent head of the target ran
+  the refusal lists the workflows that ran there
+the session-events skill must be installed beside this one
+  without it every command exits 2 and names the install:
+  npx skills add Vivswan/skills -g --skill session-events
 files, for a session:
   <dir>/<pid>-<start>.github-events.{state.json,events.jsonl,log}
   <dir>/<pid>.github-events.sock
@@ -339,7 +343,7 @@ On a branch target's line, `branch` stands in place of `pr`.
 PR owner/repo#12: CI settled on 1a2b3c4d5e6f with no run of checks; check the workflow name
 ```
 
-- **Means:** the gate ran on other heads and not on this one, or was taken as given. On a head with no checks at all the line says `no checks on 1a2b3c4d5e6f after 2 polls, so no run of checks` instead.
+- **Means:** the gate ran on other heads and not on this one, or was taken as given. On a head with no checks at all the line says `no checks on 1a2b3c4d5e6f in 2 polls, no run of checks` instead.
 - **Do:** `watch` again with the gates that run on this head. Never read the rollup as green.
 
 **A `trouble` event: not readable**
