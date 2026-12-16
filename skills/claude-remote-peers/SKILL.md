@@ -56,8 +56,10 @@ bun "<skill-dir>/scripts/bridge.mts" user@10.0.0.7 -- -p 2222 -i ~/.ssh/other_ke
 ```text usage=skills/claude-remote-peers/scripts/bridge.mts
 usage: bridge.mts <ssh-destination> [remote-pid] [-- <extra ssh options>]
 run from a shell inside a Claude Code session (it sets CLAUDE_CODE_MESSAGING_SOCKET)
-prints: SendMessage to: uds:<remote socket> once both forwards are confirmed; stays up until ssh exits or a signal
-exits: 0 clean shutdown (a signal, or ssh exited 0); 1 a setup, tunnel, or cleanup failure
+prints: SendMessage to: uds:<remote socket> once both forwards are confirmed
+stays up until ssh exits or a signal
+exits: 0 clean shutdown (a signal, or ssh exited 0)
+       1 a setup, tunnel, or cleanup failure
 ```
 
 ## Workflow
