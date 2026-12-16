@@ -24,11 +24,10 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/claude-remote-
 - **Replies arrive as pushed `<cross-session-message>` turns,** the same as from a session on the local machine. Nothing polls
 - **Copies nothing between the machines,** and nothing stays running on the remote beyond the ssh session holding the forwards
 - **Removes both forwarded sockets** on SIGTERM, Ctrl-C, or ssh exit, and exits 1 if the remote removal fails
-- **Documents the manual shell fallback** for a host without bun
 
 ## Layout
 
-- [`SKILL.md`](./SKILL.md): the specimen, the command, the workflow, the manual fallback, the gotchas
+- [`SKILL.md`](./SKILL.md): the specimen, the command, the workflow, the gotchas
 - [`references/protocol.md`](./references/protocol.md): the two diagrams, the socket and registry files, the wire format, the five facts the bridge rests on, why it copies nothing
 - [`scripts/bridge.mts`](./scripts/bridge.mts): the bridge. Its command line is the [usage block](./SKILL.md#the-command) in SKILL.md. Runs with bun alone
 
