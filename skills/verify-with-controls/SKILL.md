@@ -12,14 +12,14 @@ metadata:
 
 Six rules, each distilled from a false conclusion nearly shipped in production:
 
-| #   | Rule                                         | The failure it kills                                       |
-| --- | -------------------------------------------- | ---------------------------------------------------------- |
-| 1   | Evidence or error, never a bare zero         | one 0 for both "absent" and "I failed to look"             |
-| 2   | Positive control before trusting a zero      | a blind instrument answering the wrong question truthfully |
-| 3   | Suspect the instrument first                 | a plausible number measuring the wrong thing               |
-| 4   | The postcondition is the truth               | success logs over a state that never changed               |
-| 5   | Two observations to look, re-measure to send | a report racing the state it describes                     |
-| 6   | Negative control for checkers                | a gate that cannot go red                                  |
+| #   | Rule                                    | The failure it kills                            |
+| --- | --------------------------------------- | ----------------------------------------------- |
+| 1   | Evidence or error, never a bare zero    | 0 for both "absent" and "I failed to look"      |
+| 2   | Positive control before trusting a zero | a blind instrument answering the wrong question |
+| 3   | Suspect the instrument first            | a plausible number measuring the wrong thing    |
+| 4   | The postcondition is the truth          | success logs over a state that never changed    |
+| 5   | Two observations, re-measure to send    | a report racing the state it describes          |
+| 6   | Negative control for checkers           | a gate that cannot go red                       |
 
 ## 1. Evidence or error, never a bare zero
 
@@ -67,7 +67,7 @@ The stash DID hold work under `docs/`. `git stash show` takes no pathspec, so th
 
 The control that exposes it: run the narrowed form on a path the stash MUST contain, and watch it read empty there too, before its empty means anything.
 
-## 2. Positive control: one reading that must be non-zero
+## 2. Positive control before trusting a zero
 
 Before trusting any zero or absent reading, take one reading that MUST be non-zero through the same instrument. An empty world and a blind instrument produce the same zero. Only the control separates them.
 
@@ -81,7 +81,7 @@ $ landed-check README.md           # control: known present, must read non-zero
 
 One extra command turns "the files are gone" into "my checker cannot see", before the alarm ships.
 
-## 3. Could my instrument be the broken part?
+## 3. Suspect the instrument first
 
 Before reporting an alarming reading, re-derive it a second way. An instrument defect produces a confident, plausible, wrong number, and nothing about a plausible number looks broken.
 
@@ -99,7 +99,7 @@ $ gh pr checks 123 --json state --jq 'map(.state) | group_by(.) | map({(.[0]): l
 
 When two derivations disagree, suspect the instruments before the world, and keep the reading out of any report until they agree.
 
-## 4. Logs approximate; the postcondition is the truth
+## 4. The postcondition is the truth
 
 Exit codes catch hard failures. Output verdicts catch soft aborts, where a tool prints its own failure and exits 0. Neither substitutes for verifying the state you needed.
 
@@ -132,7 +132,7 @@ Ancestry is conclusive only when the landing preserves commit ids. Squash, rebas
 
 For those, the postcondition is the content itself at `FETCH_HEAD`: the changed files' exact content present at the fetched tip. A subject match is used at most to locate the landing, never as the check, since a squash can rewrite the subject too.
 
-## 5. Two observations before a flag, re-measure before sending
+## 5. Two observations, re-measure to send
 
 State changes race your report. Two bars with different jobs:
 
@@ -141,11 +141,11 @@ State changes race your report. Two bars with different jobs:
 
 1. **Reading 1:** no change. Keep watching, not a flag yet.
 2. **Reading 2:** still no change. The flag is earned on this evidence.
-3. **Re-measure before sending:** changed 37 seconds ago. Withhold: the claim went stale.
+3. **Re-measure before sending:** 37 seconds later, state had changed. Withhold: the claim went stale.
 
 A conclusion is bound to the moment it was measured, and sending it asserts it NOW, so measure it now. The same applies to retracting one: a retraction is a claim about current state too.
 
-## 6. Negative control: prove the checker can fail
+## 6. Negative control for checkers
 
 A gate that cannot go red verifies nothing, and a checker that has never been seen failing proves nothing when it passes. Feed it a sentinel that MUST fail, through the same assertion path the real checks use. A separate test-the-test path controls the wrong instrument.
 
