@@ -33,17 +33,21 @@ metadata:
 
 Ask before generating anything. The owner's answers are the brief. A lane without them converges on the generator's taste.
 
-1. Which two or three existing names do you like the SOUND of? (any product, any field)
-2. Name three software companies whose names you find elegant.
-3. What killed the last name, in your words?
-4. What must this project be able to grow into?
-5. How does it ship? (an npm package, a binary, a Homebrew formula, a Docker image, a hosted site, a paper)
-6. Where will the name be claimed? (PyPI, npm, crates, Homebrew, Docker Hub, Maven, Hugging Face, GitHub, Bluesky, which domains, arXiv)
-7. From how many stars does a GitHub repository of that name count as taken? (default 1000: only a famous one)
-8. Which neighbour kills a name: any product using it, one that shipped and is findable, or only one in your category or well known?
-9. Which languages do your users read?
-10. Should the name read in one glance for neurodivergent readers (dyslexia, ADHD, autism, and readers who struggle with long or irregular words)? (default yes)
-11. Should the name say what the project does, hint at it, or stand on its own like Obsidian?
+1. **Taste:**
+   - Which two or three existing names do you like the SOUND of? (any product, any field)
+   - Name three software companies whose names you find elegant.
+2. **The last name and the next:**
+   - What killed the last name, in your words?
+   - What must this project be able to grow into?
+3. **Shipping and claims:**
+   - How does it ship? (an npm package, a binary, a Homebrew formula, a Docker image, a hosted site, a paper)
+   - Where will the name be claimed? (PyPI, npm, crates, Homebrew, Docker Hub, Maven, Hugging Face, GitHub, Bluesky, which domains, arXiv)
+   - From how many stars does a GitHub repository of that name count as taken? (default 1000: only a famous one)
+   - Which neighbour kills a name: any product using it, one that shipped and is findable, or only one in your category or well known?
+4. **Readers:**
+   - Which languages do your users read?
+   - Should the name read in one glance for neurodivergent readers (dyslexia, ADHD, autism, and readers who struggle with long or irregular words)? (default yes)
+5. **What the name says:** Should the name say what the project does, hint at it, or stand on its own like Obsidian?
 
 A name need not describe the project. The last question decides, and the exemplars usually show the answer: Obsidian and Orca are words unconnected to what they name. When the answer and the exemplars disagree, the brief says so and the answer stands.
 
@@ -59,18 +63,22 @@ When npm or PyPI is a claim and the exemplars are familiar English, the trade-of
 
 Turn the answers into one page every lane reads. The owner approves it before any name is generated. Its lines:
 
-- **exemplars:** the names the owner likes, scored 1 to 5 by closeness.
-- **vector:** per exemplar: letters, syllables, stress, open or closed vowels, Latinate or Germanic, hard letters.
-- **familiarity:** `familiar English | rare | foreign | coined`, read off the exemplars.
-- **register:** the companies the owner named, the list the company-list test scores against.
-- **connection:** `none | hint | descriptive`, from the interview (the exemplars usually show it).
-- **grows into:** the scope in one line.
-- **claims:** `pypi npm docker hf github-repo>=1000 dns:com,ai`.
-- **neighbour:** `any | shipped | same category`, the bar a web-search collision must clear to be TAKEN.
-- **one glance:** `yes | no`, default yes.
-- **languages:** the languages the users read, from the interview.
-- **hard gate:** the gates under Conditions, plus anything the owner added.
-- **soft scores:** exemplar closeness, company-list test, elegance, room to grow.
+- **Taste:**
+  - **exemplars:** the names the owner likes, scored 1 to 5 by closeness.
+  - **vector:** per exemplar: letters, syllables, stress, open or closed vowels, Latinate or Germanic, hard letters.
+  - **familiarity:** `familiar English | rare | foreign | coined`, read off the exemplars.
+  - **register:** the companies the owner named, the list the company-list test scores against.
+  - **connection:** `none | hint | descriptive`, from the interview (the exemplars usually show it).
+- **Scope and claims:**
+  - **grows into:** the scope in one line.
+  - **claims:** `pypi npm docker hf github-repo>=1000 dns:com,ai`.
+  - **neighbour:** `any | shipped | same category`, the bar a web-search collision must clear to be TAKEN.
+- **Readers:**
+  - **one glance:** `yes | no`, default yes.
+  - **languages:** the languages the users read, from the interview.
+- **Gates and scores:**
+  - **hard gate:** the gates under Conditions, plus anything the owner added.
+  - **soft scores:** exemplar closeness, company-list test, elegance, room to grow.
 
 The hard gate is general. The owner's taste lives in the exemplars, so a different owner gets a different search from the same skill.
 
@@ -93,14 +101,17 @@ The batches of ten run one after another, never in parallel: the registries rate
 
 The lanes, by what each generates:
 
-- **familiar nouns:** an everyday English noun, concrete or abstract.
-- **familiar adjectives:** an everyday English adjective.
-- **real word:** one existing word, common or rare.
-- **invented:** a coined word made the way brand names are: clipped, one letter changed, fused, a worn root.
-- **Latin or Romance:** forms from Latin, Italian, Spanish, Portuguese roots.
-- **metaphor:** an object or place that evokes the work.
-- **two short words:** a compound of two real words.
-- **borrowed:** a word from a named language, with its plain meaning.
+- **An everyday English word:**
+  - **familiar nouns:** an everyday English noun, concrete or abstract.
+  - **familiar adjectives:** an everyday English adjective.
+- **A word or a metaphor:**
+  - **real word:** one existing word, common or rare.
+  - **metaphor:** an object or place that evokes the work.
+  - **borrowed:** a word from a named language, with its plain meaning.
+- **A word built from parts:**
+  - **invented:** a coined word made the way brand names are: clipped, one letter changed, fused, a worn root.
+  - **Latin or Romance:** forms from Latin, Italian, Spanish, Portuguese roots.
+  - **two short words:** a compound of two real words.
 - **any style:** judged by the company-list test alone, on a different model from the other lanes.
 
 Every lane reads the brief's `connection`:
@@ -130,13 +141,15 @@ Rows in a schema survive the trip. A lane report that travels as a message gets 
 
 At `one glance: yes`, the default, every lane also holds to seven reading rules:
 
-- five to seven letters
-- two syllables
-- stress on the first
-- no silent letter
-- no doubled letter
-- no trailing silent e
-- no letter with two readings
+- **Length and stress:**
+  - five to seven letters
+  - two syllables
+  - stress on the first
+- **Spelling:**
+  - no silent letter
+  - no doubled letter
+  - no trailing silent e
+  - no letter with two readings
 
 These rules make a name easier for everyone, which is why the default is yes. `auburn` passed them. `roan` (one syllable, two readings) and `ecru` (two readings) were rejected at the table on sight.
 
@@ -200,9 +213,9 @@ Lanes leave arXiv and `github-repo` to the lead: a lane runs with `--no-arxiv` a
 Two controls run with every batch. The control rows are the `/verify-with-controls` skill's rule 2 (a positive control before trusting a zero) and rule 6 (a checker seen failing):
 
 - **A taken control per registry column:** a name known to be taken there (the zone's own delegation for DNS, spelled `@`, or a word with a flagged sense for Wiktionary).
+  - **The `github-repo` control holds on more than a taken cell.** It is a famous repository, so it also holds at `free(repo with <n> stars)` when the brief's bar is above its stars: a free cell reporting its star count proves the column saw it.
+  - **The `typosquat` control needs all three lists.** It is one edit from a package on all three ranking lists, so it holds only when its cell names a hit on PyPI, npm, and crates.io.
 - **One free control:** a random string that must be free everywhere.
-- **The `github-repo` control holds on more than a taken cell.** It is a famous repository, so it also holds at `free(repo with <n> stars)` when the brief's bar is above its stars: a free cell reporting its star count proves the column saw it.
-- **The `typosquat` control needs all three lists.** It is one edit from a package on all three ranking lists, so it holds only when its cell names a hit on PyPI, npm, and crates.io.
 
 A column that answers either wrongly is reported on stderr, and the exit code is 1 (one line, wrapped here):
 
@@ -215,22 +228,32 @@ It means that column is a failed instrument. Do not read that column.
 
 Reading a cell:
 
-- **A 429 is waited out and asked again three times,** the wait doubling from two seconds and never under the registry's own gap. A column still rate-limited after that reads `unknown` with its own rate-limit message, and the row is rerun later.
-- **`unknown` is not `free`.** A rate-limited arXiv or a 5xx stays `unknown` in the table. Rerun later, or drop the column with `--no-arxiv`.
+- **A 429 is waited out and asked again three times.**
+  - The wait doubles from two seconds and never drops under the registry's own gap.
+  - A column still rate-limited after that reads `unknown` with its own rate-limit message, and the row is rerun later.
+- **`unknown` is not `free`.**
+  - A rate-limited arXiv or a 5xx stays `unknown` in the table.
+  - Rerun later, or drop the column with `--no-arxiv`.
 
 Per registry:
 
 - **arXiv** allows one request every three seconds, and the script spaces its own that far.
-- **Maven Central's search** holds some requests for half a minute and more, so the script runs its lookups one at a time, gives each five seconds, and asks again when one is held. An `unknown(maven TimeoutError ...)` cell is three holds in a row. Rerun later.
+- **Maven Central's search** holds some requests for half a minute and more.
+  - So the script runs its lookups one at a time, gives each five seconds, and asks again when one is held.
+  - An `unknown(maven TimeoutError ...)` cell is three holds in a row. Rerun later.
 - **Docker Hub** ids are 4 to 30 lowercase letters and digits. A name outside that reads `unknown` there because Docker would refuse it, not because it is free.
-- **GitHub** counts an exact-name repository as taken from the brief's `--github-stars` bar (default 1000: only a famous repository).
-- **Under the bar,** a repository with 20 or more stars reads `free(repo with 240 stars)`, a MINOR note in the table: a search nuisance at `<owner>/<name>`, not a conflict. Under 20 it is not even a note.
-- **GitHub search** allows 30 searches a minute per token, 10 with none, shared by every lane (pass `GH_TOKEN` or be logged into `gh`).
-- **The script spaces its GitHub searches** two seconds apart with a token and six without, so a 20-name batch takes about a minute on the `github-repo` column, three with no token. A rate-limited reply is `unknown(github search rate-limited; retry later)`.
-- **Homebrew's per-name pages** answer an entry's own name only (`python` is an alias of `python@3.15` and has no page), so the script reads the formula and cask indexes whole, kept a day in the same cache as the typosquat lists.
-- **The Homebrew cell** names the formula or cask, and `via alias`, `via old name`, or `via old token` when the name is one of those.
-- **crates.io** asks automated clients for one request a second. Within a process the script spaces its crate lookups and the ranking's twenty pages that far: a 20-name batch is about twenty seconds on the `crates` column, per process.
-- **The crates ranking is fetched once a day across processes.** The first process to reach a page holds a lock file beside the cache entry while it fetches, and the others wait on it and read what it wrote, so six lanes on a cold cache are one fetch of the ranking, about twenty seconds.
+- **GitHub:**
+  - **An exact-name repository** counts as taken from the brief's `--github-stars` bar (default 1000: only a famous repository).
+  - **Under the bar,** a repository with 20 or more stars reads `free(repo with 240 stars)`, a MINOR note in the table: a search nuisance at `<owner>/<name>`, not a conflict. Under 20 it is not even a note.
+  - **GitHub search** allows 30 searches a minute per token, 10 with none, shared by every lane (pass `GH_TOKEN` or be logged into `gh`).
+  - **The script spaces its GitHub searches** two seconds apart with a token and six without, so a 20-name batch takes about a minute on the `github-repo` column, three with no token.
+  - A rate-limited reply is `unknown(github search rate-limited; retry later)`.
+- **Homebrew:**
+  - **Per-name pages** answer an entry's own name only (`python` is an alias of `python@3.15` and has no page), so the script reads the formula and cask indexes whole, kept a day in the same cache as the typosquat lists.
+  - **The Homebrew cell** names the formula or cask, and `via alias`, `via old name`, or `via old token` when the name is one of those.
+- **crates.io** asks automated clients for one request a second.
+  - Within a process the script spaces its crate lookups and the ranking's twenty pages that far: a 20-name batch is about twenty seconds on the `crates` column, per process.
+  - **The crates ranking is fetched once a day across processes.** The first process to reach a page holds a lock file beside the cache entry while it fetches, and the others wait on it and read what it wrote, so six lanes on a cold cache are one fetch of the ranking, about twenty seconds.
 
 The `typosquat` column is one edit from a popular package: a character added, dropped, changed, or two adjacent characters swapped. The cell names the package, the registry as `claimed` or `unclaimed`, and the list it came from. `--registries` names the claimed registries, and without it every registry is claimed.
 
@@ -302,16 +325,20 @@ A neighbour that competes with the project itself, not only with the name (a pro
 
 All lanes merge into one ranked table, and the lead runs the arXiv and `github-repo` columns here, over the merged shortlist, with step 4's command. A name never reaches the owner without its row. Its columns:
 
-- **name:** the name itself.
-- **say it:** stress and vowels.
-- **exemplar 1-5:** the score.
-- **elegance 1-5:** the score.
-- **grow 1-5:** the score.
-- **register 1-5:** the score.
-- **registries:** free, or the taken cells named.
-- **meaning:** NONE, MILD: word, SERIOUS: word.
-- **judge:** one line: why it sits here.
-- **why that name:** the sentence the owner would say.
+- **Name and sound:**
+  - **name:** the name itself.
+  - **say it:** stress and vowels.
+- **The four scores:**
+  - **exemplar 1-5:** the score.
+  - **elegance 1-5:** the score.
+  - **grow 1-5:** the score.
+  - **register 1-5:** the score.
+- **Registries and meaning:**
+  - **registries:** free, or the taken cells named.
+  - **meaning:** NONE, MILD: word, SERIOUS: word.
+- **The judge's two lines:**
+  - **judge:** one line: why it sits here.
+  - **why that name:** the sentence the owner would say.
 - **verdict:** CLEAR / MINOR: the one collision / TAKEN.
 
 The verdicts:
@@ -326,8 +353,12 @@ Its order is the table's order. The lanes' own scores stay as columns.
 
 Two more checks run on each finalist before the table goes out, and their results join the `say it` and `meaning` cells:
 
-- **Say it to a stranger.** Spell the name, letter by letter, to a fresh agent with no context, and ask it to pronounce the name and spell it back. A pronunciation that differs from the row's `say it` cell, or a spelling that differs from the name, is MILD, with the stranger's reading quoted.
-- **Look at it.** Write the name four ways: lowercase, Title Case, as a terminal command (`<name> --help`), and as a short icon label. A form that misreads (a lowercase `l` for an `I`, a word that splits wrong in Title Case) is named in the row.
+- **Say it to a stranger.**
+  - Spell the name, letter by letter, to a fresh agent with no context, and ask it to pronounce the name and spell it back.
+  - A pronunciation that differs from the row's `say it` cell, or a spelling that differs from the name, is MILD, with the stranger's reading quoted.
+- **Look at it.**
+  - Write the name four ways: lowercase, Title Case, as a terminal command (`<name> --help`), and as a short icon label.
+  - A form that misreads (a lowercase `l` for an `I`, a word that splits wrong in Title Case) is named in the row.
 
 ### 7. Rejection round
 
@@ -343,11 +374,16 @@ Specimen: a lead offered `broadside`, `showbill`, `pubpage`, and `pagedrop` for 
 
 Specimen, one run in four rounds. The exemplars obsidian, orca, and linear are familiar words, and the vector had carried their sound alone.
 
-1. **The first table, rejected whole:** "too foreign" (the Latin or Romance and borrowed survivors), "coined, empty" (the invented lane's), "odd real meanings" (`neroli`, `mustela`, `perca`, `tadorna`). The brief gained `familiarity: familiar English`, and three lanes reran: familiar nouns, familiar adjectives, and invented held to near-words in the vercel shape.
+1. **The first table, rejected whole:** "too foreign" (the Latin or Romance and borrowed survivors), "coined, empty" (the invented lane's), "odd real meanings" (`neroli`, `mustela`, `perca`, `tadorna`).
+   - The brief gained `familiarity: familiar English`, and three lanes reran: familiar nouns, familiar adjectives, and invented held to near-words in the vercel shape.
 2. **The vercel-shaped near-words** (`fervel`, `mervil`, `vensel`), rejected as "still coined, too soft, no weight". The standard was a register, not a sound.
-   The brief gained `register:` with nine company names, and round three ran brand near-words, real words with a twist (the Notion, Loom, Stripe class, 7 to 8 letters for npm), and an any-style lane under the company-list test alone, on three models.
-3. **`halden`, `radnor`, `denholm`, `tanvel`, `orbel`,** rejected as "too made up or too complicated". The lead re-opened the claims with the numbers: 2 of 30 nouns, 3 of 40 adjectives, 19 of 110 real words that passed every gate were free on npm. npm was dropped as a claim in that run: the CLI ships as a binary and on Homebrew.
-4. **Simple real words against GitHub and Homebrew alone,** meeting the GitHub gate: 103 of 110 gate-passing simple words (`ember`, `anvil`, `pivot`, `harbor`, `velvet`, `otter`, `summit`) had some repository of that name with 20 or more stars. The bar moved to where only a famous repository counts, about 1,000 stars, and the rest became MINOR notes.
+   - The brief gained `register:` with nine company names.
+   - Round three ran brand near-words, real words with a twist (the Notion, Loom, Stripe class, 7 to 8 letters for npm), and an any-style lane under the company-list test alone, on three models.
+3. **`halden`, `radnor`, `denholm`, `tanvel`, `orbel`,** rejected as "too made up or too complicated".
+   - The lead re-opened the claims with the numbers: 2 of 30 nouns, 3 of 40 adjectives, 19 of 110 real words that passed every gate were free on npm.
+   - npm was dropped as a claim in that run: the CLI ships as a binary and on Homebrew.
+4. **Simple real words against GitHub and Homebrew alone,** meeting the GitHub gate: 103 of 110 gate-passing simple words (`ember`, `anvil`, `pivot`, `harbor`, `velvet`, `otter`, `summit`) had some repository of that name with 20 or more stars.
+   - The bar moved to where only a famous repository counts, about 1,000 stars, and the rest became MINOR notes.
 
 Round four's outcome: 97 words through the neighbour pass, 1 CLEAR (`auburn`), about 10 MINOR, the rest TAKEN. `auburn` passed every gate, the reading rules included. Its lane had put it in a MINOR row on its own soft flags and recommended two words above it that the neighbour pass then killed, which is why a lane ranks on nothing.
 
@@ -369,14 +405,17 @@ The chosen name alone, same script, same day, run by the lead and not by the lan
 
 A name fails the hard gate on any one of these:
 
-- **said as spelled:** the `say` column flags it. Its flags are listed below.
-- **one glance:** the brief says yes (the default) and the name breaks one of the seven reading rules under step 3.
-- **short:** more than 3 syllables, more than about 8 letters, or more than one token.
-- **free:** taken on any registry the brief claims, or an exact-name repository at or above the brief's star bar (`--github-stars`, default 1000).
-- **no neighbour:** a web-search collision at or above the brief's `neighbour` bar (any, shipped, or same category). One under it is MINOR.
-- **no bad meaning:** a SERIOUS meaning finding in any language.
-- **no wrong signal:** the name points the reader at a feature, field, or kind of tool the project is not. At `connection: none` an unrelated word (Orca, Obsidian) is no signal and passes, and a trade word of the project's own field fails.
-- **not a typosquat:** the `typosquat` column names a package on a registry the brief claims. A hit on an unclaimed registry is a MINOR note.
+- **How it reads:**
+  - **said as spelled:** the `say` column flags it. Its flags are listed below.
+  - **one glance:** the brief says yes (the default) and the name breaks one of the seven reading rules under step 3.
+  - **short:** more than 3 syllables, more than about 8 letters, or more than one token.
+- **Collisions, exact and near:**
+  - **free:** taken on any registry the brief claims, or an exact-name repository at or above the brief's star bar (`--github-stars`, default 1000).
+  - **no neighbour:** a web-search collision at or above the brief's `neighbour` bar (any, shipped, or same category). One under it is MINOR.
+  - **not a typosquat:** the `typosquat` column names a package on a registry the brief claims. A hit on an unclaimed registry is a MINOR note.
+- **What it means:**
+  - **no bad meaning:** a SERIOUS meaning finding in any language.
+  - **no wrong signal:** the name points the reader at a feature, field, or kind of tool the project is not. At `connection: none` an unrelated word (Orca, Obsidian) is no signal and passes, and a trade word of the project's own field fails.
 
 The `say` column's flags:
 
