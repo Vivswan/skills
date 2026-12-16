@@ -4,22 +4,40 @@
 // verdict.mts reads the capture.
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   cpSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  renameSync,
+  readFileSync,
   rmSync,
   statSync,
+  utimesSync,
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { Readable, Writable } from "node:stream";
 
 // --- Self-build: as source, bundle into <skill>/.build/ and run it; as the bundle, do nothing.
 // template/scripts/self-build.mts owns this block; the smoke test keeps every copy identical.
+
+function bundleFingerprint(scripts: string, manifest: string): string {
+  // What the build reads, by relative path and bytes: every script and the manifest. The names
+  // are the same read from the skill and read from a scratch copy of it.
+  const inputs = readdirSync(scripts, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".mts"))
+    .sort()
+    .map((name): [string, string] => [join("scripts", name), join(scripts, name)]);
+  inputs.push(["package.json", manifest]);
+  const hash = createHash("sha256");
+  for (const [name, path] of inputs) {
+    hash.update(name).update("\0").update(readFileSync(path)).update("\0");
+  }
+  return hash.digest("hex").slice(0, 12);
+}
 
 function buildPaths(source: string) {
   // An entry may sit below scripts/: the skill root is the parent of the scripts/ with the
@@ -35,20 +53,11 @@ function buildPaths(source: string) {
     scripts = dirname(scripts);
   }
   const skill = dirname(scripts);
-  const built = join(skill, ".build", relative(scripts, source).replace(/\.mts$/, ".js"));
-  return { scripts, skill, built };
-}
-
-function buildIsStale(scripts: string, skill: string, built: string): boolean {
-  if (!existsSync(built)) return true;
-  // An entry imports its siblings, and a pin bump changes the bundle, so every script and the
-  // manifest count.
-  const inputs = readdirSync(scripts, { recursive: true, encoding: "utf8" })
-    .filter((name) => name.endsWith(".mts"))
-    .map((name) => join(scripts, name));
-  inputs.push(join(skill, "package.json"));
-  const newest = Math.max(...inputs.map((path) => statSync(path).mtimeMs));
-  return statSync(built).mtimeMs < newest;
+  // The bundle is named by the fingerprint of its inputs, so an edit builds a new file beside the
+  // old one and a published bundle is never replaced.
+  const stem = join(skill, ".build", relative(scripts, source).replace(/\.mts$/, "."));
+  const fingerprint = bundleFingerprint(scripts, join(skill, "package.json"));
+  return { scripts, skill, stem, built: `${stem}${fingerprint}.js` };
 }
 
 function runBun(args: string[]): boolean {
@@ -57,33 +66,80 @@ function runBun(args: string[]): boolean {
   return step.status === 0;
 }
 
-function build(source: string, scripts: string, skill: string, built: string): boolean {
+function touched(built: string): boolean {
+  // A start is a touch, so a bundle's age counts from its last use. ENOENT is the one absence.
+  try {
+    const now = new Date();
+    utimesSync(built, now, now);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return false;
+  }
+}
+
+function publish(bundle: string, built: string): void {
+  // One link, which fails once another run has published this fingerprint: that bundle may be
+  // starting, so it stays, and this start is a use of it like any other. One pruned between the
+  // two calls gives way to the link.
+  try {
+    linkSync(bundle, built);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (!touched(built)) publish(bundle, built);
+  }
+}
+
+function build(source: string, scripts: string, skill: string, stem: string): string | null {
   // bun build resolves installed packages only, from a node_modules beside the entry, and two
-  // first runs at once must never share one: each build gets its own scratch under .build/ and
-  // publishes by one rename.
+  // first runs at once must never share one: each build gets its own scratch under .build/.
   mkdirSync(join(skill, ".build"), { recursive: true });
   const scratch = mkdtempSync(join(skill, ".build", "scratch-"));
   try {
     cpSync(scripts, join(scratch, "scripts"), { recursive: true });
     copyFileSync(join(skill, "package.json"), join(scratch, "package.json"));
+    // The name comes from the copy the build reads, so an edit landing between the lookup and
+    // the copy still publishes the bundle under the fingerprint of what is in it.
+    const fingerprint = bundleFingerprint(join(scratch, "scripts"), join(scratch, "package.json"));
+    const built = `${stem}${fingerprint}.js`;
     const entry = join(scratch, "scripts", relative(scripts, source));
     const bundle = join(scratch, "bundle.js");
     const ok =
       runBun(["install", "--production", "--no-save", "--cwd", scratch]) &&
       runBun(["build", entry, "--target", "bun", "--outfile", bundle]);
-    if (!ok) return false;
+    if (!ok) return null;
     mkdirSync(dirname(built), { recursive: true });
-    renameSync(bundle, built);
-    return true;
+    publish(bundle, built);
+    return built;
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
 }
 
+function pruneBundles(stem: string, built: string): void {
+  // A bundle of another fingerprint is one an edit left behind. One no run has started for an
+  // hour goes, and never by the run that built the current one.
+  const name = basename(stem);
+  for (const entry of readdirSync(dirname(stem))) {
+    const path = join(dirname(stem), entry);
+    const sibling = entry.startsWith(name) && /^[0-9a-f]{12}\.js$/.test(entry.slice(name.length));
+    if (!sibling || path === built) continue;
+    const stat = statSync(path, { throwIfNoEntry: false });
+    if (stat !== undefined && Date.now() - stat.mtimeMs > 3_600_000) rmSync(path, { force: true });
+  }
+}
+
 function ensureBuilt(source: string): Promise<boolean> {
   if (!source.endsWith(".mts")) return Promise.resolve(false);
-  const { scripts, skill, built } = buildPaths(source);
-  if (buildIsStale(scripts, skill, built) && !build(source, scripts, skill, built)) process.exit(2);
+  const paths = buildPaths(source);
+  let built = paths.built;
+  if (touched(built)) {
+    pruneBundles(paths.stem, built);
+  } else {
+    const published = build(source, paths.scripts, paths.skill, paths.stem);
+    if (published === null) process.exit(2);
+    built = published;
+  }
   // The bundle runs on this process's stdio, and a signal to this process goes on to it; this
   // process then ends as the bundle did, by its status, or by the same signal once the forwarding
   // is off and the signal's default is back.
