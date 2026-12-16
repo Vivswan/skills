@@ -13,9 +13,15 @@ The live page is the source of truth. Refresh per SKILL.md when it changes.
 
 The page catalogs patterns observed in LLM output. Each entry below states the pattern, why it happens, and what to do instead. Three framing notes from the source apply throughout:
 
-- **These are signs, not sins.** Any one pattern also occurs in human writing. The tell is density and co-occurrence: where there is one, there are usually others. Aim for prose where these patterns don't cluster, not for nervously dodging a keyword list.
-- **The pattern is the symptom.** The root causes are regression to the mean (generic statements that fit any topic replace specific facts) and trained helpfulness (puffery, summaries, reassurance). Fix the cause: be specific and neutral, and stop when the information is delivered.
-- **The source covers informational writing.** Tells specific to fiction (whispering woods, a character named Elara Voss) are outside its scope and this catalog's.
+- **These are signs, not sins.**
+  - Any one pattern also occurs in human writing.
+  - The tell is density and co-occurrence: where there is one, there are usually others.
+  - Aim for prose where these patterns don't cluster, not for nervously dodging a keyword list.
+- **The pattern is the symptom.**
+  - The root causes are regression to the mean (generic statements that fit any topic replace specific facts) and trained helpfulness (puffery, summaries, reassurance).
+  - Fix the cause: be specific and neutral, and stop when the information is delivered.
+- **The source covers informational writing.**
+  - Tells specific to fiction (whispering woods, a character named Elara Voss) are outside its scope and this catalog's.
 
 What the source calls the most common signs of newly AI-generated text on Wikipedia as of December 2026, besides the unambiguous machine artifacts:
 
@@ -40,9 +46,13 @@ LLMs puff up arbitrary aspects of a subject as representing or contributing to s
 
 Three forms the source singles out:
 
-- **Shaped discussions:** the subject "has shaped conversations/discussions/debate about" something, "prompted broader reflection", "contributed to wider discussions", "remained part of debates", or merely "participated in public discussions", sometimes with a rule-of-three list of what it supposedly shaped.
+- **Shaped discussions:** the subject "has shaped conversations/discussions/debate about" something.
+  - Or "prompted broader reflection", "contributed to wider discussions", "remained part of debates", or merely "participated in public discussions".
+  - Sometimes with a rule-of-three list of what it supposedly shaped.
 - **Biology:** belabored ecosystem connections and conservation status, even when the status is unknown and no efforts exist.
-- **Since mid-2026:** a significance claim riding on a hedging disclaimer (4.2) or on a source-identification sentence (1.3): "the continued appearance of X in itineraries reflects the importance of the location", or "although the figure should not be treated as an exact census, the episode indicates that they regarded it as a serious threat".
+- **Since mid-2026:** a significance claim riding on a hedging disclaimer (4.2) or on a source-identification sentence (1.3).
+  - "the continued appearance of X in itineraries reflects the importance of the location".
+  - "although the figure should not be treated as an exact census, the episode indicates that they regarded it as a serious threat".
 
 Instead: State what happened. If something matters, show the specific, checkable fact that makes it matter and let the reader conclude. "Founded in 1989" needs no "marking a pivotal moment."
 
@@ -169,9 +179,14 @@ Instead: State the actual relationship. "Is associated with the orchestra" becom
 
 Three templates:
 
-- _Not just X, but Y_: "not only dismissive but also unnecessarily harsh", or "doesn't just undermine the argument; it questions their very right to participate". A June 2026 revision of an article on a 2019 film runs both forms in one passage: "Rather than simply retelling a classical legend, the film adapts..." and "not only from its digital animation and visual spectacle, but also from its ability to...".
-- _Not X, but Y_: "It's not a mirror but a portal", or "Not a career, not a body of work, not sustained relevance — just an algorithmic moment".
-- _Y rather than X_: the reversed form, which the source calls particularly common in recent output: "prioritizing empirical consolidation of power ... rather than ideological purity" (an article that says it comes from Grokipedia), or "Rather than introducing a new decompiler, REA acts as an interface between AI agents and established analysis tools" (an October 2026 article on a software tool).
+- **Not just X, but Y:**
+  - "not only dismissive but also unnecessarily harsh", or "doesn't just undermine the argument; it questions their very right to participate".
+  - A June 2026 revision of an article on a 2019 film runs both forms in one passage.
+  - "Rather than simply retelling a classical legend, the film adapts..." and "not only from its digital animation and visual spectacle, but also from its ability to...".
+- **Not X, but Y:** "It's not a mirror but a portal", or "Not a career, not a body of work, not sustained relevance — just an algorithmic moment".
+- **Y rather than X:** the reversed form, which the source calls particularly common in recent output.
+  - "prioritizing empirical consolidation of power ... rather than ideological purity" (an article that says it comes from Grokipedia).
+  - "Rather than introducing a new decompiler, REA acts as an interface between AI agents and established analysis tools" (an October 2026 article on a software tool).
 
 Two quieter forms: a contrast spread across sentences ("He hailed from the esteemed Valmont family. Lucien's life, however, took a path that..."), and the review roundup where every bullet runs "praised X but questioned Y".
 
@@ -314,11 +329,17 @@ The rest sit under [Chat and disclaimer artifacts](words-to-avoid.md#chat-and-di
 
 Chatbots fill a perceived gap by pointing at the gap, or add a cautionary note. The form changed by era, and the source now lists the family among the most common current signs:
 
-- **Mid-2026 on, three patterns:** a "rather than" parallelism (2.4) that a claim "should be treated as religious tradition rather than as an archaeological explanation"; a caution that the information "does not establish" a firm conclusion; a note that the topic "should not be confused with" another (the weakest of the three).
+- **Mid-2026 on, three patterns:**
+  - A "rather than" parallelism (2.4) that a claim "should be treated as religious tradition rather than as an archaeological explanation".
+  - A caution that the information "does not establish" a firm conclusion.
+  - A note that the topic "should not be confused with" another (the weakest of the three).
 - **Dating these forms:** the source puts their start at about July 2026 and calls them almost unheard of in AI output before then. Text from before that month is far less likely to be AI for carrying them.
-- **2024 to 2025:** formulaic notes that expected information was "not publicly available", "not found in web searches", or "limited in the provided search results", often with what the missing fact "likely" is. The claim that information "is not documented" is itself speculation, and what follows it may rest on loosely related material or be wholly fabricated.
+- **2024 to 2025:** formulaic notes that expected information was "not publicly available", "not found in web searches", or "limited in the provided search results", often with what the missing fact "likely" is.
+  - The claim that information "is not documented" is itself speculation, and what follows it may rest on loosely related material or be wholly fabricated.
 - **The private-life form:** for a person, "maintains a low profile" or "keeps personal details private", equally speculative.
-- **2023 to 2024, didactic disclaimers:** _it's important/crucial to note/remember/consider_, _worth noting_, _may vary_, safety advice for an imagined reader, or "it is crucial to differentiate X from Y to prevent confusion". Several appear in OpenAI's GPT-4 system card as partial refusals.
+- **2023 to 2024, didactic disclaimers:** _it's important/crucial to note/remember/consider_, _worth noting_, _may vary_.
+  - Safety advice for an imagined reader, or "it is crucial to differentiate X from Y to prevent confusion".
+  - Several appear in OpenAI's GPT-4 system card as partial refusals.
 
 Instead: Say plainly what you verified and what you don't know, without boilerplate, and never backfill a gap with plausible-sounding guesses. Tell the reader what a source says, not how to weigh it.
 
@@ -329,7 +350,8 @@ Watch for: `[Your Name]`, `[Describe the specific section...]`, `[link to the re
 Three kinds the source separates:
 
 - **Date placeholders:** `2025-XX-XX` in a date or access-date field, which renders as an error.
-- **URL placeholders:** `INSERT_SOURCE_URL_##`, `PASTE_..._URL_HERE`, and links to subpages of example.com (`https://example.com/source1`, `/article`, `/news`). The bare example.com domain is an ordinary template placeholder. The invented subpage is the tell.
+- **URL placeholders:** `INSERT_SOURCE_URL_##`, `PASTE_..._URL_HERE`, and links to subpages of example.com (`https://example.com/source1`, `/article`, `/news`).
+  - The bare example.com domain is an ordinary template placeholder. The invented subpage is the tell.
 - **Field placeholders:** bracketed or parenthesized prompts for the user, inside prose, lists, or under a bold "Evidence to be supplied:" label.
 
 Caveat from the source: drafting templates written by humans carry blanks too. The tell is a blank left in delivered text.
@@ -362,7 +384,11 @@ Related: faulty wikitext syntax in general (a garbled submission template is the
 
 Two paste effects the source documents:
 
-- **Colon-letter strings can vanish.** Copied LLM output does not always keep the colon and the word after it: `{{DEFAULTSORT:Doe, John}}` arrives as `{{DEFAULTSORT, John}}`, `[[Category:Living people]]` as `[[Category people]]`, `Draft:Bringers of Darkness` as `Draft of Darkness`, and a `WP:SHORTCUT` as a bare `WP`. Colon-number strings seem to come through. The source calls the `Category people` form a strong tell, an error human editors do not typically make.
+- **Colon-letter strings can vanish.**
+  - Copied LLM output does not always keep the colon and the word after it.
+  - `{{DEFAULTSORT:Doe, John}}` arrives as `{{DEFAULTSORT, John}}`, `[[Category:Living people]]` as `[[Category people]]`, `Draft:Bringers of Darkness` as `Draft of Darkness`, and a `WP:SHORTCUT` as a bare `WP`.
+  - Colon-number strings seem to come through.
+  - The source calls the `Category people` form a strong tell, an error human editors do not typically make.
 - **Escape wrappers.** A whole text wrapped in an escape tag (`<nowiki>` on a wiki), because the chatbot's clipboard carried HTML and the editor escaped it on paste.
 
 Instead: Know the destination's markup and emit only that, syntactically valid. Never invent templates, categories, config keys, or link targets. Verify anything you didn't copy from a real source, and after a paste, check that every colon-letter string survived.
@@ -371,17 +397,36 @@ Instead: Know the destination's markup and emit only that, syntactically valid. 
 
 Machine artifacts pasted from chatbot UIs:
 
-- `citeturn0search0`, `turn0image0`, `citeturn0news0`, `citeturn1file0`, a lone digit after a sentence wrapped in invisible private-use characters (it reads like a stray footnote number), `<ref name="0search12">` (ChatGPT link placeholders, first seen February 2025). The four result types and the multi-digit index are the source's. That the turn number can run past one digit is this skill's reading of the shape, not the source's.
-- `:contentReference[oaicite:0]{index=0}`, `oai_citation`, `Example+1`, `Wikipedia+1`, `IT Governance+3ISO+3ISO+3` (ChatGPT)
-- `({"attribution":{"attributableIndex":"1009-1"}})` (ChatGPT)
-- `[cite: 17]`, `[1, 2]`, `[3, 12, 13]`, `[span_1](start_span)`, `[span_1](end_span)` (Gemini)
-- `<mark>...</mark>` around pasted text, which the source reads as a likely vestige of Gemini's double-check highlighting
-- `<grok-card data-id="..." data-type="citation_card">`, `[](grok_render_citation_card_json={"cardIds":["..."]})` (Grok)
-- `【85†L261-269】` lenticular-bracket citations and run-together domains like `medway.gov.ukmedway.gov.uk` (DeepSeek)
-- `[attached_file:1]`, `[web:1]`, and `ppl-ai-file-upload` in a citation URL pointing at an Amazon S3 bucket (Perplexity)
-- `:::writing{variant="document" id="12345"}`, with `standard` and `chat_message` variants, a French `écriture{...}` form whose key is the French word for variant, and a trailing `:::` (unclassified, seen since June 2026)
-- URL trackers: `utm_source=chatgpt.com`, `utm_source=openai` (ChatGPT), `utm_source=copilot.com` (Copilot), `referrer=grok.com` (Grok). Gemini and Claude add them less often.
-- `↩` footnote back-arrows
+- **ChatGPT:**
+  - `citeturn0search0`, `turn0image0`, `citeturn0news0`, `citeturn1file0`: link placeholders, first seen February 2025.
+  - The same placeholders as a lone digit after a sentence wrapped in invisible private-use characters (it reads like a stray footnote number), or as `<ref name="0search12">`.
+  - The four result types and the multi-digit index are the source's.
+  - That the turn number can run past one digit is this skill's reading of the shape, not the source's.
+  - `:contentReference[oaicite:0]{index=0}`, `oai_citation`.
+  - `Example+1`, `Wikipedia+1`, `IT Governance+3ISO+3ISO+3`.
+  - `({"attribution":{"attributableIndex":"1009-1"}})`.
+- **Gemini:**
+  - `[cite: 17]`, `[1, 2]`, `[3, 12, 13]`.
+  - `[span_1](start_span)`, `[span_1](end_span)`.
+  - `<mark>...</mark>` around pasted text, which the source reads as a likely vestige of its double-check highlighting.
+- **Grok:**
+  - `<grok-card data-id="..." data-type="citation_card">`.
+  - `[](grok_render_citation_card_json={"cardIds":["..."]})`.
+- **DeepSeek:**
+  - `【85†L261-269】` lenticular-bracket citations.
+  - Run-together domains like `medway.gov.ukmedway.gov.uk`.
+- **Perplexity:**
+  - `[attached_file:1]`, `[web:1]`.
+  - `ppl-ai-file-upload` in a citation URL pointing at an Amazon S3 bucket.
+- **Unclassified, seen since June 2026:**
+  - `:::writing{variant="document" id="12345"}`, with `standard` and `chat_message` variants.
+  - A French `écriture{...}` form whose key is the French word for variant.
+  - A trailing `:::`.
+- **URL trackers:**
+  - `utm_source=chatgpt.com`, `utm_source=openai` (ChatGPT).
+  - `utm_source=copilot.com` (Copilot), `referrer=grok.com` (Grok).
+  - Gemini and Claude add them less often.
+- **Footnote back-arrows:** `↩`.
 
 Instead: These are always bugs. Run the first command in [SKILL.md step 4](../SKILL.md#4-self-review-pass): it matches every item above except the `+<number>` suffix forms (`Example+1`, `IT Governance+3ISO+3`), the bare Gemini `[1, 2]` markers, the `0search` ref name, the wrapped lone digits, run-together domains, and a trailing `:::` on its own.
 
@@ -394,7 +439,8 @@ Documented failure modes:
 - Broken external links: several dead, never-archived links in one piece signal invented references.
 - Invalid DOIs and ISBNs: checksums fail, or the DOI resolves to an unrelated paper (real-looking citation, wrong target).
 - Book citations without page numbers: a plausible book, an unverifiable claim.
-- Or a real book and page whose text doesn't contain the claim. The clues the source names: a book on a general topic or one often cited in its field, and no link to an online copy (optional in a book citation, so a clue and never proof).
+- **A real book and page without the claim:** the page's text doesn't contain it.
+  - The clues the source names: a book on a general topic or one often cited in its field, and no link to an online copy (optional in a book citation, so a clue and never proof).
 - Declared-but-unused references, undefined named references, wrong reference-reuse syntax, and footnotes attached to sentences they don't support. One specimen repeats the broken reuse marker after every full stop.
 - Placeholder dates in citation fields (4.3).
 
@@ -402,7 +448,8 @@ Caveats the source attaches:
 
 - A link that fails for you but works through a library, a URL a bot mangled, or one missing its start or end (a human paste) has another explanation the source names first.
 - Undefined named references also come from copy-pasting another article.
-- A tracker such as `utm_source=chatgpt.com` near-definitively shows ChatGPT was involved (the rare exception: a URL Google indexed with the parameter already on it). It does not show ChatGPT wrote the text: some people use a chatbot only to find citations for their own prose.
+- **Trackers:** a tracker such as `utm_source=chatgpt.com` near-definitively shows ChatGPT was involved (the rare exception: a URL Google indexed with the parameter already on it).
+  - It does not show ChatGPT wrote the text: some people use a chatbot only to find citations for their own prose.
 - On Wikipedia, a 2018 to 2023 editor bug inserted low-numbered PubMed references (a paper on rat livers cited in a list of Disney films). They look hallucinated and generally are not, and they need fixing either way.
 - Stale access dates now sit on the source's historical list (section 7).
 
@@ -412,15 +459,19 @@ Instead: Cite only sources you actually retrieved and read. Verify every URL res
 
 From the page's "edit summaries" and "comment-specific indicators" sections and its sister page on comments, generalized: AI process-writing over-justifies, in rigid formulae. The source lists AI edit summaries among the most common current signs. Watch for:
 
-- First-person formal paragraphs itemizing virtues ("ensured neutral tone", "adheres to guidelines").
-- Exhaustive summaries of trivial changes.
-- Preemptive compliance claims ("This draft is neutral and well-sourced and meets all standards").
-- Canned assurance vocabulary: _ensured that ... adheres to_, _refined_, _enhanced_, _enriched_, _streamlined_, _improved_, _revised_, _in compliance with_, _verifiability_, _neutrality_, _clarity_, _flow_, and the house rules named as a whole ("Wikipedia guidelines/style/standards"). Verbose yet unspecific, unlike a human's brief "removed excessive links per MOS:OVERLINK". The more assurances stacked in one summary, the stronger the sign.
-- Procedural statements about what was NOT changed: _preserved/retained X_, _avoided Y_, _while preserving the original meaning_. Humans rarely list what they didn't do, but a prompted model does.
-- Overemphasis on citedness: "with sourced content", "added verified details", "with independent/reliable/secondary/peer-reviewed sources", instead of saying what the content is.
-- Itemized markup minutiae: naming infobox or reference parameters and templates, with brackets and equals signs, at a granularity new editors never volunteer.
-- Stating the obvious about review feedback: "addressed reviewer feedback", "per reviewer feedback".
-- A chat transcript at the head of a summary ("Claude responded: ...").
+- **Virtue lists and compliance claims:**
+  - First-person formal paragraphs itemizing virtues ("ensured neutral tone", "adheres to guidelines").
+  - Preemptive compliance claims ("This draft is neutral and well-sourced and meets all standards").
+  - Canned assurance vocabulary: _ensured that ... adheres to_, _refined_, _enhanced_, _enriched_, _streamlined_, _improved_, _revised_, _in compliance with_, _verifiability_, _neutrality_, _clarity_, _flow_, and the house rules named as a whole ("Wikipedia guidelines/style/standards").
+  - That vocabulary is verbose yet unspecific, unlike a human's brief "removed excessive links per MOS:OVERLINK".
+  - The more of these assurances stacked in one summary, the stronger the sign.
+- **Procedure and minutiae:**
+  - Exhaustive summaries of trivial changes.
+  - Procedural statements about what was NOT changed: _preserved/retained X_, _avoided Y_, _while preserving the original meaning_. Humans rarely list what they didn't do, but a prompted model does.
+  - Itemized markup minutiae: naming infobox or reference parameters and templates, with brackets and equals signs, at a granularity new editors never volunteer.
+  - Stating the obvious about review feedback: "addressed reviewer feedback", "per reviewer feedback".
+- **Sourcing talk:** overemphasis on citedness, "with sourced content", "added verified details", "with independent/reliable/secondary/peer-reviewed sources", instead of saying what the content is.
+- **Transcript leaks:** a chat transcript at the head of a summary ("Claude responded: ...").
 
 Era note from the source: older AI summaries were first person with AI vocabulary, emoji, or list markup. Newer ones are exhaustively procedural about the process and its compliance.
 
@@ -428,15 +479,26 @@ Human signs the source names: a terse "ce" or another common abbreviation, a com
 
 In replies, requests, and apologies the same machine shows. The comments page notes that newer comments reword the old phrases, so judge each passage by the purpose it serves, not by the exact words:
 
-- **Assurances in place of evidence:** "I assure you that", "I have taken the time to", "I have carefully reviewed", "Going/Moving forward, I will", "I am committed to", "My aim/goal/intention is to", "aligns with Wikipedia's goals/mission", "If unblocked, I will".
+- **Assurances in place of evidence:**
+  - "I assure you that", "I have taken the time to", "I have carefully reviewed", "aligns with Wikipedia's goals/mission".
+  - "Going/Moving forward, I will", "I am committed to", "My aim/goal/intention is to", "If unblocked, I will".
 - **Overjustification:** "These changes would make the article more ...", "would enhance the article's ...", and a closing sentence on how the edits improve things.
 - **Denial of promotional intent:** "My intention is not to promote X but to provide information about X."
-- **Uncertainty and requests for input:** "If there are specific areas/passages that ...", "I would appreciate/welcome any further feedback/guidance", "Could an experienced/uninvolved editor please review ...", "Is the main concern related to ...?"
-- **Deflection when questioned:** downplaying AI use by claiming human effort went in or that the words reflect the author's own thoughts, calling the concern "speculation", "subjective", "unsubstantiated", or "accusatory", demanding "concrete evidence" or "concrete examples", and "let's focus on the content instead".
-- **Set phrases:** "I am happy to ...", "I respectfully request/contest ...", "To clarify,", "I understand the importance of ...", "I understand your concern(s) regarding ...", and "X, particularly Y" where the second clause merely narrows the first.
-- **Letter shape:** "Dear [name], I hope this message finds you well", "I am writing to ...", "Thank you for your time and consideration", a signature under an already signed comment.
-- **Half-hearted apologies:** "I apologize for any ... I may have caused", "could be interpreted/perceived as".
-- **Chat-log disclosures:** "You said:", "ChatGPT said:" left in the pasted text.
+- **Set phrases:**
+  - "I am happy to ...", "I respectfully request/contest ...", "To clarify,", "I understand the importance of ...", "I understand your concern(s) regarding ...".
+  - "X, particularly Y" where the second clause merely narrows the first.
+- **Uncertainty and requests for input:**
+  - **Uncertainty:** "If there are specific areas/passages that ...", "Is the main concern related to ...?".
+  - **Requests for input:** "I would appreciate/welcome any further feedback/guidance", "Could an experienced/uninvolved editor please review ...".
+- **Deflection when questioned:**
+  - **Downplaying AI use:** claiming human effort went in, or that the words reflect the author's own thoughts.
+  - **Dismissal:** calling the concern "speculation", "subjective", "unsubstantiated", or "accusatory".
+  - **Demands:** demanding "concrete evidence" or "concrete examples".
+  - **Redirection:** "let's focus on the content instead".
+- **The shape of the message:**
+  - **Letter shape:** "Dear [name], I hope this message finds you well", "I am writing to ...", "Thank you for your time and consideration", a signature under an already signed comment.
+  - **Half-hearted apologies:** "I apologize for any ... I may have caused", "could be interpreted/perceived as".
+  - **Chat-log disclosures:** "You said:", "ChatGPT said:" left in the pasted text.
 
 Caveats from the comments page: "concrete" is ordinary in the abstract-versus-concrete sense, a plain "I understand that ..." is not suspicious alone, and a formal letter style without other signs is not a reliable indicator (section 9).
 
@@ -448,15 +510,21 @@ Instead: Commit messages, summaries, and replies state what changed and why, in 
 
 Common in older models, rarer now, still instantly recognizable. The dates the source gives are approximate:
 
-- **Promotional, travel-guide tone (2023 to 2025):** _boasts a_, _vibrant_, _nestled_, _in the heart of_, _renowned_, _rich cultural heritage_, _gateway to_, _value-driven_: press-release cadence for people and companies, heritage-speak for places, even when the prompt asked for an encyclopedic style. The list sits under [Promotional language](words-to-avoid.md#promotional-language) in the word list.
-- **Its arc:** obvious superlatives like "the best" were rare even then. The tone faded from about 2024 and is no longer common in newer output unless a user asks for it. Newer output still skews positive and verbose by default, the source notes among its ineffective indicators.
-- **Promotion by selection:** the source adds that AI articles stay promotional in what they include (awards, coverage) even when the prose is not.
-- **Knowledge-cutoff statements (2022 to 2023):** _as of my last knowledge update_, _up to my last training update_, from models with a fixed cutoff and no retrieval.
-- **Didactic disclaimers (2023 to 2024):** the source files them under hedging disclaimers, catalog 4.2, and not on its historical list.
-- **Section summaries:** _In summary_, _In conclusion_, _Overall_, sections titled "Conclusion" that restate the piece, paragraph-final restatements. Old models stay in use because they are cheap, so this still appears after 2024, much less.
-- **Prompt-refusal residue:** _as an AI language model_, _as a large language model_, _I cannot ... but I can..._, _I'm sorry_. Outright refusals are now rare.
-- **Em dashes (2022 to September 2026):** the source's entry moved here. This skill's rule and the allowed uses stay in 3.4.
-- **Abrupt cutoffs:** text that stops mid-sentence from a token limit. A mangled paste or a copied text can look the same.
+- **Promotional, travel-guide tone (2023 to 2025):** _boasts a_, _vibrant_, _nestled_, _in the heart of_, _renowned_, _rich cultural heritage_, _gateway to_, _value-driven_.
+  - **The full list:** under [Promotional language](words-to-avoid.md#promotional-language) in the word list.
+  - **Where it showed:** press-release cadence for people and companies, heritage-speak for places, even when the prompt asked for an encyclopedic style.
+  - **Its arc:** obvious superlatives like "the best" were rare even then. The tone faded from about 2024 and is no longer common in newer output unless a user asks for it.
+  - **What remains:** newer output still skews positive and verbose by default, the source notes among its ineffective indicators.
+  - **Promotion by selection:** the source adds that AI articles stay promotional in what they include (awards, coverage) even when the prose is not.
+- **Disclaimers and refusals:**
+  - **Knowledge-cutoff statements (2022 to 2023):** _as of my last knowledge update_, _up to my last training update_, from models with a fixed cutoff and no retrieval.
+  - **Didactic disclaimers (2023 to 2024):** the source files them under hedging disclaimers, catalog 4.2, and not on its historical list.
+  - **Prompt-refusal residue:** _as an AI language model_, _as a large language model_, _I cannot ... but I can..._, _I'm sorry_. Outright refusals are now rare.
+- **Endings and punctuation:**
+  - **Section summaries:** _In summary_, _In conclusion_, _Overall_, sections titled "Conclusion" that restate the piece, paragraph-final restatements.
+  - **Why summaries linger:** old models stay in use because they are cheap, so this still appears after 2024, much less.
+  - **Em dashes (2022 to September 2026):** the source's entry moved here. This skill's rule and the allowed uses stay in 3.4.
+  - **Abrupt cutoffs:** text that stops mid-sentence from a token limit. A mangled paste or a copied text can look the same.
 - **Stale access dates:** a citation accessed a year before the edit was made. Newer chatbots seldom do this, and copied citations, offline work, and batch merges produce old dates legitimately.
 - **Forced synonym cycling (elegant variation):** repetition penalties in older models rotated synonyms for the same referent, blurring it with each rotation.
 
@@ -470,27 +538,32 @@ Deliver complete text that ends when the content ends: no recap, no disclaimer, 
 
 Patterns empirically more common in human writing. Use them:
 
-- Simple _is/has_ phrases: "there is a", "it has a".
-- Plain words over stiff synonyms: _wrote_ not _authored_, _used_ not _utilized_, _moved_ not _relocated_, _tried_ not _attempted_, _died_ not _passed away_.
-- Definite statements when true: "was the first", "is the only", "one of the best". Commit, and don't sand every claim down to hedged mush.
-- Natural qualifiers and intensifiers where uncertainty is real: _very_, _perhaps_, _tends to_.
-- Ordinary wordy constructions in moderation: "as a result of", "in order to", "all of the", "a part of", "the fact that". Human prose has texture, and ruthlessly "optimized" prose reads generated.
-- A terse note where a note is due: "ce", "typo", "fix link".
-- Being able to explain any choice you made in the text. If asked why a sentence, source, or number is there, have a real answer.
-- A voice that matches your other writing. The source reads a sudden jump to flawless prose against an author's other messages as a sign, and a style that held steady since before late 2022 as a human one.
+- **Plain language:**
+  - Simple _is/has_ phrases: "there is a", "it has a".
+  - Plain words over stiff synonyms: _wrote_ not _authored_, _used_ not _utilized_, _moved_ not _relocated_, _tried_ not _attempted_, _died_ not _passed away_.
+  - Definite statements when true: "was the first", "is the only", "one of the best". Commit, and don't sand every claim down to hedged mush.
+  - Natural qualifiers and intensifiers where uncertainty is real: _very_, _perhaps_, _tends to_.
+  - Ordinary wordy constructions in moderation: "as a result of", "in order to", "all of the", "a part of", "the fact that". Human prose has texture, and ruthlessly "optimized" prose reads generated.
+- **Plain habits:**
+  - A terse note where a note is due: "ce", "typo", "fix link".
+  - Being able to explain any choice you made in the text. If asked why a sentence, source, or number is there, have a real answer.
+  - A voice that matches your other writing. The source reads a sudden jump to flawless prose against an author's other messages as a sign, and a style that held steady since before late 2022 as a human one.
 
 ## 9. Do not overcorrect (ineffective indicators)
 
 The page lists signals that do NOT indicate AI. Don't contort writing to avoid them, and don't cite them when auditing:
 
-- Perfect grammar, or formal, academic, "fancy" prose in general (only the specific vocabulary above is flagged).
-- Mixed casual/formal register (a human trait: field-specific, generational, or just a preference).
-- A "bland" or "robotic" feel as a vibe, without specific signs.
-- Ordinary transition words in isolation (an occasional "However" is fine, while formulaic sentence-initial "Additionally," is the flagged form).
-- Letter-like formalities in isolation: the comments page notes that letters and emails read that way long before LLMs, and that newer editors write that way for reasons of their own.
-- Unsourced content (mostly human), or conversely present-but-real citations.
-- Correct markup, or bizarre markup errors of the human kind: a stray `<span>` points at a browser extension or a translation tool, and `''Catch-22 i''s` at a visual-editor slip.
-- A detector score on its own. The tools beat chance and still err, and paraphrase, markup, spacing changes, and models they were not trained on throw them.
+- **Prose that is not a sign:**
+  - Perfect grammar, or formal, academic, "fancy" prose in general (only the specific vocabulary above is flagged).
+  - Mixed casual/formal register (a human trait: field-specific, generational, or just a preference).
+  - A "bland" or "robotic" feel as a vibe, without specific signs.
+  - Ordinary transition words in isolation (an occasional "However" is fine, while formulaic sentence-initial "Additionally," is the flagged form).
+  - Letter-like formalities in isolation: the comments page notes that letters and emails read that way long before LLMs, and that newer editors write that way for reasons of their own.
+- **Sourcing and markup that are not signs:**
+  - Unsourced content (mostly human), or conversely present-but-real citations.
+  - Correct markup, or bizarre markup errors of the human kind: a stray `<span>` points at a browser extension or a translation tool, and `''Catch-22 i''s` at a visual-editor slip.
+- **Scores that are not signs:**
+  - A detector score on its own. The tools beat chance and still err, and paraphrase, markup, spacing changes, and models they were not trained on throw them.
 
 Also from the source's caveats: humans detect AI text at or barely above chance. In a 2025 preprint, expert annotators caught 90% of AI text and misflagged 3.3% of human text, and participants who rarely used LLMs were near coin-flip. False accusations drive people away, so before claiming AI, ask whether confirmation bias is doing the work.
 
