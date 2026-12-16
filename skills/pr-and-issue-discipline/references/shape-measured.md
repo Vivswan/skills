@@ -60,6 +60,8 @@ Delete the section when there is no such detail. -->
 
 ---
 
+Above the rule is the template. Its rules are the comments, read raw or in the PR edit box.
+
 Filled, from a router that rendered its policy with worked examples the judge then scored:
 
 ````markdown

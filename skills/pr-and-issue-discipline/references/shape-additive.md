@@ -40,6 +40,8 @@ When the diff touches a library-shaped category, the last bullet is **Library:**
 
 ---
 
+Above the rule is the template. Its rules are the comments, read raw or in the PR edit box.
+
 Filled, from a CI matrix that learned to build only the shards a change reaches:
 
 ````markdown

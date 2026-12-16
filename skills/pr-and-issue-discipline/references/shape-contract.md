@@ -12,10 +12,10 @@ before: step -> step
 after:  step -> check -> step
 ```
 
-<!-- the contract itself: its schema, table, or layout, in a block, not in prose -->
+<!-- the contract itself, never prose: a schema or a layout as a code block, a table as a Markdown table -->
 
 ```text
-the contract, as the reader will see it
+<the schema or layout, as the reader will see it>
 ```
 
 ## How
@@ -44,6 +44,8 @@ the contract, as the reader will see it
 
 ---
 
+Above the rule is the template. Its rules are the comments, read raw or in the PR edit box.
+
 Filled, from a smoke test that mirrors three manifest files per skill:
 
 ````markdown
@@ -55,15 +57,16 @@ after:  build -> smoke test reads three files -> mirrored fields match? -> yes: 
                                                                         -> no:  fails, field named
 ```
 
-```text
-SKILL.md             disable-model-invocation: true
-agents/openai.yaml   policy.allow_implicit_invocation: false   <- must pair with the line above
+| File                 | Field                                     |
+| -------------------- | ----------------------------------------- |
+| `SKILL.md`           | `disable-model-invocation: true`          |
+| `agents/openai.yaml` | `policy.allow_implicit_invocation: false` |
 
-agents/openai.yaml          .codex-plugin/plugin.json
-interface.display_name      == interface.displayName
-interface.short_description == interface.shortDescription   (25-64 chars)
-interface.brand_color       == interface.brandColor
-```
+| `agents/openai.yaml`          | equals in `.codex-plugin/plugin.json`        |
+| ----------------------------- | -------------------------------------------- |
+| `interface.display_name`      | `interface.displayName`                      |
+| `interface.short_description` | `interface.shortDescription`, 25 to 64 chars |
+| `interface.brand_color`       | `interface.brandColor`                       |
 
 ## How
 
