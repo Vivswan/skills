@@ -538,32 +538,27 @@ Deliver complete text that ends when the content ends: no recap, no disclaimer, 
 
 Patterns empirically more common in human writing. Use them:
 
-- **Plain language:**
-  - Simple _is/has_ phrases: "there is a", "it has a".
-  - Plain words over stiff synonyms: _wrote_ not _authored_, _used_ not _utilized_, _moved_ not _relocated_, _tried_ not _attempted_, _died_ not _passed away_.
-  - Definite statements when true: "was the first", "is the only", "one of the best". Commit, and don't sand every claim down to hedged mush.
-  - Natural qualifiers and intensifiers where uncertainty is real: _very_, _perhaps_, _tends to_.
-  - Ordinary wordy constructions in moderation: "as a result of", "in order to", "all of the", "a part of", "the fact that". Human prose has texture, and ruthlessly "optimized" prose reads generated.
-- **Plain habits:**
-  - A terse note where a note is due: "ce", "typo", "fix link".
-  - Being able to explain any choice you made in the text. If asked why a sentence, source, or number is there, have a real answer.
-  - A voice that matches your other writing. The source reads a sudden jump to flawless prose against an author's other messages as a sign, and a style that held steady since before late 2022 as a human one.
+- Simple _is/has_ phrases: "there is a", "it has a".
+- Plain words over stiff synonyms: _wrote_ not _authored_, _used_ not _utilized_, _moved_ not _relocated_, _tried_ not _attempted_, _died_ not _passed away_.
+- Definite statements when true: "was the first", "is the only", "one of the best". Commit, and don't sand every claim down to hedged mush.
+- Natural qualifiers and intensifiers where uncertainty is real: _very_, _perhaps_, _tends to_.
+- Ordinary wordy constructions in moderation: "as a result of", "in order to", "all of the", "a part of", "the fact that". Human prose has texture, and ruthlessly "optimized" prose reads generated.
+- A terse note where a note is due: "ce", "typo", "fix link".
+- Being able to explain any choice you made in the text. If asked why a sentence, source, or number is there, have a real answer.
+- A voice that matches your other writing. The source reads a sudden jump to flawless prose against an author's other messages as a sign, and a style that held steady since before late 2022 as a human one.
 
 ## 9. Do not overcorrect (ineffective indicators)
 
 The page lists signals that do NOT indicate AI. Don't contort writing to avoid them, and don't cite them when auditing:
 
-- **Prose that is not a sign:**
-  - Perfect grammar, or formal, academic, "fancy" prose in general (only the specific vocabulary above is flagged).
-  - Mixed casual/formal register (a human trait: field-specific, generational, or just a preference).
-  - A "bland" or "robotic" feel as a vibe, without specific signs.
-  - Ordinary transition words in isolation (an occasional "However" is fine, while formulaic sentence-initial "Additionally," is the flagged form).
-  - Letter-like formalities in isolation: the comments page notes that letters and emails read that way long before LLMs, and that newer editors write that way for reasons of their own.
-- **Sourcing and markup that are not signs:**
-  - Unsourced content (mostly human), or conversely present-but-real citations.
-  - Correct markup, or bizarre markup errors of the human kind: a stray `<span>` points at a browser extension or a translation tool, and `''Catch-22 i''s` at a visual-editor slip.
-- **Scores that are not signs:**
-  - A detector score on its own. The tools beat chance and still err, and paraphrase, markup, spacing changes, and models they were not trained on throw them.
+- Perfect grammar, or formal, academic, "fancy" prose in general (only the specific vocabulary above is flagged).
+- Mixed casual/formal register (a human trait: field-specific, generational, or just a preference).
+- A "bland" or "robotic" feel as a vibe, without specific signs.
+- Ordinary transition words in isolation (an occasional "However" is fine, while formulaic sentence-initial "Additionally," is the flagged form).
+- Letter-like formalities in isolation: the comments page notes that letters and emails read that way long before LLMs, and that newer editors write that way for reasons of their own.
+- Unsourced content (mostly human), or conversely present-but-real citations.
+- Correct markup, or bizarre markup errors of the human kind: a stray `<span>` points at a browser extension or a translation tool, and `''Catch-22 i''s` at a visual-editor slip.
+- A detector score on its own. The tools beat chance and still err, and paraphrase, markup, spacing changes, and models they were not trained on throw them.
 
 Also from the source's caveats: humans detect AI text at or barely above chance. In a 2025 preprint, expert annotators caught 90% of AI text and misflagged 3.3% of human text, and participants who rarely used LLMs were near coin-flip. False accusations drive people away, so before claiming AI, ask whether confirmation bias is doing the work.
 
