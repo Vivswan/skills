@@ -33,7 +33,7 @@ bun scripts/browser-plugin-preflight.mts --check  # read-only verify
 ## Layout
 
 - [`SKILL.md`](./SKILL.md): symptoms, preflight, family selection, recovery
-- [`references/recovery.md`](./references/recovery.md): the auth incident specimen, what the preflight synchronizes, extension-versus-tab failures
+- [`references/recovery.md`](./references/recovery.md): the auth incident specimen, cache drift, extension-versus-tab failures
 - [`scripts/browser-plugin-preflight.mts`](./scripts/browser-plugin-preflight.mts): the sole setup implementation
 - [`scripts/browser-auth-launcher.mts`](./scripts/browser-auth-launcher.mts): launcher generator, unit-tested upstream in [`browser-auth-launcher.test.ts`][launcher-test]
 - [`scripts/codex-config-toml.mts`](./scripts/codex-config-toml.mts): the `config.toml` edit, unit-tested upstream in [`codex-config-toml.test.ts`][toml-test]
