@@ -4,14 +4,17 @@ TypeScript's structural type system models domain states precisely, as long as y
 
 Prefer:
 
-- discriminated unions for mutually exclusive states
-- branded (opaque) types for validated values
-- literal types and `as const` for closed sets
-- exhaustive `never` checks in every `switch` over a union
-- generics when state changes the available API
-- `readonly` where mutation would break an invariant
-- schema validation (whatever the project already uses: zod, valibot, ajv, io-ts, hand-rolled guards) at external boundaries only
-- type guards at boundaries, not scattered through internal code
+- **Types that carry the invariant:**
+  - discriminated unions for mutually exclusive states
+  - branded (opaque) types for validated values
+  - literal types and `as const` for closed sets
+  - generics when state changes the available API
+- **What the compiler checks:**
+  - exhaustive `never` checks in every `switch` over a union
+  - `readonly` where mutation would break an invariant
+- **Boundaries:**
+  - schema validation (whatever the project already uses: zod, valibot, ajv, io-ts, hand-rolled guards) at external boundaries only
+  - type guards at boundaries, not scattered through internal code
 
 ## Discriminated unions
 
