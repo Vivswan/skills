@@ -170,6 +170,9 @@ Read by eye, since no grep term fits them: the `+<number>` suffix forms (`Exampl
 
 ## Punctuation and formatting (this skill's rules)
 
-- Em dash (—), en dash (–), or spaced hyphen ( - ) as a sentence-level connector: the dash grep in [SKILL.md step 4](../SKILL.md#4-self-review-pass) flags the em dash and the spaced forms. Rule 7 under [step 3](../SKILL.md#3-write-or-edit) owns the rule and its style-guide exception. The source lists em-dash overuse under its historical indicators, dating the sign 2022 to September 2026. The rule here does not depend on the source.
+- **Dash as a sentence-level connector:** em dash (—), en dash (–), or spaced hyphen ( - ).
+  - The dash grep in [SKILL.md step 4](../SKILL.md#4-self-review-pass) flags the em dash and the spaced forms.
+  - Rule 7 under [step 3](../SKILL.md#3-write-or-edit) owns the rule and its style-guide exception.
+  - The source lists em-dash overuse under its historical indicators, dating the sign 2022 to September 2026. The rule here does not depend on the source.
 - Bold-label bullets: [SKILL.md rule 8](../SKILL.md#3-write-or-edit) owns the prohibition, and the [skill page's scope note](../SKILL.md) has the exception for repository documentation.
 - Curly quotes, emoji, Title Case headings, horizontal rules: [catalog section 3](signs-catalog.md#3-style-and-formatting) owns these rules.
