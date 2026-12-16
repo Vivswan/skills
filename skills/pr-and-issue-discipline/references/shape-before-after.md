@@ -1,16 +1,16 @@
 <!-- /pr-and-issue-discipline shape: existing behavior change or bug fix.
-Copy the part above the horizontal rule into .github/PULL_REQUEST_TEMPLATE/; the comments vanish when the body renders.
+Copy the part above the horizontal rule into .github/PULL_REQUEST_TEMPLATE/. The comments vanish when the body renders.
 Use it when something runs and its output or its flow moved. The filled example sits under the rule at the end. -->
 
 ## Before
 
-<!-- the flow as it ran: plain ASCII, arrows between steps, a branch on its own indented line; only when the flow moved -->
+<!-- the flow as it ran: plain ASCII, arrows between steps, a branch on its own indented line. Only when the flow moved -->
 
 ```text
 step -> step -> step
 ```
 
-<!-- the real captured output, complete enough to stand alone; only when the output changed -->
+<!-- the real captured output, complete enough to stand alone. Only when the output changed -->
 
 ```text
 $ command
@@ -19,7 +19,7 @@ output as it was
 
 ## After
 
-<!-- the same order: the flow as it runs now, then the real output now; each block only when that facet moved -->
+<!-- the same order: the flow as it runs now, then the real output now. Each block only when that facet moved -->
 
 ```text
 step -> step -> branch? -> yes: step
@@ -33,8 +33,9 @@ output as it is now
 
 ## How
 
-<!-- 3 to 6 bullets, one sentence each, about 15 words, a bold lead-in; the mechanism, never the flow again.
-When the diff touches a library-shaped category, the last bullet is **Library:** package, covers what (or: searched where; none fits because) -->
+<!-- 3 to 6 bullets, one sentence each, about 15 words, a bold lead-in. The mechanism, never the flow again.
+When the diff touches a library-shaped category, the last bullet is **Library:** package, covers what
+(or: searched where; none fits because) -->
 
 - **...**
 - **...**
@@ -42,7 +43,7 @@ When the diff touches a library-shaped category, the last bullet is **Library:**
 
 ## Proof
 
-<!-- 2 to 4 bullets: focused tests or stable checks, latest totals only; never one line per review round -->
+<!-- 2 to 4 bullets: focused tests or stable checks, latest totals only. Never one line per review round -->
 
 - **Tests:** ...
 - **Gate:** ...
@@ -50,8 +51,9 @@ When the diff touches a library-shaped category, the last bullet is **Library:**
 <details>
 <summary>Technical details</summary>
 
-<!-- one fact per line, for a bot reviewer or the next agent; nothing part one already says.
-In a release-please repository the commit-override block is the last element here. Delete this section when there is no such detail. -->
+<!-- one fact per line, for a bot reviewer or the next agent. Nothing part one already says.
+In a release-please repository the commit-override block is the last element here.
+Delete this section when there is no such detail. -->
 
 - **...**
 
@@ -90,7 +92,8 @@ scripts/sweep.mts: probe extended 120s -> 300s while the build lock is held; age
 ## How
 
 - **The lock read is one non-blocking `flock` probe,** so an unheld lock costs nothing.
-- **The verdict is written once,** after the extension decides, so a caller never sees dead then alive.
+- **The verdict is written once,** after the extension decides, so a caller never sees dead then
+  alive.
 - **Library:** the runtime's own one-call file lock, covers the build lock.
 
 ## Proof
@@ -103,17 +106,19 @@ scripts/sweep.mts: probe extended 120s -> 300s while the build lock is held; age
 
 - **Reviewer note (Copilot):** the 300s ceiling is a constant in `scripts/sweep.mts`, not a flag.
 - **Refused: `--probe-ceiling`.** No second caller exists.
-- **Proof detail:** one new test pins the extension while the lock is held, the other the plain 120s verdict without it.
-- **Files:** `scripts/sweep.mts` (the probe), `tests/skills/orchestrator-mode/sweep.test.ts` (the two cases).
+- **Proof detail:** one new test pins the extension while the lock is held, the other the plain
+  120s verdict without it.
+- **Files:** `scripts/sweep.mts` (the probe), `tests/skills/orchestrator-mode/sweep.test.ts`
+  (the two cases).
 
 BEGIN_COMMIT_OVERRIDE
 fix(sweep)!: extend the probe while the build lock is held
 
-BREAKING CHANGE: `--probe-timeout` is removed; the probe extends itself while the build lock is held.
-The probe's dead verdict can arrive up to 300s after start instead of at 120s; callers that raced it must re-read.
+BREAKING CHANGE: `--probe-timeout` is gone. The probe extends itself while the build lock is held.
+The dead verdict can take up to 300s instead of 120s. Callers that raced it must re-read.
 END_COMMIT_OVERRIDE
 
 </details>
 ````
 
-The block closing the details section is the commit-override rule at work (`references/release-please.md`): this specimen's merge carries two breaks, so one `BREAKING CHANGE` footer lists them on two lines.
+The block closing the details section is the commit-override rule at work ([`release-please.md`](release-please.md)): this specimen's merge carries two breaks, so one `BREAKING CHANGE` footer lists them on two lines.

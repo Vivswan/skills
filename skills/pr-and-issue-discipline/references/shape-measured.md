@@ -1,7 +1,7 @@
 <!-- /pr-and-issue-discipline shape: measured change.
-Copy the part above the horizontal rule into .github/PULL_REQUEST_TEMPLATE/; the comments vanish when the body renders.
+Copy the part above the horizontal rule into .github/PULL_REQUEST_TEMPLATE/. The comments vanish when the body renders.
 Use it when the change is read rather than run and its effect is measured by an evaluation. A Before/After of one run's output
-would be a shorter string nobody can act on; the reader needs the problem, the fix, the reasoning, and the measured result.
+would be a shorter string nobody can act on. The reader needs the problem, the fix, the reasoning, and the measured result.
 Part one runs to about 200 words. The filled example sits under the rule at the end. -->
 
 ## Problem
@@ -22,7 +22,8 @@ after:  step -> changed step -> step
 ## Reasoning
 
 <!-- 3 to 4 bullets with a bold lead-in: why this change should move the behavior, since the fix alone does not say.
-When the diff touches a library-shaped category, the last of them is **Library:** package, covers what (or: searched where; none fits because) -->
+When the diff touches a library-shaped category, the last of them is **Library:** package, covers what
+(or: searched where; none fits because) -->
 
 - **...**
 - **...**
@@ -30,7 +31,7 @@ When the diff touches a library-shaped category, the last of them is **Library:*
 
 ## Results
 
-<!-- a measured before/after table; a cell not yet measured says "not yet" and why -->
+<!-- a measured before/after table. A cell not yet measured says "not yet" and why -->
 
 | Metric | Before | After |
 | ------ | ------ | ----- |
@@ -50,7 +51,8 @@ Judge: ..., N prompts, N runs each, mean.
 <details>
 <summary>Technical details</summary>
 
-<!-- one fact per line, for a bot reviewer or the next agent; nothing part one already says. Delete the section when there is no such detail. -->
+<!-- one fact per line, for a bot reviewer or the next agent. Nothing part one already says.
+Delete the section when there is no such detail. -->
 
 - **...**
 
@@ -63,18 +65,20 @@ Filled, from a router that rendered its policy with worked examples the judge th
 ````markdown
 ## Problem
 
-The router prompt rendered the policy with its three worked examples, and the judge scored answers against the examples instead of the rules. Policy recall fell on prompts the examples did not cover.
+The router prompt rendered the policy with its three worked examples, and the judge scored answers
+against the examples instead of the rules. Policy recall fell on prompts the examples did not cover.
 
 ## Fix
 
 ```text
 before: load policy.yaml -> render(policy + examples) -> router prompt
-after:  load policy.yaml -> render(policy)             -> router prompt    (examples only under --with-examples)
+after:  load policy.yaml -> render(policy) -> router prompt   (examples only under --with-examples)
 ```
 
 ## Reasoning
 
-- **The examples were the longest text in the prompt,** so the judge weighted them over the rules they illustrated.
+- **The examples were the longest text in the prompt,** so the judge weighted them over the rules
+  they illustrated.
 - **Every example restated a rule written above it,** so the policy loses nothing without them.
 - **A flag keeps them for the eval that needs them,** so the training renders are unchanged.
 
@@ -96,7 +100,8 @@ Judge: rubric v3, 200 prompts, 3 runs each, mean.
 <details>
 <summary>Technical details</summary>
 
-- **Reviewer note (Copilot):** the default lives in `render_policy`, not in the YAML, so a policy file cannot turn examples back on.
+- **Reviewer note (Copilot):** the default lives in `render_policy`, not in the YAML, so a policy
+  file cannot turn examples back on.
 - **Files:** `router/{render_policy.py,policy.yaml}`, `tests/test_render_policy.py`.
 
 </details>
