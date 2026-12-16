@@ -1,426 +1,66 @@
-import { describe, expect, test } from "bun:test";
-import {
-  chmodSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from "node:fs";
-import { availableParallelism } from "node:os";
+import { describe, expect } from "bun:test";
+import { chmodSync, cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ROOT } from "../../../scripts/lib.mts";
-import { tempDirs } from "../../helpers/temp-dirs";
-
-// Every verdict branch of retire-branch.mts is forced by a scratch repository
-// built to produce it, run through the REAL entry point as a child. Cases are
-// independent (own repository under the launcher's TMPDIR) and run in a pool.
-
-const SCRIPT = join(ROOT, "skills", "worktree-hygiene", "scripts", "retire-branch.mts");
-const MODULES = [
+import { park } from "../../helpers/scratch-repo";
+import {
+  ALLOW_NO_TREE,
+  afterGates,
+  allowWithTree,
+  BRANCH,
+  buildRepo,
+  clean,
+  cleanUnproven,
+  commitOnBranch,
+  commitOnMain,
+  conflicts,
+  DELETED,
+  differs,
+  duringRefetch,
+  EXIT_BROKEN,
+  EXIT_OK,
+  EXIT_REFUSED,
+  FETCH,
+  FETCH_STALE,
+  fetchRefs,
+  git,
+  gitBytes,
+  gitFailingShim,
+  gitShim,
+  gitStatus,
+  HELD,
+  holdsWork,
+  LANDED,
+  landedByMerge,
+  landTopic,
+  landTopicNamed,
+  lines,
+  MOVED,
+  mergeCouldNotRun,
+  NO_TREE,
+  normalize,
+  notContained,
+  type Outcome,
+  onPath,
+  probeBroken,
+  REAL_GIT,
+  RECHECKED,
+  REHEARSED,
+  RETIRED,
+  removed,
+  retire,
+  retireHarness,
+  rev,
   SCRIPT,
-  join(dirname(SCRIPT), "retire", "read.mts"),
-  join(dirname(SCRIPT), "retire", "judge.mts"),
-];
-const REAL_GIT = Bun.which("git") ?? "/usr/bin/git";
-const CASE_TIMEOUT_MS = 240_000;
-const temp = tempDirs();
+  SKIPPED,
+  shimDir,
+  spawnText,
+  squashLandTopic,
+  tip,
+  topicInTree,
+  WOULD_DELETE,
+} from "./harness";
 
-const EXIT_OK = 0;
-const EXIT_REFUSED = 1;
-const EXIT_USAGE = 2;
-const EXIT_BROKEN = 3;
-
-const USAGE = [
-  "usage: retire-branch.mts --branch <name> [options]",
-  "",
-  "  --branch <name>       the branch to retire (required)",
-  "  --repo-root <path>    repository to operate in (default: cwd)",
-  "  --remote <name>       remote to fetch the mainline from (default: origin)",
-  "  --mainline <name>     branch the work must have landed on (default: main)",
-  "  --original-tip <sha>  pre-rebase tip to also prove landed",
-  "  --no-writer-check     skip the lsof live-writer probe (hosts without a usable lsof)",
-  "  --execute             actually remove the worktree and delete the branch",
-  "",
-  "prints: one [gate] line per step; without --execute the destructive steps read 'would ... (add --execute)' and",
-  "        the run ends 'REHEARSED: every gate passed for <branch>; nothing was destroyed'",
-  "exits: 0 every requested step passed; 1 a gate refused on the evidence;",
-  "       2 usage error; 3 broken measurement (the question was never answered)",
-].join("\n");
-
-// --- pool -------------------------------------------------------------------
-
-let running = 0;
-const waiting: Array<() => void> = [];
-const POOL_SIZE = availableParallelism();
-
-async function withSlot<T>(body: () => Promise<T>): Promise<T> {
-  if (running >= POOL_SIZE) await new Promise<void>((resolve) => waiting.push(resolve));
-  running += 1;
-  try {
-    return await body();
-  } finally {
-    running -= 1;
-    waiting.shift()?.();
-  }
-}
-
-function scenario(name: string, body: (workspace: string) => Promise<void>): void {
-  test.concurrent(name, () => withSlot(() => body(temp.dir("retire-branch-"))), CASE_TIMEOUT_MS);
-}
-
-// --- child processes --------------------------------------------------------
-
-interface Spawned {
-  readonly status: number;
-  readonly stdout: string;
-  readonly stderr: string;
-}
-
-async function spawnText(
-  argv: string[],
-  options: { cwd?: string; env?: Record<string, string>; timeoutMs: number },
-): Promise<Spawned> {
-  const child = Bun.spawn(argv, {
-    cwd: options.cwd,
-    env: { ...process.env, ...options.env },
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-    timeout: options.timeoutMs,
-    killSignal: "SIGKILL",
-  });
-  const [stdout, stderr] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  // A child killed by a signal produced NO verdict; folding that into a
-  // sentinel exit code would make it look like one.
-  if (child.exitCode === null) {
-    throw new Error(
-      `${argv.join(" ")} was killed by ${child.signalCode ?? "an unknown signal"} (stderr: ${stderr})`,
-    );
-  }
-  return { status: child.exitCode, stdout, stderr };
-}
-
-async function git(cwd: string, ...args: string[]): Promise<string> {
-  const result = await spawnText(["git", ...args], { cwd, timeoutMs: 30_000 });
-  if (result.status !== 0) {
-    throw new Error(`fixture: git ${args.join(" ")} in ${cwd} failed: ${result.stderr}`);
-  }
-  return result.stdout;
-}
-
-async function gitStatus(cwd: string, ...args: string[]): Promise<number> {
-  return (await spawnText(["git", ...args], { cwd, timeoutMs: 30_000 })).status;
-}
-
-/** Raw stdout bytes, for listings whose paths need not be valid UTF-8. */
-async function gitBytes(
-  cwd: string,
-  input: Uint8Array | undefined,
-  ...args: string[]
-): Promise<Buffer> {
-  const child = Bun.spawn(["git", ...args], {
-    cwd,
-    env: process.env,
-    stdin: input ?? "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-    timeout: 30_000,
-    killSignal: "SIGKILL",
-  });
-  const [stdout, stderr] = await Promise.all([
-    new Response(child.stdout).arrayBuffer(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  if (child.exitCode !== 0) {
-    throw new Error(`fixture: git ${args.join(" ")} in ${cwd} exited ${child.exitCode}: ${stderr}`);
-  }
-  return Buffer.from(stdout);
-}
-
-async function rev(cwd: string, ref: string): Promise<string> {
-  return (await git(cwd, "rev-parse", ref)).trim();
-}
-
-/** The ref's state: its sha, `symref:<target>` (dangling or not), "absent", or "unreadable:<codes>". */
-async function tip(repo: string, branch: string): Promise<string> {
-  const ref = `refs/heads/${branch}`;
-  const symref = await spawnText(["git", "symbolic-ref", "-q", ref], {
-    cwd: repo,
-    timeoutMs: 30_000,
-  });
-  if (symref.status === 0) return `symref:${symref.stdout.trim()}`;
-  const resolved = await spawnText(["git", "rev-parse", "--verify", "--quiet", ref], {
-    cwd: repo,
-    timeoutMs: 30_000,
-  });
-  if (resolved.status === 0) return resolved.stdout.trim();
-  if (resolved.status === 1 && symref.status === 1) return "absent";
-  return `unreadable:${resolved.status}/${symref.status}`;
-}
-
-// --- the outcome ------------------------------------------------------------
-
-interface Site {
-  /** The repository `tip` reads the watched branch in, before and after the run. */
-  readonly repo: string;
-
-  /** The branch whose tip is watched across the run (default: topic). */
-  readonly branch?: string;
-
-  /** The worktree whose survival is watched across the run. */
-  readonly tree?: string;
-}
-
-interface Outcome {
-  readonly status: number;
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly branch: "unchanged" | "moved" | "absent";
-  readonly tree: "present" | "absent" | "none";
-}
-
-// Placeholders let a whole transcript be pinned: the workspace path (as given and
-// as git canonicalises it), process ids, and commit ids numbered by first
-// appearance, so one commit reads the same at both widths and swaps are visible.
-function normalize(text: string, ws: string, numbered = new Map<string, string>()): string {
-  return text
-    .replaceAll(realpathSync(ws), "<ws>")
-    .replaceAll(ws, "<ws>")
-    .replace(/\bpid \d+\b/g, "pid <pid>")
-    .replace(/refs\/retire-branch\/\d+\//g, "refs/retire-branch/<pid>/")
-    .replace(/\b[0-9a-f]{12}(?:[0-9a-f]{28})?\b/g, (hex) => {
-      const key = hex.slice(0, 12);
-      const name = numbered.get(key) ?? `<sha${numbered.size + 1}>`;
-      numbered.set(key, name);
-      return name;
-    })
-    .trimEnd();
-}
-
-function branchFate(before: string, after: string): Outcome["branch"] {
-  if (after === "absent") return "absent";
-  if (after === before) return "unchanged";
-  return "moved";
-}
-
-function treeFate(tree: string | undefined): Outcome["tree"] {
-  if (tree === undefined) return "none";
-  if (existsSync(tree)) return "present";
-  return "absent";
-}
-
-/** The one assertion shape: exit code, complete transcript, and what the run did to the repository. */
-async function retire(
-  ws: string,
-  site: Site,
-  args: string[],
-  options: { env?: Record<string, string>; cwd?: string; script?: string } = {},
-): Promise<Outcome> {
-  const branch = site.branch ?? "topic";
-  const before = await tip(site.repo, branch);
-  const result = await spawnText([process.execPath, options.script ?? SCRIPT, ...args], {
-    cwd: options.cwd,
-    env: options.env,
-    timeoutMs: 120_000,
-  });
-  const after = await tip(site.repo, branch);
-  const numbered = new Map<string, string>();
-  return {
-    status: result.status,
-    stdout: normalize(result.stdout, ws, numbered),
-    stderr: normalize(result.stderr, ws, numbered),
-    branch: branchFate(before, after),
-    tree: treeFate(site.tree),
-  };
-}
-
-// Placeholders name commits by first appearance: <sha1> the fetched mainline, <sha2> the branch tip.
-
-const lines = (...text: string[]): string => text.join("\n");
-const FETCH = "[fetch] origin/main -> <sha1> (the remote-tracking ref was already current)";
-const FETCH_STALE = "[fetch] origin/main -> <sha1> (the pre-fetch origin/main was STALE at <sha2>)";
-const BRANCH = "[branch] refs/heads/topic is at <sha2>";
-const LANDED = "[landed] by ancestry: topic is contained in <sha1>";
-const NO_TREE = "[worktree] no worktree holds refs/heads/topic";
-const HELD = "[recheck] origin/main did not move; the gates still hold";
-const MOVED = "[recheck] origin/main moved <sha1> -> <sha3> while the gates ran";
-const RECHECKED = "topic (re-checked: origin/main moved <sha1> -> <sha3> while the gates ran)";
-const DELETED = "[delete] deleted refs/heads/topic (was <sha2>)";
-const RETIRED = "LANDED: topic retired at <sha2>";
-const WOULD_DELETE = "[delete] would delete refs/heads/topic at <sha2> (add --execute)";
-const REHEARSED = "REHEARSED: every gate passed for topic; nothing was destroyed";
-const SKIPPED = "[worktree] live-writer probe SKIPPED (--no-writer-check): no evidence either way";
-const ALLOW_NO_TREE = lines(FETCH, BRANCH, LANDED, NO_TREE, HELD, DELETED, RETIRED);
-
-const landedByMerge = (label = "topic"): string =>
-  `[landed] by three-way merge: ${label} merges into <sha1> without changing its tree`;
-const notContained = (label = "topic", subject = "<sha2>", reference = "<sha1>"): string =>
-  `${label} (${subject}) is NOT contained in the mainline tip (${reference})`;
-const differs = (
-  paths: string,
-  label = "topic",
-  subject = "<sha2>",
-  reference = "<sha1>",
-): string =>
-  `REFUSED: ${notContained(label, subject, reference)}, and merging it there would still change ${paths.split(", ").length} path(s): ${paths}`;
-const conflicts = (paths: string): string =>
-  `REFUSED: ${notContained()}, and merging it there CONFLICTS on ${paths.split(", ").length} path(s): ${paths}`;
-const mergeCouldNotRun = `BROKEN: ${notContained()}, and the merge check could not run: git merge-tree --write-tree <sha1> <sha2>`;
-const clean = (tree: string): string => `[worktree] ${tree} is clean and idle`;
-const removed = (tree: string): string => `[worktree] removed ${tree}`;
-const allowWithTree = (tree: string): string =>
-  lines(FETCH, BRANCH, LANDED, clean(tree), HELD, removed(tree), DELETED, RETIRED);
-const holdsWork = (tree: string, reasons: string[], late = ""): string =>
-  `REFUSED: the worktree ${tree} holds work${late}:\n  - ${reasons.join("\n  - ")}`;
-const probeBroken = (tree: string, why: string): string =>
-  `BROKEN: the live-writer probe on ${tree} could not run (${why}); re-run where lsof works, or pass --no-writer-check to proceed without this evidence`;
-
-// --- fixtures ---------------------------------------------------------------
-
-/** A repo with `origin`, one commit on main, and a `topic` branch off it. */
-async function buildRepo(
-  workspace: string,
-  name: string,
-): Promise<{ repo: string; origin: string }> {
-  const origin = join(workspace, `${name}-origin.git`);
-  const repo = join(workspace, name);
-  mkdirSync(repo, { recursive: true });
-  await git(workspace, "init", "-q", "--bare", "-b", "main", origin);
-  await git(workspace, "init", "-q", "-b", "main", repo);
-  writeFileSync(join(repo, "base.txt"), "base\n");
-  await git(repo, "add", "-A");
-  await git(repo, "commit", "-qm", "base");
-  await git(repo, "remote", "add", "origin", origin);
-  await git(repo, "push", "-q", "origin", "main");
-  await git(repo, "branch", "topic");
-  return { repo, origin };
-}
-
-async function commitOnBranch(
-  repo: string,
-  branch: string,
-  file: string,
-  body: string,
-): Promise<void> {
-  const worktree = join(repo, `.fixture-${branch}`);
-  await git(repo, "worktree", "add", "-q", worktree, branch);
-  writeFileSync(join(worktree, file), body);
-  await git(worktree, "add", "-A");
-  await git(worktree, "commit", "-qm", `work on ${branch}`);
-  await git(repo, "worktree", "remove", "--force", worktree);
-}
-
-/** Commit directly on main, which the repo's own worktree has checked out. */
-async function commitOnMain(repo: string, file: string, body: string): Promise<void> {
-  writeFileSync(join(repo, file), body);
-  await git(repo, "add", "-A");
-  await git(repo, "commit", "-qm", `work on main: ${file}`);
-}
-
-async function landTopicNamed(repo: string, branch: string): Promise<void> {
-  await git(repo, "merge", "-q", "--no-ff", "-m", `land ${branch}`, branch);
-  await git(repo, "push", "-q", "origin", "main");
-}
-
-/** Merge `topic` into main and push, so the branch is genuinely landed. */
-function landTopic(repo: string): Promise<void> {
-  return landTopicNamed(repo, "topic");
-}
-
-/** A squash merge: main gets one new commit with topic's tree; topic's shas never land. */
-async function squashLandTopic(repo: string): Promise<void> {
-  await git(repo, "merge", "-q", "--squash", "topic");
-  await git(repo, "commit", "-qm", "squash topic");
-  await git(repo, "push", "-q", "origin", "main");
-}
-
-/** A landed topic checked out in a worktree named `<name>-tree`. */
-async function landedWithTree(ws: string, name: string): Promise<{ repo: string; tree: string }> {
-  const { repo } = await buildRepo(ws, name);
-  await commitOnBranch(repo, "topic", "t.txt", "topic\n");
-  await landTopic(repo);
-  const tree = join(ws, `${name}-tree`);
-  await git(repo, "worktree", "add", "-q", tree, "topic");
-  return { repo, tree };
-}
-
-async function privateRefs(repo: string): Promise<string> {
-  return (await git(repo, "for-each-ref", "--format=%(refname)", "refs/retire-branch/")).trim();
-}
-
-function shimDir(workspace: string, tag: string, binary: string, body: string): string {
-  const dir = join(workspace, `bin-${tag}`);
-  mkdirSync(dir, { recursive: true });
-  const path = join(dir, binary);
-  writeFileSync(path, `#!/bin/sh\n${body}\n`);
-  chmodSync(path, 0o755);
-  return dir;
-}
-
-function onPath(dir: string): Record<string, string> {
-  return { PATH: `${dir}:${process.env.PATH ?? ""}` };
-}
-
-/** A `git` shim: `arms` are case arms over "$*"; everything falls through to the real git. */
-function gitShim(workspace: string, tag: string, ...arms: string[]): Record<string, string> {
-  return onPath(
-    shimDir(
-      workspace,
-      tag,
-      "git",
-      [`case "$*" in`, ...arms, "esac", `exec "${REAL_GIT}" "$@"`].join("\n"),
-    ),
-  );
-}
-
-/** A `git` shim that fails ONE subcommand and execs the real git for everything else. */
-function gitFailingShim(workspace: string, tag: string, match: string): Record<string, string> {
-  return gitShim(workspace, tag, `  *"${match}"*) echo "shim: refusing ${match}" >&2; exit 1 ;;`);
-}
-
-/** Shell that runs `action` the Nth time it is reached, counted through marker files. */
-function onNth(marker: string, n: number, action: string): string {
-  const lines: string[] = [];
-  for (let i = 1; i <= n; i += 1) {
-    const file = i === 1 ? marker : `${marker}.${i}`;
-    const keyword = i === 1 ? "if" : "elif";
-    lines.push(`${keyword} [ ! -f "${file}" ]; then : > "${file}"${i === n ? `; ${action}` : ""}`);
-  }
-  lines.push("fi");
-  return lines.join("\n");
-}
-
-/** A git shim that runs `action` the Nth time `stash list` runs: after the landing gate, before the destruction. */
-function afterGates(
-  workspace: string,
-  tag: string,
-  n: number,
-  action: string,
-): Record<string, string> {
-  return gitShim(
-    workspace,
-    tag,
-    `  *"stash list"*)\n${onNth(join(workspace, `${tag}-done`), n, action)}\n;;`,
-  );
-}
-
-/** A git shim that runs `action` during the SECOND mainline fetch: the pre-destruction re-fetch. */
-function duringRefetch(workspace: string, tag: string, action: string): Record<string, string> {
-  return gitShim(
-    workspace,
-    tag,
-    `  *fetch*refs/retire-branch/*)\n${onNth(join(workspace, `${tag}-fetch`), 2, action)}\n;;`,
-  );
-}
-
-// --- the cases --------------------------------------------------------------
+const { scenario, rootless } = retireHarness();
 
 describe("retire-branch.mts landing gates", () => {
   scenario(
@@ -820,7 +460,7 @@ describe("retire-branch.mts landing gates", () => {
         old: {
           status: EXIT_BROKEN,
           stdout: lines(FETCH, BRANCH),
-          stderr: `${mergeCouldNotRun} exited 129 (${version}; 2.38 or newer is required): error: unknown option \`write-tree'`,
+          stderr: `${mergeCouldNotRun} exited 129 (${version}; 2.45 or newer is required): error: unknown option \`write-tree'`,
           branch: "unchanged",
           tree: "none",
         },
@@ -1053,7 +693,7 @@ describe("retire-branch.mts landing gates", () => {
   scenario(
     "REFUSE: a mainline rewritten while the gates ran is refused BEFORE the worktree is removed",
     async (ws) => {
-      const { repo, tree } = await landedWithTree(ws, "orderly");
+      const { repo, tree } = await topicInTree(ws, "orderly", "landed");
       const base = await rev(repo, "main~1");
       const other = join(ws, "orderly-other");
       await git(ws, "clone", "-q", (await git(repo, "remote", "get-url", "origin")).trim(), other);
@@ -1288,10 +928,10 @@ describe("retire-branch.mts landing gates", () => {
     const { repo } = await buildRepo(ws, "privateref");
     await commitOnBranch(repo, "topic", "t.txt", "unlanded\n");
     const refused = await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic"]);
-    const afterRefusal = await privateRefs(repo);
+    const afterRefusal = await fetchRefs(repo);
     await landTopic(repo);
     const ok = await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"]);
-    expect({ refused, afterRefusal, ok, afterSuccess: await privateRefs(repo) }).toEqual({
+    expect({ refused, afterRefusal, ok, afterSuccess: await fetchRefs(repo) }).toEqual({
       refused: {
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH),
@@ -1308,7 +948,7 @@ describe("retire-branch.mts landing gates", () => {
 
 describe("retire-branch.mts worktree gates", () => {
   scenario("REFUSE: a DIRTY worktree blocks the removal and the deletion", async (ws) => {
-    const { repo, tree } = await landedWithTree(ws, "dirty");
+    const { repo, tree } = await topicInTree(ws, "dirty", "landed");
     writeFileSync(join(tree, "scratch.txt"), "unsaved work\n");
     expect(
       await retire(ws, { repo, tree }, ["--repo-root", repo, "--branch", "topic", "--execute"]),
@@ -1347,7 +987,7 @@ describe("retire-branch.mts worktree gates", () => {
   );
 
   scenario("REFUSE: a LOCKED worktree is never removed", async (ws) => {
-    const { repo, tree } = await landedWithTree(ws, "locked");
+    const { repo, tree } = await topicInTree(ws, "locked", "landed");
     await git(repo, "worktree", "lock", "--reason", "on a USB stick", tree);
     expect(
       await retire(ws, { repo, tree }, ["--repo-root", repo, "--branch", "topic", "--execute"]),
@@ -1363,7 +1003,7 @@ describe("retire-branch.mts worktree gates", () => {
   scenario(
     "REFUSE: a stash on the branch blocks it, even though the worktree reads CLEAN",
     async (ws) => {
-      const { repo, tree } = await landedWithTree(ws, "stash");
+      const { repo, tree } = await topicInTree(ws, "stash", "landed");
       writeFileSync(join(tree, "t.txt"), "work in progress\n");
       await git(tree, "stash", "push", "-q", "-m", "wip");
       const cleanTree = (await git(tree, "status", "--porcelain", "-uall")).trim() === "";
@@ -1390,25 +1030,16 @@ describe("retire-branch.mts worktree gates", () => {
   );
 
   scenario("REFUSE: a live process with its cwd in the worktree blocks the removal", async (ws) => {
-    const { repo, tree } = await landedWithTree(ws, "writer");
-    // Killed by the pid captured at spawn, bounded, and self-terminating besides.
-    const parked = Bun.spawn(["sleep", "30"], {
-      cwd: tree,
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
-      timeout: 60_000,
-      killSignal: "SIGKILL",
-    });
+    const { repo, tree } = await topicInTree(ws, "writer", "landed");
+    const parked = park(tree);
     try {
-      await Bun.sleep(500);
       expect(
         await retire(ws, { repo, tree }, ["--repo-root", repo, "--branch", "topic", "--execute"]),
       ).toEqual({
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED),
         stderr: holdsWork("<ws>/writer-tree", [
-          "a live process has its cwd inside the worktree: pid <pid> (sleep) cwd <ws>/writer-tree",
+          "a live process has its cwd inside the worktree: pid <pid> (cat) cwd <ws>/writer-tree",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -1446,7 +1077,7 @@ describe("retire-branch.mts worktree gates", () => {
   );
 
   scenario("REHEARSE: without --execute every gate runs and nothing is destroyed", async (ws) => {
-    const { repo, tree } = await landedWithTree(ws, "rehearse");
+    const { repo, tree } = await topicInTree(ws, "rehearse", "landed");
     expect(await retire(ws, { repo, tree }, ["--repo-root", repo, "--branch", "topic"])).toEqual({
       status: EXIT_OK,
       stdout: lines(
@@ -1495,7 +1126,7 @@ describe("retire-branch.mts worktree gates", () => {
   );
 
   scenario("BROKEN: an lsof that answers nothing is exit 3, never an all-clear", async (ws) => {
-    const { repo, tree } = await landedWithTree(ws, "lsofbroken");
+    const { repo, tree } = await topicInTree(ws, "lsofbroken", "landed");
     // Exit 0 with no output: a shape a real lsof cannot produce.
     const env = onPath(shimDir(ws, "lsofbroken", "lsof", "exit 0"));
     const args = ["--repo-root", repo, "--branch", "topic", "--execute"];
@@ -1520,7 +1151,7 @@ describe("retire-branch.mts worktree gates", () => {
           BRANCH,
           LANDED,
           SKIPPED,
-          clean("<ws>/lsofbroken-tree"),
+          cleanUnproven("<ws>/lsofbroken-tree"),
           HELD,
           removed("<ws>/lsofbroken-tree"),
           DELETED,
@@ -1536,7 +1167,7 @@ describe("retire-branch.mts worktree gates", () => {
   scenario(
     "BROKEN: a PARTIAL lsof scan (non-zero exit with output) is not an all-clear",
     async (ws) => {
-      const { repo, tree } = await landedWithTree(ws, "lsofpartial");
+      const { repo, tree } = await topicInTree(ws, "lsofpartial", "landed");
       const env = onPath(
         shimDir(ws, "lsofpartial", "lsof", 'printf "p1\\ncsh\\nn/tmp\\n"\nexit 1'),
       );
@@ -1560,7 +1191,7 @@ describe("retire-branch.mts worktree gates", () => {
   scenario(
     "REFUSE: two worktrees holding one branch are never retired under each other",
     async (ws) => {
-      const { repo, tree } = await landedWithTree(ws, "twowt");
+      const { repo, tree } = await topicInTree(ws, "twowt", "landed");
       const second = join(ws, "twowt-b");
       await git(repo, "worktree", "add", "-q", "--force", second, "topic");
       expect({
@@ -1601,8 +1232,43 @@ describe("retire-branch.mts worktree gates", () => {
     });
   });
 
+  rootless(
+    "BROKEN: refs/stash standing over a reflog git cannot read is not an empty stash list",
+    async (ws) => {
+      const { repo, tree } = await topicInTree(ws, "stashlog", "landed");
+      writeFileSync(join(tree, "t.txt"), "draft\n");
+      await git(tree, "stash", "push", "-q", "-m", "wip");
+      const log = join(repo, ".git", "logs", "refs", "stash");
+      chmodSync(log, 0o000);
+      let listed: string;
+      let outcome: Outcome;
+      try {
+        // Control: git's own listing prints nothing and exits 0 over the unreadable log.
+        listed = await git(repo, "stash", "list");
+        outcome = await retire(ws, { repo, tree }, [
+          "--repo-root",
+          repo,
+          "--branch",
+          "topic",
+          "--execute",
+        ]);
+      } finally {
+        chmodSync(log, 0o644);
+      }
+      expect({ listed, ...outcome }).toEqual({
+        listed: "",
+        status: EXIT_BROKEN,
+        stdout: lines(FETCH, BRANCH, LANDED),
+        stderr:
+          "BROKEN: refs/stash exists but git stash list printed nothing; its reflog cannot be read - a stash list that failed to be read is not an empty stash list",
+        branch: "unchanged",
+        tree: "present",
+      });
+    },
+  );
+
   scenario("REFUSE: a stash survives a branch RENAME, caught by the at-tip signal", async (ws) => {
-    const { repo, tree } = await landedWithTree(ws, "stashrename");
+    const { repo, tree } = await topicInTree(ws, "stashrename", "landed");
     writeFileSync(join(tree, "t.txt"), "work in progress\n");
     await git(tree, "stash", "push", "-q", "-m", "wip");
     // The reflog subject still says "On topic"; name matching alone goes blind.
@@ -1690,7 +1356,8 @@ describe("retire-branch.mts worktree gates", () => {
             FETCH,
             "[branch] refs/heads/wip/a;b$(id) is at <sha2>",
             "[landed] by ancestry: wip/a;b$(id) is contained in <sha1>",
-            "[worktree] 1 ignored file(s) will be destroyed with the tree (list them with: git -C '<ws>/meta ;dir$(id)' status --porcelain -uall --ignored)",
+            "[worktree] 1 ignored entry(ies) will be destroyed with the tree, a nested repository counting once (list them with: " +
+              "git -C '<ws>/meta ;dir$(id)' -c core.ignoreCase=false -c core.fsmonitor=false status --porcelain -uall --ignore-submodules=none --ignored)",
             clean("<ws>/meta ;dir$(id)"),
             "[worktree] would remove <ws>/meta ;dir$(id) (add --execute)",
             "[delete] would delete refs/heads/wip/a;b$(id) at <sha2> (add --execute)",
@@ -1783,7 +1450,7 @@ describe("retire-branch.mts worktree gates", () => {
   );
 
   scenario("ALLOW: running from INSIDE the worktree being retired still completes", async (ws) => {
-    const { repo, tree } = await landedWithTree(ws, "insidewt");
+    const { repo, tree } = await topicInTree(ws, "insidewt", "landed");
     // --repo-root AND cwd are the worktree about to be removed: the real shape
     // of "I am standing in the branch I am retiring".
     expect({
@@ -1795,11 +1462,11 @@ describe("retire-branch.mts worktree gates", () => {
           cwd: tree,
         },
       )),
-      leftover: await privateRefs(repo),
+      leftover: await fetchRefs(repo),
     }).toEqual({
       status: EXIT_OK,
       stdout: lines(
-        "[anchor] --repo-root is inside the worktree being retired; the removal and the deletion run from <ws>/insidewt",
+        "[anchor] --repo-root is inside the worktree being removed; the removal and the steps after it run from <ws>/insidewt",
         allowWithTree("<ws>/insidewt-tree"),
       ),
       stderr: "",
@@ -1820,7 +1487,7 @@ describe("retire-branch.mts worktree gates", () => {
         ws,
         "postcond",
         `  *"update-ref"*"refs/heads/topic"*) : > "${marker}" ;;`,
-        `  *rev-parse*refs/heads/topic*) if [ -f "${marker}" ]; then echo "shim: cannot read the ref" >&2; exit 128; fi ;;`,
+        `  *show-ref*--exists*refs/heads/topic*) if [ -f "${marker}" ]; then echo "shim: cannot read the ref" >&2; exit 1; fi ;;`,
       );
       expect(
         await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"], {
@@ -1830,7 +1497,7 @@ describe("retire-branch.mts worktree gates", () => {
         status: EXIT_BROKEN,
         stdout: lines(FETCH, BRANCH, LANDED, NO_TREE, HELD),
         stderr:
-          "BROKEN: update-ref reported success but refs/heads/topic could not be re-read to confirm it (rev-parse refs/heads/topic exited 128: shim: cannot read the ref)",
+          "BROKEN: update-ref reported success but refs/heads/topic could not be re-read to confirm it (show-ref --exists refs/heads/topic exited 1: shim: cannot read the ref)",
         branch: "absent",
         tree: "none",
       });
@@ -1927,7 +1594,7 @@ describe("retire-branch.mts worktree gates", () => {
   scenario(
     "REFUSE: a worktree that SWITCHES branches while the gates run is not removed",
     async (ws) => {
-      const { repo, tree } = await landedWithTree(ws, "switched");
+      const { repo, tree } = await topicInTree(ws, "switched", "landed");
       await git(repo, "branch", "other", "main");
       // The first capture said this tree holds `topic`; it is then repurposed
       // before the pre-destruction re-capture.
@@ -1954,7 +1621,7 @@ describe("retire-branch.mts worktree gates", () => {
   scenario(
     "REFUSE: a process that ENTERS the worktree while the gates run blocks the removal",
     async (ws) => {
-      const { repo, tree } = await landedWithTree(ws, "entered");
+      const { repo, tree } = await topicInTree(ws, "entered", "landed");
       // The arrival happens on the second fetch (the pre-removal re-fetch), after
       // the first capture. The >/dev/null 2>&1 is load-bearing: a backgrounded
       // child inheriting the shim's pipes would block the fetch for the whole sleep.
@@ -1986,7 +1653,7 @@ describe("retire-branch.mts worktree gates", () => {
   scenario(
     "ALLOW: a real parent SHELL sitting in the worktree does not block its retirement",
     async (ws) => {
-      const { repo, tree } = await landedWithTree(ws, "parentshell");
+      const { repo, tree } = await topicInTree(ws, "parentshell", "landed");
       // A SHELL whose cwd is the worktree stays alive as the script's parent:
       // the process lsof actually reports in a real terminal.
       const result = await spawnText(
@@ -2010,7 +1677,7 @@ describe("retire-branch.mts worktree gates", () => {
       }).toEqual({
         status: EXIT_OK,
         stdout: lines(
-          "[anchor] --repo-root is inside the worktree being retired; the removal and the deletion run from <ws>/parentshell",
+          "[anchor] --repo-root is inside the worktree being removed; the removal and the steps after it run from <ws>/parentshell",
           FETCH,
           BRANCH,
           LANDED,
@@ -2031,7 +1698,7 @@ describe("retire-branch.mts worktree gates", () => {
   scenario(
     "REFUSE: a worktree that COMMITS while the gates run is not removed on an expired reading",
     async (ws) => {
-      const { repo, tree } = await landedWithTree(ws, "committed");
+      const { repo, tree } = await topicInTree(ws, "committed", "landed");
       // Without the tip re-check the tree is removed and the pinned deletion
       // then refuses: a run that ends in a refusal having destroyed something.
       // The commit is built here and only the ref moves inside the shim: the
@@ -2063,7 +1730,7 @@ describe("retire-branch.mts worktree gates", () => {
   scenario(
     "REFUSE: work appearing DURING the final fetch is caught by the re-capture",
     async (ws) => {
-      const { repo, tree } = await landedWithTree(ws, "latework");
+      const { repo, tree } = await topicInTree(ws, "latework", "landed");
       // A file written during the pre-removal fetch leaves a tree that still
       // holds the right branch at the right tip with no live writer.
       const env = duringRefetch(ws, "latework", `echo late > "${tree}/unsaved.txt"`);
@@ -2096,7 +1763,7 @@ describe("retire-branch.mts worktree gates", () => {
     {
       id: "under --no-writer-check",
       extra: ["--no-writer-check"],
-      stdout: (tree) => lines(FETCH, BRANCH, LANDED, SKIPPED, clean(tree), HELD),
+      stdout: (tree) => lines(FETCH, BRANCH, LANDED, SKIPPED, cleanUnproven(tree), HELD),
     },
   ];
   for (const row of midProbeMoves) {
@@ -2104,7 +1771,7 @@ describe("retire-branch.mts worktree gates", () => {
       `REFUSE: a branch that moves DURING the final probes is caught by the last tip re-read: ${row.id}`,
       async (ws) => {
         const name = row.extra.length === 0 ? "movedmid" : "waiver";
-        const { repo, tree } = await landedWithTree(ws, name);
+        const { repo, tree } = await topicInTree(ws, name, "landed");
         const elsewhere = await rev(repo, "main");
         // `stash list` runs once per worktree judgement; the second is inside the
         // final one, after that pass's opening tip check.
@@ -2133,91 +1800,4 @@ describe("retire-branch.mts worktree gates", () => {
       },
     );
   }
-});
-
-describe("retire-branch.mts usage", () => {
-  const usageCases: Array<{ id: string; args: string[]; reason: string }> = [
-    { id: "a flag without a value", args: ["--branch"], reason: "--branch needs a value" },
-    {
-      id: "a value that is really the next flag",
-      args: ["--branch", "--execute"],
-      reason: "--branch needs a value",
-    },
-    { id: "no branch at all", args: ["--execute"], reason: "--branch is required" },
-    {
-      id: "an unknown option",
-      args: ["--branch", "topic", "--nope"],
-      reason: "unknown option: --nope",
-    },
-    {
-      id: "branch and mainline naming the same ref",
-      args: ["--branch", "main", "--mainline", "main", "--execute"],
-      reason:
-        "--branch and --mainline are both 'main'; that would judge the mainline against itself and then delete it",
-    },
-  ];
-  for (const row of usageCases) {
-    scenario(`USAGE: ${row.id}`, async (ws) => {
-      const { repo } = await buildRepo(ws, "usage");
-      expect(
-        await retire(ws, { repo, branch: "main" }, ["--repo-root", repo, ...row.args]),
-        row.id,
-      ).toEqual({
-        status: EXIT_USAGE,
-        stdout: "",
-        stderr: `${row.reason}\n\n${USAGE}`,
-        branch: "unchanged",
-        tree: "none",
-      });
-    });
-  }
-});
-
-/** The offset just past the `)` closing a call whose arguments open at `start`. */
-function closeOfCall(code: string, start: number): number {
-  let depth = 1;
-  let end = start;
-  while (end < code.length && depth > 0) {
-    const char = code[end];
-    if (char === "(") depth += 1;
-    else if (char === ")") depth -= 1;
-    end += 1;
-  }
-  return end;
-}
-
-describe("retire-branch.mts process discipline", () => {
-  const source = MODULES.map((file) => readFileSync(file, "utf-8")).join("\n");
-  // Whole-line comments are dropped first: the script explains the `jobs -p`
-  // trap in prose, and a guard that fired on its own explanation would have to
-  // be weakened to pass.
-  const code = source
-    .split("\n")
-    .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
-    .join("\n");
-
-  test("never asks a shell which jobs are running", () => {
-    // `jobs -p` is empty in a non-interactive shell, so a cleanup loop built on
-    // it kills nothing while reporting success.
-    expect({
-      jobsLookup: /\bjobs\s+-p\b/.test(code),
-      entry: code.includes("function retire(options: Options)"),
-    }).toEqual({ jobsLookup: false, entry: true });
-  });
-
-  test("every spawn carries an explicit timeout", () => {
-    // Each call site is scanned to its own closing paren: counting `timeout:`
-    // lines against spawn sites would miss inline options and could be
-    // satisfied by another call's timeout.
-    const sites = [...code.matchAll(/spawnSync\(/g)];
-    const unbounded: number[] = [];
-    for (const site of sites) {
-      const start = (site.index ?? 0) + site[0].length;
-      const end = closeOfCall(code, start);
-      if (!code.slice(start, end).includes("timeout:")) {
-        unbounded.push(code.slice(0, site.index ?? 0).split("\n").length);
-      }
-    }
-    expect({ sites: sites.length > 0, unbounded }).toEqual({ sites: true, unbounded: [] });
-  });
 });

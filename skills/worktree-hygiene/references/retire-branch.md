@@ -34,7 +34,7 @@ The branch's shas never reach the mainline, so ancestry refuses every landed bra
 - **The tip's own tree, exit 0:** landed. The branch carries nothing the mainline lacks.
 - **Another tree, exit 0:** refused, naming the paths (`git diff --name-only` between the two trees).
 - **A tree, exit 1:** refused, a conflict, naming the conflicted paths (a directory rename split names none).
-- **No tree, or exit >= 2:** exit 3. merge-tree's "not something we can merge" is also a 1, and `--write-tree` needs git 2.38.
+- **No tree, or exit >= 2:** exit 3; merge-tree's "not something we can merge" is also a 1. `--write-tree` needs git 2.38; the script's floor is 2.45, for `for-each-ref --include-root-refs` (`rev-parse --show-ref-format` is 2.44, `show-ref --exists` 2.43).
 
 The per-path diff it replaced compared each path the branch changed against the mainline tip, so a later mainline commit to one of those files refused a landed branch (one sentence another PR changed in a file this one had edited). The merge asks the right question: does the mainline already hold everything the branch adds?
 
@@ -64,6 +64,8 @@ A failed deletion is classified:
 
 A dangling symref left where the branch was makes `show-ref` answer like a missing ref, so the postcondition also asks `symbolic-ref` before believing an absence.
 
+A tree in the middle of rebasing or bisecting the branch holds it, wherever its HEAD points now, as does one whose `rebase --update-refs` will move the branch: git's own `branch -d` guard reads the operation's `head-name`, `BISECT_START`, and `update-refs`, and so does the holder scan. That tree is judged like any holder, and its operation in progress refuses.
+
 ## Every gate runs before the removal, two re-checks after it
 
 The first capture happens, then a fetch. In that window the tree can switch branches, commit, acquire work or a stranger, and a refusal AFTER the removal would leave a run that ends in a refusal having destroyed something.
@@ -78,6 +80,42 @@ So under `--execute` the order is fixed:
 
 Nothing between the removal and the deletion touches the network. The only refusals possible after the removal are the two re-checks: the holder re-scan (step 4) and the lease itself (step 5).
 
-The rules the capture enforces are [the worktree removal rules in SKILL.md](../SKILL.md#removing-a-worktree). A live-writer probe that cannot run (lsof missing, partial, or answering nothing) is exit 3, and `--no-writer-check` waives that one probe only.
+The capture is the `--worktree` form's gate too ([Removing a Worktree in SKILL.md](../SKILL.md#removing-a-worktree)). A live-writer probe that cannot run (lsof missing, partial, or answering nothing) is exit 3, and `--no-writer-check` waives that one probe only.
 
 The run's own ancestors (the invoking shell) are exempt from that probe, on the assumption that a foreground invocation's parents are waiting on it. A run backgrounded from a shell that keeps working in the tree defeats the assumption, so invoke it in the foreground.
+
+## A removed tree takes its HEAD and reflog with it
+
+A worktree's HEAD and its reflog live in the tree's private git dir, which `git worktree remove` deletes. A commit reachable through that HEAD alone is left for garbage collection. So the `--worktree` form refuses a HEAD that no branch, tag, or remote-tracking ref reaches (`git for-each-ref --contains`), and names the refs that do.
+
+The probe runs from the surviving tree, never from inside the one being removed. A per-worktree ref (`refs/worktree/*`), or a branch symbolic to one, resolves differently inside the tree and dies with it, so read from inside it would anchor nothing. A tree on a branch passes by that branch.
+
+The private refs themselves (`refs/worktree/*`, `refs/rewritten/*`, `refs/bisect/*`, and a root ref of the tree's own such as a hand-made `SAVED_HEAD`) die with the tree too: one holding a commit no direct ref reaches, or holding no commit at all, refuses.
+
+One holding an annotated tag is the exception: the tag object is the annotation, so it refuses unless a direct ref outside the tree points at that object itself, whatever it peels to. A symbolic ref keeps nothing, and anchoring the commit alone loses the annotation.
+
+`ORIG_HEAD` is undo history like the reflog, written by most resets and by a checked-out `worktree add`, and is not protected; nor is a root ref outside git's own grammar (uppercase, `-` and `_`, ending in `_HEAD`), which `for-each-ref` cannot list in either backend.
+
+No fetch sits between the capture and the removal, so the form judges once, immediately before removing. The writer probe is its first read. After HEAD, its anchors, and the private refs are re-read, every working-tree measurement runs again as the last reads, ending in a closing ref listing that must still show the pinned HEAD, the same private refs, and each anchor at the same object.
+
+## Every read in the tree must answer for the tree
+
+A stale registered path can hold a foreign clone, or a sibling tree moved onto it, and a per-worktree `core.worktree` can point every command at another directory. Each answers for itself, cleanly. So before anything is measured, the tree's git dir must be its own registration and its top level must be the tree, or the run is exit 3.
+
+The operation markers that are refs (`MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, and a notes merge's `NOTES_MERGE_PARTIAL` and `NOTES_MERGE_REF`) are asked of git by exact name (`show-ref --exists`): git knows where its backend keeps each, an unreadable one is exit 3 rather than absent, and a branch of the same name is not it.
+
+The ref format comes from `rev-parse --show-ref-format`, not from a config value a per-worktree file can claim. An empty anchor listing is checked against the table directory under reftable and the loose ref directories otherwise.
+
+## The capture refuses every entry
+
+The capture is a fresh `git status --porcelain -uall` read in the tree on every run: a stale report's count cannot tell new files from a removal's own deletions, and codes can. Every entry refuses, the keepalive marker included, and another actor's removal in progress shows as `D` entries.
+
+The read is case-sensitive (`-c core.ignoreCase=false`: with `core.ignoreCase=true` on a case-sensitive filesystem, git folds an untracked `F` into a tracked `f`), and native too when git folds case, since a negated ignore pattern can match a differently cased name only case-folded. A file both readings miss, folded into a tracked name and ignored only case-sensitively, is asked of the native rules (`check-ignore --no-index`): one they keep is untracked.
+
+The removal's own check runs case-sensitive and skips entries flagged `assume-unchanged` or `skip-worktree`, so the capture's measurements run twice: once for the verdict, and again as the last reads before the removal; a write between the two refuses. After the second, only that check stands.
+
+Any option value, or the current directory when it supplies the default `--repo-root`, that holds U+FFFD is a usage error: the runtime puts that character where a byte could not be decoded, so it would match a sibling path or ref spelled with it.
+
+Nothing is disposable, so an actor deletes its marker before the removal, and a tree the capture passes loses no tracked edit the index can show: a flagged entry is compared by its bytes, an unflagged one believed as status reports it, and its commits stay on their ref.
+
+The ignored count comes from a second read, since plain status omits ignored files, and it keeps `-uall` beside `--ignored`, since `--ignored` alone does not override a `status.showUntrackedFiles=no` config. A registered worktree nested inside the tree refuses the removal: the directory goes with its parent, whatever the nested tree's own lock or status says.
