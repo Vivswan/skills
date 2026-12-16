@@ -81,12 +81,15 @@ What the block reads, and why:
 
 ## Babysit to Comment Convergence
 
-An open PR is live work until it merges. Bot reviewers (e.g. Copilot code review) and humans leave comments on every push. Per PR, loop until quiescent:
+An open PR is live work until it merges. One topic, one PR. Related work found mid-flight joins the open PR, and a second PR needs a reason beyond its subject line.
 
-1. Every push gets its CI verdict through the PR subscription (Companion Gates, below).
+Bot reviewers (e.g. Copilot code review) and humans leave comments on every push. Per PR, loop until quiescent:
+
+1. Every push gets its CI verdict through the PR subscription (Companion Gates, below). Where CI minutes are metered or scarce, the latest head's verdict stands for the pushes it superseded.
 2. When a review lands, triage EVERY comment the same cycle it appears, never batched:
    - A valid finding is fixed in that same round.
    - An invalid or not-valid-here comment gets a reply stating why, and its thread resolved. A comment with nothing to answer (praise, a restated diff) is resolved without one.
+   - Anything else a round turns up is built now, stacked now (a stacked PR on this branch), or parked as a task or an issue with the owner's word. A confirmed library candidate is already a task by the Companion Gates rule below. A "follow-up" line in a report or a body is none of these.
 3. Before the fix push, the body gets the per-round edit the `/pr-and-issue-discipline` skill defines: edit in place, overwrite counts, re-run the size check.
 4. A fix push restarts the loop: new CI watch, re-gate on the changed content, and the bot may re-review.
 
@@ -135,11 +138,19 @@ Production shape of one round:
 
 - **After every push, the PR stays subscribed and the CI verdict arrives as a message.** Where installed, the `/watch-github` skill defines the subscription. A MERGE is judged on the PR's merge commit, which the mainline branch target reports as its new tip. After `gh pr merge`, `git rev-parse HEAD` still names the topic tip, and the squash or merge commit exists only on the mainline.
 - **Before anything lands, an independent review that can block the landing.** It is scoped to the exact content being landed, never the working tree: the branch or PR diff (`base...HEAD`) once committed, the staged diff before that. Where installed, the `/rubber-duck-review` skill defines that review and its convergence.
-- **The gate reads the body for the library line.** A diff that adds, moves, touches, reuses, or depends on a library-shaped category (the list the `/code-standards` skill's `references/design.md` owns) is refused unless `## How` (`## Reasoning` in the measured shape; the landing report with no PR) carries the `**Library:**` bullet in a shape the `/pr-and-issue-discipline` skill names: a library plus what it covers, or the search plus why nothing fits.
+- **The gate reads the body for the library line.** A diff that adds, moves, touches, reuses, or depends on a library-shaped category (the list the `/code-standards` skill's `references/design.md` owns) is refused unless the mechanism section carries the `**Library:**` bullet in a shape the `/pr-and-issue-discipline` skill names: a library plus what it covers, or the search plus why nothing fits.
+
+  The mechanism section is `## How` (`## Reasoning` in the measured shape; the landing report with no PR) or, where a repository's own template or convention governs the body, the section it uses for the mechanism, or, in a body with no sections, the lines beside the mechanism.
 - **A confirmed library the gate or a reviewer names becomes a follow-up task** (an issue or the session's task list) or is done in the PR, never a recorded-not-built line. A large library or an unclear fit is the owner's question first, and the task follows their answer.
 - **Local runs before a push are targeted.** The typecheck, where the language has one, plus the tests the change and its proof touch, with an explicit timeout on a long run, and a process stopped by the PID you spawned, never by pattern. The full suite and the lint-plus-build sweep are CI's to judge, never run locally when CI runs them anyway.
 - **The pre-commit hook is a check-only gate:** what it may and may not do is the `/code-standards` skill's "Hooks check, never commit" standard.
-- **Where CI minutes are metered or scarce** (for example a private repository on a metered plan), the full check runs locally once before the push instead. Not sure which kind it is, ask the user, or the lead when one briefed you.
+- **CI tiers.** A repository keeps three:
+  - pre-commit: static checks
+  - push CI: the essential gate, minutes, not tens of minutes
+  - a schedule: the heavy tier, end to end and matrices
+- **Where CI minutes are metered or scarce** (for example a private repository on a metered plan), the full check runs locally once before the push instead, the one exception to targeted local runs. Pushes batch: one push per review round, not one per commit, while triage itself stays per cycle (step 2 of the babysit loop). The CI tiers above stay as they are.
+
+  A superseded head's run is cancelled unless it builds an artifact (an image, a cache) a later run reuses. The verdict that counts is the latest head's, and the subscription still delivers it. Not sure which kind of repository it is, ask the user, or the lead when one briefed you.
 
 ## Line Accounting Before Landing
 
