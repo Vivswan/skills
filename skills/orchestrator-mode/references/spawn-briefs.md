@@ -23,8 +23,11 @@ OWNER'S STANDING RULES (verbatim at the top of every brief)
   static gates (typecheck, lint, docs check, smoke, validate) before pushing.
 - Caps: 256 characters per code line, 70 words per Markdown paragraph, 3200 lines per test file.
   Skill scripts are .mts run with bun. No node_modules, nothing generated in git.
-- PII grep over the diff, the commit message, and the PR text with the session's needle file prints
-  nothing.
+- The `/pr-landing-discipline` skill's PII script over the diff, the commit message, and the PR
+  text with the session's needle file exits 0. Exit 1 is hits to read, each dismissed only as
+  that page allows and named in the report. Exit 2 or 3 is a run that read nothing, and neither
+  passes. A binary file its summary counts, or a replacement it lists under `none from`, is read
+  by eye, the replacement against its old file, before the gate clears.
 - Never touch the owner's configs: no ~/.codex, no ~/.claude settings, no dotfile of theirs.
 - No CI watcher of your own: the lead's daemon watches every PR. Read back every write (push, reply,
   resolve). A thread reply counts only when its review state is COMMENTED, not PENDING.
@@ -116,6 +119,8 @@ Every brief includes:
 17. **The PII step, in every gate brief (the landing-gate review and any reviewer the lead spawns).** The gate greps the frozen content's added lines, the commit messages, the PR title and body, and the review replies with the session's needle file, per the `/pr-landing-discipline` skill's READY check.
 
     The needle file holds the real identifiers of the user and of anyone whose machine or accounts the session touches plus, when the change replaces a fixture measured from real data, every full-precision ratio and 4+ digit integer of the old file.
+
+    With the `/pr-landing-discipline` skill's script, `--fixture` names the replaced fixture and adds those figures itself, so the needle file's own copy of them is optional.
 
     The lead writes the needle file once at session start, outside the repository (`/tmp/fleet-<sessionId>/pii-needles.txt`), and the brief names its path. A provenance comment naming real data on a fixture is a finding whose fix is a hand-written fixture.
 
@@ -338,8 +343,11 @@ OWNER'S STANDING RULES (verbatim at the top of every brief)
   static gates (typecheck, lint, docs check, smoke, validate) before pushing.
 - Caps: 256 characters per code line, 70 words per Markdown paragraph, 3200 lines per test file.
   Skill scripts are .mts run with bun. No node_modules, nothing generated in git.
-- PII grep over the diff, the commit message, and the PR text with the session's needle file prints
-  nothing.
+- The `/pr-landing-discipline` skill's PII script over the diff, the commit message, and the PR
+  text with the session's needle file exits 0. Exit 1 is hits to read, each dismissed only as
+  that page allows and named in the report. Exit 2 or 3 is a run that read nothing, and neither
+  passes. A binary file its summary counts, or a replacement it lists under `none from`, is read
+  by eye, the replacement against its old file, before the gate clears.
 - Never touch the owner's configs: no ~/.codex, no ~/.claude settings, no dotfile of theirs.
 - No CI watcher of your own: the lead's daemon watches every PR. Read back every write (push, reply,
   resolve). A thread reply counts only when its review state is COMMENTED, not PENDING.

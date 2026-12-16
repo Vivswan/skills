@@ -34,50 +34,38 @@ Fully green counts EVERY check on the PR, required or not, and on every PR in it
 
 READY also requires that nothing the PR publishes carries PII. The title, body, commit messages, added lines of the diff, and review, issue, and CI comments tell a reader nothing about who the author is, how they work, or how their machine is set up. The `/pr-and-issue-discipline` skill's redaction rule owns the definition, the substitutes, and the contract exception.
 
-The grep below catches identifiers and the figures of a replaced real-data fixture. A quoted real configuration, log, or transcript is the review's read, and a blocking finding. The check reads all of it from the PR itself, never from local HEAD, and greps with a needle file of fixed strings:
+`scripts/pii-grep.mts` reads all of it from the PR itself, never from local HEAD, and greps it with a needle file of fixed strings, one per line. The needle file lives outside the repository, never in a worktree or a commit, and goes when the session ends. `bun "<skill-dir>/scripts/pii-grep.mts" --help` lists its forms, flags, output, and exits.
 
-- **The author's real identifiers**, one per line, every spelling the author has published under. The six below are placeholders for the name, employer, login, username, email, and machine name.
-- **The provenance phrases** a real-data fixture carries (`measured from`, `real logs`).
-- **When the PR replaces a fixture that was measured from real data:** every full-precision ratio and every integer of 4+ digits in the whole OLD file, so the old figures cannot ride into the new fixture, the body, or a comment.
-
-The OLD file is read from the repository's API at the PR's merge base: the compare endpoint names it, and the contents endpoint serves the file there. So nothing is fetched locally, and a retained figure is a needle too.
-
-```sh
-n=<pr number>; out="$(mktemp)"; diff="$(mktemp)"; shas="$(mktemp)"; old="$(mktemp)"; needles="$(mktemp)"
-fixture='<path/to/replaced-fixture.json>'   # only when a real-data fixture is being replaced; with none, drop this line and every line that uses $fixture, $mb, $old, or $head
-printf '%s\n' 'Real Name' 'ExampleCorp' 'real-login' 'realuser' 'real.name@example.net' 'MacBook-Pro' 'measured from' 'real logs' > "$needles"
-head="$(gh pr view "$n" --json headRefOid -q .headRefOid)" &&
-mb="$(gh api "repos/{owner}/{repo}/compare/$(gh pr view "$n" --json baseRefOid -q .baseRefOid)...$head" -q .merge_base_commit.sha)" &&
-gh api -H 'Accept: application/vnd.github.raw+json' "repos/{owner}/{repo}/contents/$fixture?ref=$mb" > "$old" &&
-{ grep -oE '[0-9]+\.[0-9]{3,}|[0-9]{4,}' "$old" >> "$needles" || test $? -eq 1; } &&   # no distinctive figure in the old file adds no needles and is not a stop; exit 2 (a read error) is
-gh api -H 'Accept: application/vnd.github.raw+json' "repos/{owner}/{repo}/contents/$fixture?ref=$head" > "$out" &&
-gh api --paginate "repos/{owner}/{repo}/pulls/$n/commits" -q '.[].sha' > "$shas" &&
-test "$(wc -l < "$shas")" -eq "$(gh api "repos/{owner}/{repo}/pulls/$n" -q .commits)" &&   # the listing stops at 250 commits; a short list is a stop, not a sample
-xargs -I{} gh api -H 'Accept: application/vnd.github.diff' "repos/{owner}/{repo}/commits/{}" < "$shas" > "$diff" &&
-{ gh pr view "$n" --json title,body -q '.title, .body' &&
-  gh api --paginate "repos/{owner}/{repo}/pulls/$n/commits" -q '.[].commit.message' &&
-  sed -n '/^+/p' "$diff" &&
-  gh api --paginate "repos/{owner}/{repo}/pulls/$n/reviews" -q '.[].body' &&
-  gh api --paginate "repos/{owner}/{repo}/pulls/$n/comments" -q '.[].body' &&
-  gh api --paginate "repos/{owner}/{repo}/issues/$n/comments" -q '.[].body' &&
-  xargs -I{} gh api --paginate "repos/{owner}/{repo}/commits/{}/comments" -q '.[].body' < "$shas"; } >> "$out" &&
-  { grep -n -i -F -f "$needles" "$out"; echo "grep exit $?"; }
-rm -f "$out" "$diff" "$shas" "$old" "$needles"
+```bash
+bun "<skill-dir>/scripts/pii-grep.mts" --pr 42 --repo example-org/example \
+  --needles /tmp/pii-needles.txt --fixture tests/fixtures/profile.json
 ```
 
-`grep exit 1` is clean. `grep exit 0` lists the hits, each read before it is called. The permitted matches are the ones the `/pr-and-issue-discipline` skill's `references/redaction.md` lists under what stays.
+The `--pr` form needs gh 2.97 or later: its raw reads ask gh for escape sequences, a flag older versions lack.
 
-A 4+ digit needle that coincides with a year, a sha fragment, or a port in an unrelated line is dismissed with that reading named. Every other hit is a blocking finding. A hit on a provenance phrase is a finding against the fixture it describes, whose fix is a hand-written fixture.
+Exit 0 is clean for everything the script read, and the PR may flip once any binary file the summary counts as not read is read by eye at the commit it names; exit 1 holds it and lists the hits, one `<where>:<line>: <text>` per line and each read before it is called; exit 3 means a read failed and the run says nothing about the PR.
 
-No `grep exit` line means a read failed somewhere in the chain, and the run says nothing about the PR. A wrong fixture path is a 404, and a cut-off read is a nonzero exit. A commit listing shorter than the PR's commit count fails its `test`, and `xargs` exits nonzero when any commit read fails.
+The needle file carries:
 
-An old fixture with no figure the fingerprint pattern matches adds no needles. The replacement is then read by eye against the old file, since the grep has nothing distinctive to look for.
+- **The author's real identifiers**, one per line, every spelling the author has published under: the name, employer, login, username, email, and machine name.
+- **The provenance phrases** a real-data fixture carries: the words that say a figure was measured or recorded from a real session or log. The `/orchestrator-mode` skill's `references/fleet-monitor.md` lists the two literal strings, at `skills/orchestrator-mode/references/fleet-monitor.md` in this repository for an installation of this skill alone.
 
-What the block reads, and why:
+`--fixture` names a real-data fixture the PR replaces, one flag per replaced fixture, and is left out otherwise. Each old file at the merge base adds every full-precision ratio and 4+ digit integer to the needles, and each whole new file at the head is read, so an old figure cannot ride into the new fixture, the body, or a comment.
+
+An old file with no such figure adds no needles, and the replacement is read by eye against it.
+
+What the script reads, and why:
 
 - **Every commit's own added lines**, never only the net diff. A fixture added in one commit and deleted in the next is still published by the first, and a rebase or merge-commit landing keeps both. Added lines only, because the removed lines of a PR that redacts PII carry the PII by definition.
-- **The whole new fixture at the PR head**, not just its changed lines. An old figure kept unchanged in the replacement is exactly the ride-through the fingerprints exist to catch.
+- **The whole new fixture at the PR head**, not just its changed lines. An old figure kept unchanged in the replacement is exactly the ride-through the figures exist to catch.
 - **Every comment: review, issue, and commit comments, CI comments included.** A CI comment that carries a figure derived from real data is a finding against the check that posted it, not only against the PR.
+
+The permitted matches are the ones the `/pr-and-issue-discipline` skill's `references/redaction.md` lists under what stays. Two readings dismiss a hit, each named in the dismissal, and every other hit is a blocking finding:
+
+- **A figure's coincidence:** a 4+ digit needle that is a year, a sha fragment, or a port in an unrelated line.
+- **An encoding coincidence:** a hit at line 0 on anything read whole as UTF-16 (a file, the title, a body, a comment, a message) whose own bytes are UTF-8 text, two ASCII bytes read as one CJK code unit, once that text read in its own encoding holds no needle.
+
+A hit on a provenance phrase is a finding against the fixture it describes, whose fix is a hand-written fixture. A quoted real configuration, log, or transcript is the review's read, and a blocking finding.
 
 ## Babysit to Comment Convergence
 
