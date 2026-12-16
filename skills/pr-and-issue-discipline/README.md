@@ -22,7 +22,7 @@
 - **Review rounds replace, never append.**
   - A fix edits the existing How (or Reasoning) or Proof bullet. A count is overwritten with the latest total.
   - No line says which round produced it.
-  - The part-one word count is re-run after every round and before the flip.
+  - `scripts/body-size.mts` re-counts part one after every round and before the flip.
   - An agent that believes the cap must break asks the user rather than deciding alone.
 - **Release-please reads the body.** In a release-please repository, a merge that must carry Conventional Commit footers closes `Technical details` with a commit-override block.
   - Release-please reads it from the merged PR's body in place of the squash message, so the marker words appear nowhere else in the body.

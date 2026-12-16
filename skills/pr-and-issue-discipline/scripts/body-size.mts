@@ -1,0 +1,281 @@
+#!/usr/bin/env bun
+// The size check of /pr-and-issue-discipline: the words of a PR body's part one,
+// the prose a human reads above the <details> tag, against the shape's cap.
+// Fenced blocks and HTML comments are not prose, and a word is a token between
+// blanks with a letter or digit, so `##`, `-`, and `|` are not words. A body that
+// cannot be read exits 3: a gate chained on this command never counts a missing
+// body as 0.
+//
+// The scanner is the awk block this script replaced, line by line: a fence marker
+// is three or more backticks or tildes at the line's start, a closer is the marker
+// alone, and a comment runs from `<!--` to the next `-->`, found by position, never
+// by a pattern over the comment's text.
+
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { basename } from "node:path";
+import { parseArgs } from "node:util";
+
+const CAP_WORDS = 150;
+const CAP_WORDS_MEASURED = 200;
+
+const EXIT_OVER = 1;
+const EXIT_USAGE = 2;
+const EXIT_UNREADABLE = 3;
+
+const SELF = basename(import.meta.path);
+
+const USAGE = [
+  `usage: ${SELF} [--pr <n> [--repo <[host/]owner/repo>] | --file <path>] [--measured]`,
+  "counts the words of a PR body's part one: the prose above the line that opens with <details>,",
+  "outside fenced blocks and HTML comments. A word is a token between spaces or tabs with a letter",
+  "or digit, so `##`, `-`, and `|` are not words. Without such a line the whole body is part one.",
+  "",
+  "A fence opens on a line starting with three or more backticks or tildes and closes on a line",
+  "of at least as many of the same character and nothing else. Inside an HTML comment, fence",
+  "markers and tags are comment text. The prose after the comment's closer counts.",
+  "",
+  "  --pr <n>                    read the body of pull request n through gh pr view",
+  "  --repo <[host/]owner/repo>  the repository of --pr (default: gh's own selection)",
+  "  --file <path>               read the body from a file",
+  "  neither                     read the body from stdin",
+  `  --measured                  the measured shape's cap, ${CAP_WORDS_MEASURED} words (default: ${CAP_WORDS})`,
+  "  --help, -h                  print this block",
+  "prints: one line with the count, the cap, and the line where part one ends",
+  "exits: 0 at or under the cap",
+  "       1 over the cap",
+  "       2 usage",
+  "       3 the body could not be read: a missing file, a failed gh read, a reply with no body",
+].join("\n");
+
+const FLAGS = {
+  pr: { type: "string" },
+  repo: { type: "string" },
+  file: { type: "string" },
+  measured: { type: "boolean" },
+  help: { type: "boolean", short: "h" },
+} as const;
+
+const PR_NUMBER = /^[1-9][0-9]*$/;
+const REPO_SLUG = /^[^\s/]+\/[^\s/]+(?:\/[^\s/]+)?$/;
+
+const FENCE_MARKER = /^(`{3,}|~{3,})/;
+const FENCE_ONLY = /^(`+|~+) *$/;
+const COMMENT_OPEN = "<!--";
+const COMMENT_CLOSE = "-->";
+const BLANKS = /[ \t]+/;
+const WORD = /[\p{Letter}\p{Decimal_Number}]/u;
+
+type Flags = ReturnType<typeof parseArgs<{ options: typeof FLAGS }>>["values"];
+
+type Source =
+  | { readonly kind: "pr"; readonly number: number; readonly repo: string | undefined }
+  | { readonly kind: "file"; readonly path: string }
+  | { readonly kind: "stdin" };
+
+interface Options {
+  readonly source: Source;
+  readonly cap: number;
+}
+
+type Mode =
+  | { readonly kind: "prose" }
+  | { readonly kind: "comment" }
+  | { readonly kind: "fence"; readonly char: string; readonly length: number };
+
+interface Prose {
+  readonly text: string;
+  readonly opensComment: boolean;
+}
+
+/**
+ * What the count read: the words of part one, and the line it ended on, which is the
+ * `<details>` tag's line or the body's last line when it has none.
+ */
+export interface Measure {
+  readonly words: number;
+  readonly endLine: number;
+  readonly boundary: "details" | "end";
+}
+
+function usage(message: string): never {
+  console.error(`${SELF}: ${message}\n\n${USAGE}`);
+  process.exit(EXIT_USAGE);
+}
+
+function unreadable(message: string): never {
+  console.error(`${SELF}: ${message}`);
+  process.exit(EXIT_UNREADABLE);
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function readFlags(argv: readonly string[]): Flags {
+  try {
+    return parseArgs({ args: [...argv], options: FLAGS, allowPositionals: false, strict: true })
+      .values;
+  } catch (error) {
+    usage(describe(error));
+  }
+}
+
+function optionsOf(flags: Flags): Options {
+  const { pr, repo, file, measured } = flags;
+
+  if (pr !== undefined && file !== undefined) {
+    usage("--pr and --file are two input forms; give one");
+  }
+
+  if (file === "") usage("--file needs a path");
+
+  if (pr !== undefined && !PR_NUMBER.test(pr)) {
+    usage(`--pr needs a pull request number, got '${pr}'`);
+  }
+
+  if (repo !== undefined && pr === undefined) usage("--repo goes with --pr");
+
+  if (repo !== undefined && !REPO_SLUG.test(repo)) {
+    usage(`--repo needs [host/]owner/repo, got '${repo}'`);
+  }
+
+  const cap = measured === true ? CAP_WORDS_MEASURED : CAP_WORDS;
+  if (file !== undefined) return { source: { kind: "file", path: file }, cap };
+  if (pr !== undefined) return { source: { kind: "pr", number: Number(pr), repo }, cap };
+  return { source: { kind: "stdin" }, cap };
+}
+
+function bodyOf(reply: string, pr: number): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(reply);
+  } catch (error) {
+    unreadable(`gh pr view ${pr} printed no JSON: ${describe(error)}`);
+  }
+
+  const body =
+    typeof parsed === "object" && parsed !== null && "body" in parsed ? parsed.body : undefined;
+  if (typeof body !== "string") unreadable(`gh pr view ${pr} returned no body field`);
+  return body;
+}
+
+function readPr(pr: number, repo: string | undefined): string {
+  const args = ["pr", "view", String(pr), "--json", "body"];
+  if (repo !== undefined) args.push("--repo", repo);
+
+  const run = spawnSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  if (run.error !== undefined) unreadable(`gh: ${run.error.message}`);
+  if (run.status !== 0) {
+    unreadable(`gh pr view ${pr} failed (exit ${run.status}): ${run.stderr.trim()}`);
+  }
+  return bodyOf(run.stdout, pr);
+}
+
+function readBody(source: Source): string {
+  if (source.kind === "pr") return readPr(source.number, source.repo);
+
+  const path = source.kind === "file" ? source.path : 0;
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    unreadable(`${source.kind === "file" ? source.path : "stdin"}: ${describe(error)}`);
+  }
+}
+
+function splitLines(body: string): string[] {
+  const lines = body.split(/\r?\n/);
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
+}
+
+/** The line's text once a comment opened earlier closes on it, or undefined while it stays open. */
+function closeComment(line: string): string | undefined {
+  const close = line.indexOf(COMMENT_CLOSE);
+  if (close === -1) return undefined;
+  return line.slice(close + COMMENT_CLOSE.length);
+}
+
+/** The mode after a marker line: a fence opens, closes on its own marker, or stays open. */
+function fenceAfter(marker: string, line: string, mode: Mode): Mode {
+  const char = marker.charAt(0);
+  if (mode.kind !== "fence") return { kind: "fence", char, length: marker.length };
+
+  const closes = char === mode.char && marker.length >= mode.length && FENCE_ONLY.test(line);
+  return closes ? { kind: "prose" } : mode;
+}
+
+/** The prose of a line outside fences: its comments cut, and whether one stays open past it. */
+function stripComments(line: string): Prose {
+  let text = "";
+  let at = 0;
+  for (;;) {
+    const open = line.indexOf(COMMENT_OPEN, at);
+    if (open === -1) return { text: text + line.slice(at), opensComment: false };
+
+    const close = line.indexOf(COMMENT_CLOSE, open + COMMENT_OPEN.length);
+    if (close === -1) return { text: text + line.slice(at, open), opensComment: true };
+
+    text += line.slice(at, open);
+    at = close + COMMENT_CLOSE.length;
+  }
+}
+
+function countWords(line: string): number {
+  return line.split(BLANKS).filter((token) => WORD.test(token)).length;
+}
+
+/** Count the words of a body's part one, by the rules the help text and the patterns above state. */
+export function measurePartOne(body: string): Measure {
+  const lines = splitLines(body);
+  let words = 0;
+  let mode: Mode = { kind: "prose" };
+
+  for (const [index, raw] of lines.entries()) {
+    const line = mode.kind === "comment" ? closeComment(raw) : raw;
+    if (line === undefined) continue;
+    if (mode.kind === "comment") mode = { kind: "prose" };
+
+    const marker = FENCE_MARKER.exec(line)?.[1];
+    if (marker !== undefined) {
+      mode = fenceAfter(marker, line, mode);
+      continue;
+    }
+    if (mode.kind === "fence") continue;
+
+    const prose = stripComments(line);
+    if (prose.opensComment) mode = { kind: "comment" };
+    if (prose.text.startsWith("<details>")) {
+      return { words, endLine: index + 1, boundary: "details" };
+    }
+    words += countWords(prose.text);
+  }
+
+  return { words, endLine: lines.length, boundary: "end" };
+}
+
+function report(measure: Measure, cap: number): string {
+  const over = measure.words - cap;
+  const size =
+    over > 0
+      ? `${measure.words} words, cap ${cap}, over by ${over}`
+      : `${measure.words} words, cap ${cap}`;
+  const end =
+    measure.boundary === "details"
+      ? `ends at line ${measure.endLine} (<details>)`
+      : `ends at line ${measure.endLine} (no <details>: the whole body)`;
+  return `part one: ${size}, ${end}`;
+}
+
+if (import.meta.main) {
+  const flags = readFlags(process.argv.slice(2));
+  if (flags.help === true) {
+    console.log(USAGE);
+    process.exit(0);
+  }
+
+  const options = optionsOf(flags);
+  const measure = measurePartOne(readBody(options.source));
+  console.log(report(measure, options.cap));
+  process.exit(measure.words > options.cap ? EXIT_OVER : 0);
+}
