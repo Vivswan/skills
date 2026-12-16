@@ -40,6 +40,13 @@ Fixing:
   - When touching an old quote-led entry, retrofit it.
 - **Descriptions are triggers**: short, "Use when ...", stating the one moment the thing should fire, never summarizing contents. A summary-shaped description is an activation bug.
 - **Skills** carry runnable copy-paste blocks and worked examples a cold agent can follow.
+- **Skills are read by humans too.** The agent reads a page at its firing moment. The human who maintains the skill reads it to correct it, so a page only an agent can follow is a bug:
+  - Before: a protocol page drew its hops as a flowchart and again as a sequence diagram. A dedupe cut the sequence diagram as a copy of the flowchart. The maintainer read the page and could not follow it.
+  - After: both pictures stay. A flowchart and a sequence diagram show the same hops in different ways, and the maintainer needed both. What the cut took from the reader was a picture, and that is the sign the cut was wrong.
+  - One owner per fact holds for the fact's definition: one place to correct it. A reminder elsewhere repeats it in one line or points at the owner, and never redefines it.
+  - Duplication that helps a human understand stays: a picture (a diagram is never a duplicate of prose), an example under a rule, a sentence restated where the reader acts on it.
+  - Duplication that reminds the agent early stays: a rule repeated at the step where the agent acts on it, since meeting it only at its owner would be too late.
+  - A cut made for dedupe names what the reader loses. "A picture", "an example", or "the reminder at the point of use" means the cut is wrong.
 - **A skill roster stays lean and disjoint.** The design conditions for creating, combining, and splitting skills:
   - Every firing moment has exactly one home: a skill states its specific moments, and triggers across the roster are pairwise disjoint. An overlap is a defect, resolved by combining or sharpening, never tolerated. This skill's create-and-fix lifecycle is such a combination: its moments share one home, one reader.
   - Fewer skills beats more: combine two skills that serve the same reader at the same moment.
