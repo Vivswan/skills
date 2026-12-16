@@ -12,7 +12,7 @@ metadata:
 
 These rules apply to any session writing on a thread it does not own: an issue reply, or a review of someone else's PR. The user's own PR or issue is the `/pr-and-issue-discipline` skill's moment.
 
-That skill's Readability rules and its redaction rule apply here unchanged. They are stated there, once.
+That skill's Readability rules and its redaction rule apply here unchanged, to every reply, both halves of a two-language one included, and to every staged comment. They are stated there, once.
 
 `/unslop`, where installed, runs last over every reply and staged comment: it publishes under the user's name, so no AI tells.
 
@@ -25,11 +25,9 @@ That skill's Readability rules and its redaction rule apply here unchanged. They
 
 An issue reply to an outside contributor is read by someone skimming a thread who does not know the code. Write a plain-language part that stands alone. Add a technical part, collapsed so it costs nothing to skip, only when it carries information the plain part cannot: when everything fits in plain words, the plain part is the whole reply.
 
-A finding comment staged on someone else's PR follows the Each comment rules below and borrows only this section's voice. The staged summary has its own shape there.
-
 ### The report decides the opening
 
-Read the reporter's log before writing a word. A question is asked only when the report does not already answer it, so the two shapes open differently: cause visible with diagnosis and steps, cause unknown with questions. Defaulting to questions is the failure the specimens were written against.
+Read the reporter's log before writing a word. A question is asked only when the report does not already answer it. Defaulting to questions is the failure the specimens were written against.
 
 The two shapes, top to bottom. What the report shows, What to do, and Questions are `##` headings, Technical details is a `<details>` block, and the log lines are the reader's own:
 
@@ -42,10 +40,9 @@ The two shapes, top to bottom. What the report shows, What to do, and Questions 
 
 Full specimens of both shapes, and the two-language layout: [`references/issue-replies.md`](references/issue-replies.md).
 
-- **Cause visible: `## What the report shows`, then a numbered `## What to do`.** The reader's own log lines with arrow notes carry the diagnosis, and each numbered step carries its exact click path or command when one exists.
-- **With the cause visible, one fallback line closes part one,** saying what to paste if the steps do not fix it, and no `## Questions` heading appears.
-- **Cause unknown: `## Questions` first.** A `## Questions` heading exists only when the diagnosis genuinely depends on the answers. Ask them as questions: a numbered list, three at most, and say which one would help most.
-- **In the questions, give the exact click path or command** when one exists.
+- **Cause visible:** the arrow notes carry the diagnosis, the fallback line is for when the steps do not fix it, and no `## Questions` heading appears.
+- **Cause unknown:** a `## Questions` heading exists only when the diagnosis genuinely depends on the answers. Ask them as questions, a numbered list.
+- **The exact click path or command, when one exists,** in every numbered step and every question.
 - **In the questions, "what would help" rather than "what we need":** the reporter is doing you a favor. The reader may stop after the `## Questions` list.
 
 ### Part one plain, part two collapsed
@@ -55,7 +52,7 @@ Full specimens of both shapes, and the two-language layout: [`references/issue-r
 - **Quote the reader's own log line with an arrow note** rather than paraphrasing it.
 - **Part two is the technical reading, collapsed, and only when it adds something.** The same collapsible as a PR body's part two in the `/pr-and-issue-discipline` skill, its summary line in the half's language (`Technical details`, `Détails techniques`).
 - **Inside a `<details>` block:** the mechanism names, the log lines mapped to code paths, docs links, and what a future maintainer would want when re-reading the thread. Nothing in part one depends on it.
-- **A reply that says everything in plain words has no part two.** The visible-cause specimen has none. The mid-request one's exists because the buffer size and timeout explain why the log stops where it does.
+- **A reply that says everything in plain words has no part two.** The visible-cause specimen has none, and the specimen page says why the mid-request one's exists.
 - **A guess goes last in part one and is labeled a guess.** It saves a round trip without steering the reader before they answer.
 
 ### The reporter's language first, then English
@@ -69,8 +66,6 @@ When the reporter writes in another language, or their pasted text reveals one (
 
 A maintainers' "prose over templates" rule drops the headings and softens the voice. The reply still carries the same content in the same order and stays skimmable, judged per reply, never a wall of text.
 
-The Readability rules and the redaction rule apply unchanged, to both halves of a two-language reply.
-
 ## Reviewing Someone Else's PR: One Pending Review
 
 The agent reviews under the user's account, so publishing is the user's act: they publish the staged review themselves, or they tell the agent to post a verdict they have decided. Every comment goes into ONE pending review for the user to edit and publish. Never a standalone comment on someone else's PR: it publishes at once, under the user's name, unedited.
@@ -83,7 +78,7 @@ Who owns the repository sets the recommendation, not who wrote the PR:
 - **A repository they do not own:** that repository's conventions come first, and which of these standards a colleague's PR is held to is the user's call. Recommend the correctness lenses and offer the rest.
 
 1. **Collect the candidates:** every installed skill declaring a `## Review Criteria` section, found the way the `/rubber-duck-review` skill's companion-skills step finds them. That skill itself is a candidate, for a read-only cross-model pass over the PR's diff. So is `/working-text`, when the PR touches working text (a page, a comment, a description).
-2. **Read the memories first:** the memories available to the session (the index, where the memory system keeps one, and this project's memories). A standing correction about this repository, a rule the user gave the last time a PR like this was reviewed, a library the user prefers over hand-rolling: each one adds a lens, drops one, or sharpens the recommendation.
+2. **Read the memories:** the memories available to the session (the index, where the memory system keeps one, and this project's memories). A standing correction about this repository, a rule the user gave the last time a PR like this was reviewed, a library the user prefers over hand-rolling: each one adds a lens, drops one, or sharpens the recommendation. Give each in the dialog as the reason for that choice.
 3. **Ask once, the recommendation first**, with the reason for each lens inside the dialog itself, since text outside a dialog is lost. For PR #123 on octocat/fetcher, a repository the user does not own, which adds a retry loop in `src/fetch.ts` and a page `docs/retries.md`, the dialog asks "Apply which?" and lists the lenses, the recommended two ticked and first, bold below:
 
    | Lens                                  | Reason                                               |
@@ -202,4 +197,3 @@ The rules:
 - **A re-review stages comments only for what is still open or partly open.** An item the author addressed gets no comment of its own. The summary may list the resolved ones in one line.
 - **Only what changes behavior, reliability, or the truth of a stated fact.** Test-coverage, YAGNI, and tidying nits are not staged unless the user asks for them: most publishers drop them, so staging them only costs an editing pass.
 - **A Windows-only issue is a finding only when the repository supports Windows:** its CI matrix, docs, or issues say so. Newline translation and path separators are that kind. A case-insensitive filesystem is a macOS default too, so that one stays a finding.
-- The redaction rule applies: a staged comment publishes under the user's name.
