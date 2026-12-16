@@ -35,19 +35,21 @@ Skills: Installable, plugin-ready skills that give coding agents disciplined wor
 
 ### What this is
 
-Installable skills for coding agents. Consumers run `npx skills add Vivswan/skills`; there is no release pipeline, main is what ships.
+Installable skills for coding agents. Consumers run `npx skills add Vivswan/skills`. There is no release pipeline: main is what ships.
 
 ### Principles
 
 - A skill is example-led: worked commands and copy-paste blocks a cold agent can follow, never abstract prose.
 - The frontmatter `description` is a trigger ("Use when ..."), never a summary.
-- Every skill has exactly one firing moment, disjoint from the others; fewer skills beats more.
-- A skill is harness-agnostic: it names the role and the judgment, a harness-specific mechanism (a Claude Code session socket, a Codex sandbox) is one instrument for the role, and the page gives a fallback any harness can run.
+- Every skill has exactly one firing moment, disjoint from the others. Fewer skills beats more.
+- A skill is harness-agnostic: it names the role and the judgment. A harness-specific mechanism (a Claude Code session socket, a Codex sandbox) is one instrument for the role, and the page gives a fallback any harness can run.
 - No backwards compatibility: renaming or retiring a skill is a normal change, done fully in one PR.
 - Skill behavior and agent-facing text are product: `fix:`, not `docs:`.
 
 ### Working here
 
-- `bun run hooks`, once per clone, wires the pre-commit hook. No lifecycle script does it: npm's git fetcher would run one inside its clone, devDependencies and all, on every `npx -y github:Vivswan/skills`.
-- The pre-commit hook runs `bun run check:staged` (fast static checks plus the tests a staged file reaches, by import, by its skill's test folder, by file name, or by a glob it declares); the full `bun run check` is CI's, never run locally. `docs/authoring.md` walks a new skill through the layout the smoke test enforces.
-- Commits carry the author email `58091053+Vivswan@users.noreply.github.com`.
+- **Hooks:** `bun run hooks`, once per clone, wires the pre-commit hook. No lifecycle script does it: npm's git fetcher would run one inside its clone, devDependencies and all, on every `npx -y github:Vivswan/skills`.
+- **Pre-commit:** the hook runs `bun run check:staged`, the fast static checks plus the tests a staged file reaches (by import, by its skill's test folder, by file name, or by a glob it declares).
+- **CI:** the full `bun run check` is CI's, never run locally.
+- **New skill:** `docs/authoring.md` walks it through the layout the smoke test enforces.
+- **Commit author email:** `58091053+Vivswan@users.noreply.github.com`.

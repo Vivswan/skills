@@ -1,10 +1,6 @@
 # Authoring Guide
 
-This repository is built around a simple rule:
-
-- every skill must work as a plain `SKILL.md`
-- plugin manifests are optional enhancements
-- MCP is optional and must never be the only path
+This repository is built around a simple rule: every skill must work as a plain `SKILL.md`, plugin manifests are optional enhancements, and MCP is optional and must never be the only path. The [Compatibility Rules](#compatibility-rules) below spell it out.
 
 ## Repository Model
 
@@ -15,13 +11,18 @@ skills/<skill-name>/
   SKILL.md
   README.md
   .codex-plugin/plugin.json
-  agents/openai.yaml     # required Codex sidecar: interface; policy when explicit-invocation-only
-  .mcp.json              # optional
-  references/            # optional
-  scripts/               # optional
-  package.json           # optional: the scripts' dependencies, exact versions (Dependencies, below)
-  vale/                  # optional: Vale rules the skill ships (docs/vale.md)
+  agents/openai.yaml
+  .mcp.json
+  references/
+  scripts/
+  package.json
+  vale/
 ```
+
+- **`agents/openai.yaml`:** the required Codex sidecar, its interface, and its policy when explicit-invocation-only.
+- **`.mcp.json`, `references/`, `scripts/`:** optional.
+- **`package.json`:** optional, the scripts' dependencies at exact versions (Dependencies, below).
+- **`vale/`:** optional, the Vale rules the skill ships ([docs/vale.md](vale.md)).
 
 This keeps the repo compatible with:
 
@@ -35,18 +36,23 @@ This keeps the repo compatible with:
 2. Create `skills/<skill-name>/`.
 3. Rename placeholders so the skill name, folder name, and plugin manifest name match.
 4. Fill in `SKILL.md` with activation criteria, workflow steps, and fallback behavior. Keep the frontmatter `description` a short trigger ("Use when ..."), and lead with worked examples, scenarios, or concrete commands rather than abstract prose.
-5. Create `agents/openai.yaml` with an `interface` block mirroring the codex manifest (required; add `policy.allow_implicit_invocation: false` for explicit-invocation-only skills).
+5. Create `agents/openai.yaml`, required, with an `interface` block mirroring the codex manifest. Explicit-invocation-only skills add `policy.allow_implicit_invocation: false`.
 6. Add a human-facing `README.md`.
-7. Update the root [`README.md`](../README.md) catalog: the Available Skills entry under the matching invocation heading, linking to the skill's `SKILL.md`, and a node in the mermaid skill-reference graph with a `click` line to that page and edges only for hand-offs the skill's text actually makes.
-8. List the new skill in [`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json).
-9. Add the skill to the `skill` dropdown in [`.github/ISSUE_TEMPLATE/bug_report.yml`](../.github/ISSUE_TEMPLATE/bug_report.yml).
-10. Ship a byte-identical copy of the root `LICENSE.md` in the skill folder, set frontmatter `metadata.author` to the plugin author's first name, and never set `metadata.internal` or add a `metadata.json` (the install CLI drops both silently).
-11. Explicit-invocation-only skills set `disable-model-invocation: true` in the frontmatter AND `policy.allow_implicit_invocation: false` in `agents/openai.yaml`; the README entry then goes under "Invoked by you", otherwise under "Automatic".
-12. Commit; the pre-commit hook's `bun run check:staged` runs the validator and smoke test, which enforce every item above plus frontmatter limits (`name` <= 64 characters, `description` <= 1024), the codex manifest's `homepage` and `keywords`, and `interface.short_description` at 25 to 64 characters. It also runs the docs probe: paragraphs and list items in first-party `SKILL.md` and `references/*.md` files and the template are capped at 70 words.
+7. Add the skill to the root [`README.md`](../README.md) catalog: the Available Skills entry under the matching invocation heading, linking to the skill's `SKILL.md`.
+8. Add a node to the README's mermaid skill-reference graph, with a `click` line to that page and edges only for hand-offs the skill's text actually makes.
+9. List the new skill in [`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json).
+10. Add the skill to the `skill` dropdown in [`.github/ISSUE_TEMPLATE/bug_report.yml`](../.github/ISSUE_TEMPLATE/bug_report.yml).
+11. Ship a byte-identical copy of the root `LICENSE.md` in the skill folder.
+12. Set frontmatter `metadata.author` to the plugin author's first name. Never set `metadata.internal` or add a `metadata.json`: the install CLI drops both silently.
+13. Explicit-invocation-only skills set both `disable-model-invocation: true` in the frontmatter and `policy.allow_implicit_invocation: false` in `agents/openai.yaml`. The README entry then goes under "Invoked by you", otherwise under "Automatic".
+14. Commit. The pre-commit hook's `bun run check:staged` runs the validator and smoke test, which enforce every item above plus
+    frontmatter limits (`name` <= 64 characters, `description` <= 1024), the codex manifest's `homepage` and `keywords`, and
+    `interface.short_description` at 25 to 64 characters. It also runs the docs probe: paragraphs and list items in first-party
+    `SKILL.md` and `references/*.md` files and the template are capped at 70 words.
 
 ## Upstream Skills
 
-A skill written elsewhere is published by its own entry in [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json), whose `git-subdir` source names the upstream repository (`owner/repo`) and the skill folder inside it. Nothing of the upstream is copied here, and the entry carries no `sha` and no `ref`: the Claude Code marketplace fetches the folder from the upstream's default branch, so an install is upstream's latest, frontmatter included.
+A skill written elsewhere is published by its own entry in [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json):
 
 ```json
 {
@@ -57,17 +63,22 @@ A skill written elsewhere is published by its own entry in [`.claude-plugin/mark
 }
 ```
 
+The `git-subdir` source names the upstream repository (`owner/repo`) and the skill folder inside it. Nothing of the upstream is copied here.
+
+The entry carries no `sha` and no `ref`: the Claude Code marketplace fetches the folder from the upstream's default branch, so an install is upstream's latest, frontmatter included.
+
 To add one:
 
-1. The entry above, in `.claude-plugin/marketplace.json`; the one-command installer, `bin/install.mjs`, and `bun run add` read the entries, so they need no change. Add `"metadata": { "disable-model-invocation": true }` when the installed copy should load only on invocation: both commands then mark it so.
-2. A bullet under the root README's "Upstream skills", linking to the upstream folder at `tree/HEAD`, and one `npx skills add <owner/repo>/<path> -g` line there; a flagged skill's name joins the "Installed by ..., load only when you invoke them" sentence.
-3. A node in the mermaid graph, clicking to the same page.
+1. The entry above, in `.claude-plugin/marketplace.json`. The one-command installer, `bin/install.mjs`, and `bun run add` read the entries, so they need no change.
+2. Add `"metadata": { "disable-model-invocation": true }` when the installed copy should load only on invocation. Both commands then mark it so.
+3. A bullet under the root README's "Upstream skills", linking to the upstream folder at `tree/HEAD`, and one `npx skills add <owner/repo>/<path> -g` line there. A flagged skill's name joins the "Installed by ..., load only when you invoke them" sentence.
+4. A node in the mermaid graph, clicking to the same page.
 
 The smoke test holds the entry to that shape and the README to the entries. The layout above does not apply: upstream's folder is the skill as it is.
 
 ## Contributing Criteria to Reviews
 
-A skill contributes to `/rubber-duck-review` second-opinion passes by declaring a `## Review Criteria` section in its `SKILL.md`. That alone joins it to every review of the user's own change; there is no registry to update. On someone else's PR, the `/reply-and-review-discipline` skill's lens choice selects which sections are expanded.
+A skill contributes to `/rubber-duck-review` second-opinion passes by declaring a `## Review Criteria` section in its `SKILL.md`. That alone joins it to every review of the user's own change: there is no registry to update. On someone else's PR, the `/reply-and-review-discipline` skill's lens choice selects which sections are expanded.
 
 Keep the section short: a few bullets the reviewer can act on, plus a pointer to the skill's own workflow for triaging findings. The smoke test rejects a section without list items.
 
@@ -81,22 +92,39 @@ The root `package.json` pins the same version as a devDependency, so `tsc` check
 
 ```text
 skills/my-skill/
-  package.json           { "name": "my-skill-dependencies", "private": true, "dependencies": { "yaml": "2.9.1" } }
-  scripts/x.mts          the block, then await import() of its packages, then the program
-  .build/x.js            the bundle, written on first run; .build/ is gitignored
+  package.json
+  scripts/x.mts
+  .build/x.js
 ```
 
-The script bundles itself on first run. Run as source (`bun scripts/x.mts`), the block copies `scripts/` and the `package.json` into a scratch directory under the `.build` folder, installs the pins and bundles the script there with `bun build`, moves the bundle into the `.build` folder, removes the scratch, and runs the bundle with the same arguments.
+- **`package.json`:** the pins, the whole file below.
+- **`x.mts` under `scripts/`:** the block, then `await import()` of its packages, then the program.
+- **`.build/x.js`:** the bundle, written on first run. `.build/` is gitignored.
+
+```json
+{ "name": "my-skill-dependencies", "private": true, "dependencies": { "yaml": "2.9.1" } }
+```
+
+Why a bundle:
+
+- bun's auto-install ignores a `package.json` pin
+- an inline `pkg@1.2.3` specifier fails once a second version of the package was ever fetched on the machine
+- a `node_modules` in a user's project is theirs, not the skill's
+
+The script bundles itself on first run. Run as source (`bun scripts/x.mts`), the block:
+
+1. copies `scripts/` and the `package.json` into a scratch directory under the `.build` folder
+2. installs the pins and bundles the script there with `bun build`
+3. moves the bundle into the `.build` folder and removes the scratch
+4. runs the bundle with the same arguments
 
 Later runs go straight to the bundle until a file in `scripts/` or the `package.json` is newer. Two first runs at once each build in their own scratch and never share an install.
 
-An entry below `scripts/` bundles to the same relative path under the `.build` folder; the block finds the skill root by walking up to the `scripts/` directory with the `package.json` beside it.
+An entry below `scripts/` bundles to the same relative path under the `.build` folder. The block finds the skill root by walking up to the `scripts/` directory with the `package.json` beside it.
 
 `bun build` resolves installed packages only, which is why the install step exists. A failed install or build prints bun's error and exits 2. A user may install any one skill alone, so no script imports from another skill.
 
-The block needs `spawn` and `spawnSync` from `node:child_process`, `copyFileSync`, `cpSync`, `existsSync`, `mkdirSync`, `mkdtempSync`, `readdirSync`, `renameSync`, `rmSync`, `statSync` from `node:fs`, and `basename`, `dirname`, `join`, `relative` from `node:path` among the script's imports. Every script that loads a package, directly or through a relative import, carries it byte for byte; the smoke test holds the copies to this text, and a dependency-free script carries none.
-
-Below the guard, the program loads its packages and sibling scripts with `await import("yaml")`, never a static import: ESM hoists a static import above the guard, where the source path would resolve the package through bun's unpinned auto-install. Type-only imports stay static; they are erased. The smoke test refuses a hoisted import, and a load placed above the block.
+Every script that loads a package, directly or through a relative import, carries this block byte for byte. The smoke test holds the copies to this text, and a dependency-free script carries none.
 
 ```ts
 // --- Self-build: run as source, bundle into <skill>/.build/ and run the bundle; run as the bundle, do nothing.
@@ -193,7 +221,27 @@ function ensureBuilt(source: string): Promise<boolean> {
 if (import.meta.main && (await ensureBuilt(import.meta.path))) process.exit();
 ```
 
-Why a bundle: bun's auto-install ignores a `package.json` pin, an inline `pkg@1.2.3` specifier fails once a second version of the package was ever fetched on the machine, and a `node_modules` in a user's project is theirs, not the skill's.
+The block needs these imports, among the script's own:
+
+```ts
+import { spawn, spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { basename, dirname, join, relative } from "node:path";
+```
+
+Below the guard, the program loads its packages and sibling scripts with `await import("yaml")`, never a static import. ESM hoists a static import above the guard, where the source path would resolve the package through bun's unpinned auto-install. Type-only imports stay static, since they are erased.
+
+The smoke test refuses a hoisted import, and a load placed above the block.
 
 ## Commands and Their Usage Blocks
 
@@ -256,9 +304,9 @@ skills/my-skill/
 - `.codex-plugin/plugin.json` exists and parses as JSON
 - `agents/openai.yaml` exists and its interface mirrors the codex manifest
 - `.claude-plugin/plugin.json` lists the skill directory, and `.claude-plugin/marketplace.json` stays consistent with it
-- the catalog version lives only in `.claude-plugin/marketplace.json` (`metadata.version`); no `version` in any `SKILL.md`, `.codex-plugin/plugin.json`, or `.claude-plugin/plugin.json`
+- the catalog version lives only in `.claude-plugin/marketplace.json` (`metadata.version`), and no `version` sits in any `SKILL.md`, `.codex-plugin/plugin.json`, or `.claude-plugin/plugin.json`
 - optional MCP files parse as JSON when present
-- a skill with dependencies pins exact versions in `package.json`, mirrored by the root devDependency, commits no lockfile or `node_modules`, and every script loading a package carries the ensureBuilt block
+- a skill with dependencies follows [Dependencies](#dependencies): exact versions in `package.json`, mirrored by the root devDependency, no lockfile or `node_modules` committed, and the ensureBuilt block in every script loading a package
 
 ## Template Notes
 
