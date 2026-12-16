@@ -24,16 +24,21 @@ This is the "parse, don't validate" discipline:
 
 Use this skill when the code shows any of these signals:
 
-- repeated runtime checks of the same condition (`if !initialized`, `if value is None`, `assert ready`)
-- booleans that encode lifecycle or mutually exclusive states
-- several optional fields that must always appear or be absent together
-- methods that are only valid after another method has been called
-- comments such as "must call X before Y" or "only valid when connected"
-- functions re-validating data that a caller already validated
-- structs, classes, or interfaces that permit contradictory field combinations
-- incorrect operation ordering that could be rejected statically
-- casts, non-null assertions, or type ignores used to quiet the checker
-- a configuration whose common path needs a flag, or a check that mints its own allow list beside the exemption the repository already has
+- **Checks repeated or redone:**
+  - repeated runtime checks of the same condition (`if !initialized`, `if value is None`, `assert ready`)
+  - functions re-validating data that a caller already validated
+- **State held in flags or fields:**
+  - booleans that encode lifecycle or mutually exclusive states
+  - several optional fields that must always appear or be absent together
+  - structs, classes, or interfaces that permit contradictory field combinations
+- **Ordering held by convention:**
+  - methods that are only valid after another method has been called
+  - comments such as "must call X before Y" or "only valid when connected"
+  - incorrect operation ordering that could be rejected statically
+- **The checker silenced:** casts, non-null assertions, or type ignores used to quiet the checker
+- **Configuration and exemptions:**
+  - a configuration whose common path needs a flag
+  - a check that mints its own allow list beside the exemption the repository already has
 
 Do not use this skill to add abstraction to code that is already simple, or in place of a bug hunt. It improves representation, not behavior.
 
@@ -91,8 +96,12 @@ Worked example: a stored credential goes stale when its associated endpoint URL 
 
 Two rules make the owner-side fix sound:
 
-- **Enumerate all mutation points** before claiming completeness. A consumer-side check accidentally covers write paths you forgot, but an owner-side fix must route each one through the owning transition explicitly. A GUI and the settings file it edits are two paths, not one.
-- **The resolution at the mutation point need not be a type.** A validating transition, a normalization, or a question put to the user at the moment the intent is expressed all work. The next step covers the cases where a stronger representation is the right mechanism.
+- **Enumerate all mutation points** before claiming completeness.
+  - A consumer-side check accidentally covers write paths you forgot, but an owner-side fix must route each one through the owning transition explicitly.
+  - A GUI and the settings file it edits are two paths, not one.
+- **The resolution at the mutation point need not be a type.**
+  - A validating transition, a normalization, or a question put to the user at the moment the intent is expressed all work.
+  - The next step covers the cases where a stronger representation is the right mechanism.
 
 ### 4. Choose the strongest idiomatic representation
 
@@ -111,8 +120,13 @@ Configuration carries two representation choices of its own:
 
 **After:** `tool`. The common path by default, and `tool --base <other>` opts out.
 
-- **The default is the common path.** Setting nothing gets the common case, and the flag is the opt-out, not the opt-in: one knob per behavior, never three flags for one. A common case behind a flag is a value a caller can set wrong, the same defect as a state a caller can set invalid. Changing an existing default is a behavior change, reported under step 5, never silent.
-- **A new check reuses the existing exemption.** A lint rule's disable comment or a typography check's allow list is already the way to be exempt, so a new check uses the same comment syntax under its own rule name or adds its own entries to the same list, never a second mechanism.
+- **The default is the common path.**
+  - Setting nothing gets the common case, and the flag is the opt-out, not the opt-in: one knob per behavior, never three flags for one.
+  - A common case behind a flag is a value a caller can set wrong, the same defect as a state a caller can set invalid.
+  - Changing an existing default is a behavior change, reported under step 5, never silent.
+- **A new check reuses the existing exemption.**
+  - A lint rule's disable comment or a typography check's allow list is already the way to be exempt.
+  - A new check uses the same comment syntax under its own rule name, or adds its own entries to the same list, never a second mechanism.
 
 Detailed, idiomatic guidance with code examples lives in the per-language references:
 
@@ -129,20 +143,25 @@ For each accepted candidate, work through this checklist:
 
 1. State the invariant and the invalid state currently representable.
 2. Introduce the stronger representation.
-3. Put validation at the boundary: one parser or factory that turns raw data into the strong type, with a real error path. What a new boundary does with malformed input (refuse what the tool only reads, heal what it outputs when one unambiguous repair exists, refuse the rest) is the `/code-standards` skill's rule. An existing boundary keeps its behavior under this refactor, per the rule below.
+3. **Put validation at the boundary:** one parser or factory that turns raw data into the strong type, with a real error path.
+   - What a new boundary does with malformed input (refuse what the tool only reads, heal what it outputs when one unambiguous repair exists, refuse the rest) is the `/code-standards` skill's rule.
+   - An existing boundary keeps its behavior under this refactor, per the rule below.
 4. Change internal APIs to accept the strong type, so downstream code cannot receive an unvalidated value.
 5. Remove checks the new representation makes logically impossible.
 6. Keep, and briefly justify, checks that remain because they are dynamic.
 
 Rules while refactoring:
 
-- **Make illegal construction hard:** private fields, validating constructors, factory functions, state-transition functions, frozen or readonly data.
-- **Validate once.** `validate -> use, validate -> use` becomes `parse once -> use, use, use`.
-- **Never silence the type checker** with broad casts, `any`, non-null assertions, or ignore comments to force a refactor through.
-- **Preserve existing behavior** unless you have confirmed a bug. If you find one, report it separately rather than fixing it silently.
-- **Respect public API compatibility** where practical: strengthen internals first, then widen outward.
-- **Make the smallest architectural change** that removes the invalid state. Do not convert every boolean into a state machine.
-- **A refactor is worthwhile only when** it eliminates repeated checks, prevents wrong ordering, removes impossible field combinations, or clarifies the API contract. Readability beats type-system cleverness.
+- **Build the stronger shape:**
+  - **Make illegal construction hard:** private fields, validating constructors, factory functions, state-transition functions, frozen or readonly data.
+  - **Validate once.** `validate -> use, validate -> use` becomes `parse once -> use, use, use`.
+- **Break nothing on the way:**
+  - **Never silence the type checker** with broad casts, `any`, non-null assertions, or ignore comments to force a refactor through.
+  - **Preserve existing behavior** unless you have confirmed a bug. If you find one, report it separately rather than fixing it silently.
+  - **Respect public API compatibility** where practical: strengthen internals first, then widen outward.
+- **Go only as far as the invalid state requires:**
+  - **Make the smallest architectural change** that removes the invalid state. Do not convert every boolean into a state machine.
+  - **A refactor is worthwhile only when** it eliminates repeated checks, prevents wrong ordering, removes impossible field combinations, or clarifies the API contract. Readability beats type-system cleverness.
 
 ### 6. Test and verify
 
@@ -185,7 +204,9 @@ Skills that run code reviews (such as `/rubber-duck-review`) name this section i
   - "must call X before Y" ordering enforced at runtime
   - repeated validation of already-validated values
   - field combinations that should be impossible to represent
-- consumer-side guards that an owner-side resolution would remove: the same check repeated at N call sites, or a flag every consumer must remember to honor. This applies when the state has enumerable mutation points where the question could be resolved once
+- **consumer-side guards that an owner-side resolution would remove:**
+  - the same check repeated at N call sites, or a flag every consumer must remember to honor
+  - applies when the state has enumerable mutation points where the question could be resolved once
 - a new check that invents its own way to be exempt (a fresh allow list) when the repository already has one (a lint rule's disable comment, a typography check's allow list): the fix gives the check its own entries in the existing mechanism
 - a configuration whose common path needs a flag, or several flags for one behavior: the fix makes the common path the default behind one override
 - for each finding, the stronger representation (sum type, newtype, typestate, validating constructor, schema constraint) or owner-side resolution that would remove the invalid state

@@ -4,15 +4,18 @@ Rust has the strongest toolkit for this skill. Ownership, move semantics, and ze
 
 Prefer, roughly in order of reach:
 
-- enums for mutually exclusive runtime states
-- newtypes for validated or semantically distinct values
-- typestate for lifecycle-dependent APIs
-- `PhantomData` for zero-sized type-level state markers
-- consuming `self` for state transitions
-- private fields with controlled constructors
-- `TryFrom`, `FromStr`, and fallible constructors for boundary validation
-- exhaustive `match` (avoid `_` arms over your own state enums)
-- ownership and borrowing instead of runtime coordination where practical
+- **Types and transitions that carry the invariant:**
+  - enums for mutually exclusive runtime states
+  - newtypes for validated or semantically distinct values
+  - typestate for lifecycle-dependent APIs
+  - `PhantomData` for zero-sized type-level state markers
+  - consuming `self` for state transitions
+- **Construction behind a boundary:**
+  - private fields with controlled constructors
+  - `TryFrom`, `FromStr`, and fallible constructors for boundary validation
+- **What the compiler checks:**
+  - exhaustive `match` (avoid `_` arms over your own state enums)
+  - ownership and borrowing instead of runtime coordination where practical
 
 ## Typestate
 
@@ -122,9 +125,15 @@ pub fn push(&mut self, value: T) {
 ```
 
 - **The signature is safe.** `push` carries no `unsafe`, so a caller cannot be handed an obligation it has no way to meet.
-- **The block holds one operation.** The grow check, the pointer arithmetic (`wrapping_add` is safe), and the length update stay in safe code, so the `SAFETY:` comment has exactly one claim to make and a reviewer one line to audit.
-- **The comment names the invariant and what established it.** Its shape is the `/code-standards` skill's comment standard. Clippy's `undocumented_unsafe_blocks` lint only demands that it exists.
-- **An `unsafe fn` is the exception, not the default.** Use it only when the caller is the one who can uphold the invariant, and state the obligation in a `/// # Safety` section. If the module could check it itself, make the function safe and check there.
+- **The block holds one operation.**
+  - The grow check, the pointer arithmetic (`wrapping_add` is safe), and the length update stay in safe code.
+  - The `SAFETY:` comment then has exactly one claim to make and a reviewer one line to audit.
+- **The comment names the invariant and what established it.**
+  - Its shape is the `/code-standards` skill's comment standard.
+  - Clippy's `undocumented_unsafe_blocks` lint only demands that it exists.
+- **An `unsafe fn` is the exception, not the default.**
+  - Use it only when the caller is the one who can uphold the invariant, and state the obligation in a `/// # Safety` section.
+  - If the module could check it itself, make the function safe and check there.
 
 At crate scale, the owner is a quarantine: deny `unsafe` for the workspace and re-admit it per audited module with an `expect` that carries the reason. If a module stops using `unsafe`, its `expect` triggers `unfulfilled_lint_expectations`, a warning by default that CI with warnings denied turns into a failed build. A stale re-admission cannot linger.
 

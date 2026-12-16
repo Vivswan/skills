@@ -6,16 +6,19 @@ Check `pyproject.toml` or CI for mypy or pyright before leaning on type-level en
 
 Prefer:
 
-- distinct dataclasses or classes for meaningfully different states
-- `Literal` tags plus unions for discriminated states
-- `NewType` for semantically distinct values validated once
-- factory functions as the only sanctioned constructors
-- `@dataclass(frozen=True)` where mutation would violate an invariant
-- `Enum` for dynamic state that code inspects
-- `Protocol` for behavioral contracts
-- `typing.assert_never` for exhaustive `match` handling
-- strict pyright or mypy where the project supports it
-- boundary validation (pydantic, marshmallow, or plain parsing functions, whatever the repo already uses) before constructing domain objects
+- **Types that carry the invariant:**
+  - distinct dataclasses or classes for meaningfully different states
+  - `Literal` tags plus unions for discriminated states
+  - `NewType` for semantically distinct values validated once
+  - `Enum` for dynamic state that code inspects
+  - `Protocol` for behavioral contracts
+- **Construction:**
+  - factory functions as the only sanctioned constructors
+  - `@dataclass(frozen=True)` where mutation would violate an invariant
+- **Static checking:**
+  - `typing.assert_never` for exhaustive `match` handling
+  - strict pyright or mypy where the project supports it
+- **Boundaries:** boundary validation (pydantic, marshmallow, or plain parsing functions, whatever the repo already uses) before constructing domain objects
 
 ## State-specific types
 
