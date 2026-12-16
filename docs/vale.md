@@ -20,7 +20,7 @@ Vale names each rule `skills.<skill>.vale.<Rule>`. The rules, by the skill that 
 - **Formula:** formula endings with weasel attributions and promotional words
 - **TrailingParticiple:** sentence-final participles
 
-One owner per token: no word or phrase is listed by two rules, so a word-level hit is reported once. A phrase rule can still overlap a word rule (`pivotal role` in `Significance`, `pivotal` in `Unslop`), and then both report, which is right: two different tells.
+One owner per token: no word or phrase is listed by two rules, so a word-level hit is reported once. A phrase rule can still overlap a word rule (`pivotal role` in `Significance`, `pivotal` in `AIVocabulary`), and then both report, which is right: two different tells.
 
 [tests/repo/vale-styles.test.ts](../tests/repo/vale-styles.test.ts) pins three things:
 

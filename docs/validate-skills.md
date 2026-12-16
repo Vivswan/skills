@@ -53,7 +53,7 @@ Structure mode, in the order it reports:
 5. Every folder under the skills directory, listed or not, has a `SKILL.md` with frontmatter.
 6. Its `name` equals the folder and is kebab-case, 64 characters max.
 7. Its `description` is nonempty, 1024 characters max.
-8. Its frontmatter does not set `metadata.internal` to `true`: the skills CLI silently drops such a skill at install time, so the value on a published skill hides it from consumers while every gate stays green. Any other value publishes.
+8. Its frontmatter does not set `metadata.internal` to `true`. The skills CLI silently drops such a skill at install time by default, so the value on a published skill would hide it from consumers. Any other value passes this check.
 9. A `.mcp.json` in a skill folder, when present, parses as JSON.
 10. `marketplace.json`, when present next to the manifest, has a kebab-case `name` and a non-empty `plugins` list.
 11. Each marketplace plugin's `source` path stays inside the repository. A source object naming another repository (`git-subdir`, `github`, `url`) is left to `claude plugin validate`, since nothing of it is in the checkout.
@@ -98,16 +98,16 @@ The action sets up bun through the fleet's shared `bun-setup` action, which walk
 
 ## How this repository runs it on itself
 
-- CI: the `validate-skills-action` job in `.github/workflows/checks.yml` runs the composite action on this checkout in `structure` mode, inside the all-green gate. That job exercises the action as repo-platform consumes it, `action.yml` and the root bun pin included.
-- Locally and in the pre-commit hook, `bun run validate` runs the same script with the defaults (`bun run check` includes it):
+- **CI:** the `validate-skills-action` job in `.github/workflows/checks.yml` runs the composite action on this checkout in `structure` mode, inside the all-green gate. That job exercises the action as repo-platform consumes it, `action.yml` and the root bun pin included.
+- **Local and pre-commit:** `bun run validate` runs the same script with the defaults (`bun run check` includes it):
 
-```sh
-SKILLS_DIR=skills PLUGIN_MANIFEST=.claude-plugin/plugin.json MODE=structure \
-  bun .github/actions/validate-skills/validate-skills.ts
-```
+  ```sh
+  SKILLS_DIR=skills PLUGIN_MANIFEST=.claude-plugin/plugin.json MODE=structure \
+    bun .github/actions/validate-skills/validate-skills.ts
+  ```
 
-- Discovery, the same command with `MODE=discovery` (needs network).
-- `bun run test` covers the action's unit tests along with the rest of the suite.
+- **Discovery:** the same command with `MODE=discovery` (needs network).
+- **Tests:** `bun run test` covers the action's unit tests along with the rest of the suite.
 
 The action is the baseline any repository hosting skills can call. Everything specific to this catalog is `bun run smoke`, [scripts/smoke.mts](../scripts/smoke.mts):
 
