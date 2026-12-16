@@ -54,168 +54,160 @@ Everything above still applies. This subsection only adds what is stack-specific
 3. **For a chain, the shared serial-merge rule takes its order from the chain**: bottom-up, one link at a time. The whole chain never merges in one shot.
 4. **Parallel building is still fine.** Builders on later links start from the current state of the link below (or from the mainline plus an interface stub the brief names) and accept that their diff gets rebased when earlier links land. The shared-file content check from `references/fleet-monitor.md` applies to every restack.
 
-The lead's loop, top to bottom. Nothing in the block may prompt: no interactive rebase, and any command that could open a prompt gets stdin closed (`< /dev/null`).
+The lead's loop, top to bottom. Every fence below runs in one shell session, in order, so the first fence's `set -e` and exports cover every later one. Nothing in it may prompt: no interactive rebase, and any command that could open a prompt gets stdin closed (`< /dev/null`).
+
+#### Shell setup
+
+`set -e` comes first: every step below is load-bearing, and the first failure stops the flow (the paragraph after the loop says why that is enough).
 
 ```bash
-set -e                               # every step below is load-bearing: a failed rebase, push,
-#                                      or check stops the flow HERE, before anything (a boundary
-#                                      re-record, a push, a retarget) builds on the failure
-export GIT_TERMINAL_PROMPT=0         # a credential prompt would hang the block; fail loudly instead
-export GIT_SSH_COMMAND="ssh -oBatchMode=yes"  # the same for SSH remotes, which GIT_TERMINAL_PROMPT
-#                                      does not cover: no passphrase or host-key prompts
-export GH_PROMPT_DISABLED=1          # and for the gh commands below, which prompt on a TTY
-#                                      independently of git's settings
-export GH_REPO=<base-repo>           # pin every gh command to the BASE repository (owner/name):
-#                                      in a multi-remote checkout gh infers its target from the
-#                                      remotes and can pick the fork, where PRs cannot target
-#                                      the canonical mainline (item 1 above)
-git config rerere.enabled true       # record conflict resolutions once and replay them on later
-#                                      restacks, in place of a hand-resolve (or a prompt) each time.
-#                                      A repo-wide config write shared with every sibling worktree
-#                                      (the /worktree-hygiene skill's shared-config rule) -
-#                                      deliberate here, since replayed resolutions are wanted
-#                                      session-wide. Every push below names its remote explicitly
-#                                      (and GH_REPO pins the gh commands), so no pushDefault-style
-#                                      write is needed here
-# Chain setup, before spawning builders. Branch the bottom link off the DESIGNATED
-# mainline explicitly - the interviewed one, not the repo default branch, which is
-# wrong for a session targeting develop/release - and off its CURRENT remote tip,
-# not a possibly stale local branch (the same FETCH_HEAD rule as the post-merge
-# fetch below):
+set -e
+export GIT_TERMINAL_PROMPT=0
+export GIT_SSH_COMMAND="ssh -oBatchMode=yes"
+export GH_PROMPT_DISABLED=1
+export GH_REPO=<base-repo>
+git config rerere.enabled true
+```
+
+A credential prompt would hang the loop, so `GIT_TERMINAL_PROMPT=0` makes git fail loudly instead. It does not cover SSH remotes, so `GIT_SSH_COMMAND` runs ssh in batch mode: no passphrase or host-key prompts. The gh commands prompt on a TTY independently of git's settings, so `GH_PROMPT_DISABLED=1` covers them.
+
+`GH_REPO` pins every gh command to the BASE repository (owner/name). In a multi-remote checkout gh infers its target from the remotes and can pick the fork, where PRs cannot target the canonical mainline (item 1 above).
+
+`rerere` records a conflict resolution once and replays it on later restacks, in place of a hand-resolve (or a prompt) each time. It is a repo-wide config write shared with every sibling worktree (the `/worktree-hygiene` skill's shared-config rule), deliberate here, since replayed resolutions are wanted session-wide. Every push below names its remote explicitly, and `GH_REPO` pins the gh commands, so no pushDefault-style write is needed.
+
+#### Chain setup, before the builders spawn
+
+Branch the bottom link off the DESIGNATED mainline explicitly: the interviewed one, not the repo default branch, which is wrong for a session targeting develop/release. Take its CURRENT remote tip, not a possibly stale local branch (the same FETCH_HEAD rule as the post-merge fetch below). Then one layer per track, in dependency order, each off its dependency's branch.
+
+```bash
 git fetch <base-remote> <mainline>
 git checkout -b track-1 FETCH_HEAD
-git checkout -b track-2 track-1  # one layer per track, in dependency order, each off its dependency's branch
+git checkout -b track-2 track-1
 git config branch.track-2.depTip "$(git rev-parse track-1)"
-git checkout -b track-3 track-2  # a deeper chain continues the same two-line pattern per link
+git checkout -b track-3 track-2
 git config branch.track-3.depTip "$(git rev-parse track-2)"
-#                                  record the dependency tip each layer branched from. The boundary
-#                                  is MAINTAINED, not set-once (the direct gate's dependent-track
-#                                  rule above): re-record it after every restack of the layer. A
-#                                  stale recording replays later or rewritten dependency commits.
-git checkout <mainline>              # release the layer branches for the builders' worktrees
-# STOP: spawn the builders and let them commit each layer's work. When a layer's
-# builder signals done, stop it and REMOVE its worktree (Worktree interplay,
-# below): a branch checked out in ANY worktree cannot be checked out elsewhere,
-# so every step below fails "already used by worktree" while a builder still
-# holds its layer. Publishing before the layers carry the collected commits
-# would publish EMPTY layer PRs.
-# Restack each successor onto its dependency's collected work, bottom-up:
-# track-2 was branched before track-1's commits existed. Per link: transplant
-# only the delta past the recorded boundary, VALIDATE the postcondition (the
-# link's base contains the dependency's current tip), and only then move the
-# boundary - a boundary recorded before its check passes would, on a failed
-# transplant, point at a dependency the branch never inherited, and a retry
-# from it omits or replays commits. track-3 follows onto the restacked
-# track-2 the same way:
+git checkout <mainline>
+```
+
+A deeper chain continues the same two-line pattern per link: the checkout, then the record of the dependency tip the layer branched from. The boundary is MAINTAINED, not set-once (the direct gate's dependent-track rule above): re-record it after every restack of the layer. A stale recording replays later or rewritten dependency commits.
+
+The last checkout releases the layer branches for the builders' worktrees.
+
+#### Spawn the builders, then collect each layer
+
+The loop stops here: spawn the builders and let them commit each layer's work. When a layer's builder signals done, stop it and REMOVE its worktree (Worktree interplay, below). A branch checked out in ANY worktree cannot be checked out elsewhere, so every step below fails "already used by worktree" while a builder still holds its layer.
+
+Publishing before the layers carry the collected commits would publish EMPTY layer PRs.
+
+#### Restack bottom-up before publishing
+
+Restack each successor onto its dependency's collected work, bottom-up: track-2 was branched before track-1's commits existed. Per link: transplant only the delta past the recorded boundary, VALIDATE the postcondition (the link's base contains the dependency's current tip), and only then move the boundary. track-3 follows onto the restacked track-2 the same way.
+
+```bash
 git rebase --onto track-1 "$(git config branch.track-2.depTip)" track-2 < /dev/null
-git merge-base --is-ancestor "$(git rev-parse track-1)" track-2 || exit 1  # STOP and reconcile; never continue to publish
+git merge-base --is-ancestor "$(git rev-parse track-1)" track-2 || exit 1
 git config branch.track-2.depTip "$(git rev-parse track-1)"
 git rebase --onto track-2 "$(git config branch.track-3.depTip)" track-3 < /dev/null
 git merge-base --is-ancestor "$(git rev-parse track-2)" track-3 || exit 1
 git config branch.track-3.depTip "$(git rev-parse track-2)"
-# Publish: push each layer branch, then open one draft PR per link with the base
-# set EXPLICITLY (gh defaults --base to the repo default branch): the dependency's
-# branch for a stacked link, the mainline for an independent track. The opener
-# authors each title and body directly, per the repo's title convention and the
-# PR-body shape (/pr-and-issue-discipline), so the PR is born prepared:
+```
+
+A failed check is a STOP: reconcile, and never continue to publish. A boundary recorded before its check passes would, on a failed transplant, point at a dependency the branch never inherited, and a retry from it omits or replays commits.
+
+#### Publish the layers as draft PRs
+
+Push each layer branch, then open one draft PR per link with the base set EXPLICITLY (gh defaults `--base` to the repo default branch): the dependency's branch for a stacked link, the mainline for an independent track. The opener authors each title and body directly, per the repo's title convention and the PR-body shape (`/pr-and-issue-discipline`), so the PR is born prepared.
+
+```bash
 git push -u origin track-1 track-2 track-3
-gh pr create --draft --head track-1 --base <mainline> --title "<repo-convention title>" --body-file <file>
-gh pr create --draft --head track-2 --base track-1 --title "<repo-convention title>" --body-file <file>
-gh pr create --draft --head track-3 --base track-2 --title "<repo-convention title>" --body-file <file>
-# per converged layer, bottom-up:
-gh pr ready <num> --undo             # BEFORE the lower link is even OFFERED as ready to merge
-#                                      (or merged, in the delegated path): flip every dependent
-#                                      successor to DRAFT. The exposure window opens the moment
-#                                      the lower link becomes mergeable - once it merges, squash
-#                                      plus base deletion mean a successor taken by auto-merge
-#                                      or a fast user action in that window lands unrestacked
-#                                      and un-regated. One successor draft span per link merge,
-#                                      from offer to reconvergence (/pr-landing-discipline's
-#                                      both-directions draft rule, applied at the restack site).
-gh pr merge <pr> --squash            # DELEGATED PATH ONLY: this line runs when the interview
-#                                      delegated merging to the lead, a merge queue owns the
-#                                      ordering, or a standing /pr-landing-discipline
-#                                      exception applies.
-#                                      The DEFAULT hand is the user, so the default loop stops
-#                                      at flip-ready plus a "ready to merge" report per link.
-#                                      Method: or --merge / --rebase - a per-repo choice read
-#                                      from the repo's merge policy (settings, CONTRIBUTING,
-#                                      recent history) or the setup interview; squash is only
-#                                      the example, explicit on the first merge either way.
-#                                      With a merge queue, merge returns success on ENQUEUE,
-#                                      before the commits reach the mainline - enqueue is not
-#                                      landed. WATCH until the PR is actually merged (mergedAt
-#                                      set, the commit on the mainline) before restacking.
-# After the lower link merges, the restack CASCADES bottom-up, one link at a time,
-# and each link transplants onto ITS OWN dependency's new tip: only the IMMEDIATE
-# successor moves onto the mainline; every higher link follows its REWRITTEN
-# dependency (repeating the mainline command for a higher link would flatten the
-# chain). Transplant only the delta: a squash merge rewrites history, so the
-# dependency's commits are not ancestors of the squash commit, and a whole-branch
-# rebase would replay the dependency's changes:
-git fetch <base-remote> <mainline>   # from the remote the PR MERGES INTO: origin in a plain
-#                                      clone, the canonical remote (not the writable fork remote)
-#                                      in a fork checkout - a fork's mainline can lag the base
-#                                      repository's and would fail every ancestry gate below. The
-#                                      squash landed on the REMOTE mainline; fetch first, or the
-#                                      transplant targets a stale pre-merge tip. The steps below
-#                                      use FETCH_HEAD, the ref this fetch just wrote: whether the
-#                                      fetch also updates the remote-tracking ref depends on the
-#                                      remote's configured fetch mapping (the same distinction as
-#                                      in the /worktree-hygiene skill), and a stale
-#                                      remote-tracking ref would transplant onto a pre-merge tip
-#                                      and record that stale boundary
-exp2=$(git rev-parse track-2)        # expected remote tips, captured BEFORE the rewrite from the
-exp3=$(git rev-parse track-3)        # LOCAL branch tips - the lead's own last-published values,
-#                                      which nothing but this checkout can move: the push below
-#                                      leases against these exact values. A bare --force-with-lease
-#                                      leases on the shared remote-tracking refs instead, which
-#                                      another worktree's fetch can advance mid-flow
-#                                      (/worktree-hygiene) - the fetch would launder a racing
-#                                      remote edit into a satisfied lease
+gh pr create --draft --head track-1 --base <mainline> \
+  --title "<repo-convention title>" --body-file <file>
+gh pr create --draft --head track-2 --base track-1 \
+  --title "<repo-convention title>" --body-file <file>
+gh pr create --draft --head track-3 --base track-2 \
+  --title "<repo-convention title>" --body-file <file>
+```
+
+#### Draft the successors, then merge or report
+
+This step runs per converged layer, bottom-up. BEFORE the lower link is even OFFERED as ready to merge (or merged, in the delegated path), flip every dependent successor to DRAFT. The exposure window opens the moment the lower link becomes mergeable: once it merges, squash plus base deletion mean a successor taken by auto-merge or a fast user action in that window lands unrestacked and un-regated.
+
+One successor draft span per link merge, from offer to reconvergence (`/pr-landing-discipline`'s both-directions draft rule, applied at the restack site).
+
+The merge line below is the DELEGATED PATH ONLY: it runs when the interview delegated merging to the lead, a merge queue owns the ordering, or a standing `/pr-landing-discipline` exception applies. The DEFAULT hand is the user, so the default loop stops at flip-ready plus a "ready to merge" report per link.
+
+```bash
+gh pr ready <num> --undo
+gh pr merge <pr> --squash
+```
+
+Method: `--squash`, or `--merge` / `--rebase`, is a per-repo choice read from the repo's merge policy (settings, CONTRIBUTING, recent history) or the setup interview. Squash is only the example, explicit on the first merge either way.
+
+With a merge queue, merge returns success on ENQUEUE, before the commits reach the mainline: enqueue is not landed. WATCH until the PR is actually merged (mergedAt set, the commit on the mainline) before restacking.
+
+#### Cascade the restack after the merge
+
+After the lower link merges, the restack CASCADES bottom-up, one link at a time, and each link transplants onto ITS OWN dependency's new tip: only the IMMEDIATE successor moves onto the mainline, and every higher link follows its REWRITTEN dependency (repeating the mainline command for a higher link would flatten the chain).
+
+Transplant only the delta: a squash merge rewrites history, so the dependency's commits are not ancestors of the squash commit, and a whole-branch rebase would replay the dependency's changes.
+
+The fetch names the remote the PR MERGES INTO: origin in a plain clone, the canonical remote (not the writable fork remote) in a fork checkout. A fork's mainline can lag the base repository's and would fail every ancestry gate below. The squash landed on the REMOTE mainline, so fetch first, or the transplant targets a stale pre-merge tip.
+
+```bash
+git fetch <base-remote> <mainline>
+exp2=$(git rev-parse track-2)
+exp3=$(git rev-parse track-3)
 git rebase --onto FETCH_HEAD "$(git config branch.track-2.depTip)" track-2 < /dev/null
-git merge-base --is-ancestor FETCH_HEAD track-2 || exit 1  # STOP: reconcile before recording or pushing anything.
-#                                      FETCH_HEAD is the merged mainline tip the fetch above wrote,
-#                                      so the postcondition needs no hand-supplied commit id
-git config branch.track-2.depTip "$(git rev-parse FETCH_HEAD)"   # the base moved and the check passed: re-record it
+git merge-base --is-ancestor FETCH_HEAD track-2 || exit 1
+git config branch.track-2.depTip "$(git rev-parse FETCH_HEAD)"
 git rebase --onto track-2 "$(git config branch.track-3.depTip)" track-3 < /dev/null
 git merge-base --is-ancestor "$(git rev-parse track-2)" track-3 || exit 1
 git config branch.track-3.depTip "$(git rev-parse track-2)"
-#                                      a third link (track-3, where the chain has one) transplants
-#                                      onto the rewritten track-2, never onto the mainline, and so
-#                                      on up the chain. Per link, the same rebase-validate-record
-#                                      order as pre-publish: the postcondition (merged mainline
-#                                      commit an ancestor of the immediate successor; each higher
-#                                      link containing its rewritten dependency's tip) runs while
-#                                      the remote is still untouched, BEFORE the boundary
-#                                      re-record and the push, so a bad transplant stops the flow
-#                                      with nothing built on it
+```
+
+The commands after the fetch use FETCH_HEAD, the ref it just wrote. Whether the fetch also updates the remote-tracking ref depends on the remote's configured fetch mapping (the same distinction as in the `/worktree-hygiene` skill), and a stale remote-tracking ref would transplant onto a pre-merge tip and record that stale boundary.
+
+`exp2` and `exp3` are the expected remote tips, captured BEFORE the rewrite from the LOCAL branch tips: the lead's own last-published values, which nothing but this checkout can move. The push below leases against these exact values. A bare `--force-with-lease` leases on the shared remote-tracking refs instead, which another worktree's fetch can advance mid-flow (`/worktree-hygiene`): the fetch would launder a racing remote edit into a satisfied lease.
+
+If the first ancestry check fails, STOP: reconcile before recording or pushing anything. FETCH_HEAD is the merged mainline tip the fetch above wrote, so the postcondition needs no hand-supplied commit id. Once the base moved and the check passed, re-record the boundary.
+
+A third link (track-3, where the chain has one) transplants onto the rewritten track-2, never onto the mainline, and so on up the chain. Per link, the same rebase-validate-record order as pre-publish.
+
+The postcondition (merged mainline commit an ancestor of the immediate successor, each higher link containing its rewritten dependency's tip) runs while the remote is still untouched, BEFORE the boundary re-record and the push, so a bad transplant stops the flow with nothing built on it.
+
+#### Push the rewritten links in one leased push
+
+Every rewritten link goes in ONE transactional push, each leased against its captured pre-rewrite tip. An unpushed restack leaves a stale PR whose CI never covered what will actually merge, and the shared re-gate rule (item 3 above) applies to every content-changed link.
+
+```bash
 git push --atomic origin \
   --force-with-lease=refs/heads/track-2:"$exp2" \
   --force-with-lease=refs/heads/track-3:"$exp3" \
-  track-2 track-3                    # every rewritten link, in ONE transactional push, each
-#                                      leased against its captured pre-rewrite tip: an unpushed
-#                                      restack leaves a stale PR whose CI never covered what will
-#                                      actually merge, and the shared re-gate rule (item 3 above)
-#                                      applies to every content-changed link. --atomic makes a
-#                                      failed lease on ANY ref reject the WHOLE cascade; without
-#                                      it git can update one branch before rejecting another,
-#                                      leaving the PR branches at mixed restack generations
-gh pr edit <num> --base <mainline>   # retarget the IMMEDIATE successor's PR to the mainline (or
-#                                      the next surviving dependency) AFTER the restack, never
-#                                      before (restack-then-retarget, above). Higher links keep
-#                                      their PR base: their dependency branch still exists
-# re-gate and reconverge each content-changed successor, then flip it ready again
-git checkout <mainline>              # back to the mainline once stack operations are done...
-git merge --ff-only FETCH_HEAD       # ...and fast-forward it: the fetch above wrote FETCH_HEAD,
-#                                      not the local branch, which still sits at its pre-merge
-#                                      tip - a later track branched from it would omit the commit
-#                                      that just landed
+  track-2 track-3
 ```
 
-A failed step in this loop is loud on its own: a rebase stops on a conflict with a nonzero exit, and `--force-with-lease` refuses to push over a branch that moved under you. The block's `set -e` turns that loudness into a full stop, so no later step (a boundary re-record, a push, a retarget) builds on a failure.
+`--atomic` makes a failed lease on ANY ref reject the WHOLE cascade. Without it git can update one branch before rejecting another, leaving the PR branches at mixed restack generations.
 
-What still needs explicit verification is the POSTCONDITION each step exists to produce, per site. Before publishing, each successor's base contains the dependency's current tip. After a merge, the next layer's merge-base contains the merged mainline commit (both `merge-base --is-ancestor` checks in the block).
+#### Retarget, re-gate, and fast-forward the mainline
+
+Retarget the IMMEDIATE successor's PR to the mainline (or the next surviving dependency) AFTER the restack, never before (restack-then-retarget, above). Higher links keep their PR base: their dependency branch still exists.
+
+```bash
+gh pr edit <num> --base <mainline>
+```
+
+Then re-gate and reconverge each content-changed successor, and flip it ready again. Back on the mainline once the stack operations are done, fast-forward it.
+
+```bash
+git checkout <mainline>
+git merge --ff-only FETCH_HEAD
+```
+
+The fetch above wrote FETCH_HEAD, not the local branch, which still sits at its pre-merge tip. A later track branched from it would omit the commit that just landed.
+
+A failed step in this loop is loud on its own: a rebase stops on a conflict with a nonzero exit, and `--force-with-lease` refuses to push over a branch that moved under you. The loop's `set -e` turns that loudness into a full stop, so no later step (a boundary re-record, a push, a retarget) builds on a failure.
+
+What still needs explicit verification is the POSTCONDITION each step exists to produce, per site. Before publishing, each successor's base contains the dependency's current tip. After a merge, the next layer's merge-base contains the merged mainline commit (the `merge-base --is-ancestor` checks in the restack and cascade steps).
 
 Logs approximate. The postcondition is the truth (`/verify-with-controls` rule 4).
 
@@ -227,5 +219,5 @@ Worktree interplay: git refuses to check out a branch already checked out in a w
 - **Collection is a HANDOFF:** stopping a builder and removing its worktree transfers ownership of that layer branch to the lead's stack operations only. Review fixes on a collected layer ALWAYS go to a FRESH builder in a NEW worktree, with no collection exception to the skill's findings-go-to-a-builder rule.
 
   Never resurrect the removed builder: a message to a stopped agent resumes it, into a directory that no longer exists (see the `/worktree-hygiene` skill on handovers).
-- For a layer the main checkout itself holds (a rebase in the block above ends with that layer's branch checked out), release the branch first with `git checkout <mainline>` before creating the fix worktree. Then recollect before the next restack touches that layer: the same one-branch-one-worktree rule this section opens with.
+- For a layer the main checkout itself holds (a rebase in the loop above ends with that layer's branch checked out), release the branch first with `git checkout <mainline>` before creating the fix worktree. Then recollect before the next restack touches that layer: the same one-branch-one-worktree rule this section opens with.
 - Until collection, layer commits happen only on that layer's branch in its builder's worktree. The lead's restacks are the only cross-layer writes.

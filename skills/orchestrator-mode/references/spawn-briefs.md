@@ -98,25 +98,78 @@ Every brief includes:
     The brief frames the outcome and names the library check, never the function the builder is to write. A brief that specifies behaviour at the function level ("refuse past the count-word max", "a parse-render round trip") pre-empts the search.
 19. **Read-back reporting: every completion signal and every status claim states what the agent READ BACK from the system after acting**, never what it intended or ran. The brief names the read-back command for each claim it asks for, and the signal quotes that command's output beside the claim.
 
-    ```text
-    threads resolved    -> the GraphQL read: every node `isResolved: true` AND `hasNextPage: false` (else page on with `after:`; the API decides, never the reply you posted):
-                           gh api graphql -f query='{repository(owner:"OWNER",name:"REPO"){pullRequest(number:N){reviewThreads(first:100){nodes{isResolved} pageInfo{hasNextPage endCursor}}}}}'
-    a thread reply      -> the reply's own review state, since `gh api .../pulls/<n>/comments/<id>/replies` can file it into a PENDING review nobody else sees (replies from several builders sat unpublished while the threads showed resolved):
-                           gh api graphql -f query='{node(id:"<the node_id the reply call returned>"){... on PullRequestReviewComment{pullRequestReview{id state}}}}'
-                           `state` is COMMENTED, not PENDING; a PENDING one is submitted, `mutation{submitPullRequestReview(input:{pullRequestReviewId:"<id>",event:COMMENT}){pullRequestReview{state}}}`, then read back again
-    a watch subscribed  -> the daemon's `status` line, quoted, naming the new target
-    a push              -> `git -C <worktree> ls-remote origin refs/heads/<branch>`, equal to the HEAD it was meant to carry (never `rev-parse origin/<branch>`: a rejected push leaves that cached ref where it was)
-    a PR opened/flipped -> `gh pr view <n> --json state,isDraft,url`
-    worktree clean      -> `git -C <worktree> status --porcelain=v1 --untracked-files=all` prints nothing
-    tests green         -> the launcher's own summary line, quoted (`bun run --cwd <worktree> test <files>` ends `N pass` / `0 fail` here), plus its exit code
-    a merge             -> `git -C <worktree> fetch <base-remote> <mainline>` (the remote the PR merges into, never a fork remote), then
-                           `git -C <worktree> merge-base --is-ancestor <track-tip> FETCH_HEAD`: exit 0 means a merge commit or fast-forward kept the ids and it landed, done.
-                           Exit 1 is a squash or nothing landed, so prove content with a three-way merge, never a two-endpoint diff (a later mainline edit of a file the track touched fails that diff on a landed track):
-                           `git -C <worktree> merge-tree --write-tree FETCH_HEAD <track-tip>` exits 0 and prints the id that `git -C <worktree> rev-parse 'FETCH_HEAD^{tree}'` prints = landed, the track adds nothing the mainline lacks.
-                           A different id = not landed; name the paths: `git -C <worktree> diff --no-renames --name-only <FETCH_HEAD tree> <printed id>`. Exit 1 with a tree printed = a conflict; say so and name the paths it lists.
-                           Exit 1 with no tree ("not something we can merge"), or any other exit, is a broken read, never a pass
-                           (`--write-tree` needs git 2.38; plain commands only, since item 13's sandbox refuses `xargs` or `$(...)` around git)
+    | Claim               | Read-back                                                         |
+    | ------------------- | ----------------------------------------------------------------- |
+    | threads resolved    | the `reviewThreads` read below: every node resolved, no next page |
+    | a thread reply      | the reply's review `state` read below: `COMMENTED`, not `PENDING` |
+    | a watch subscribed  | the daemon's `status` line, quoted, naming the new target         |
+    | a push              | `git -C <worktree> ls-remote origin refs/heads/<branch>`          |
+    | a PR opened/flipped | `gh pr view <n> --json state,isDraft,url`                         |
+    | worktree clean      | the status read below prints nothing                              |
+    | tests green         | the launcher's summary line, quoted, plus its exit code           |
+    | a merge             | the ancestry read below, on exit 1 the three-way proof            |
+
+    Threads resolved is the API's answer, never the reply you posted: every node `isResolved: true` AND `hasNextPage: false`, else page on with `after:`.
+
+    ```bash
+    gh api graphql -f query='{repository(owner:"OWNER",name:"REPO"){pullRequest(number:N){
+      reviewThreads(first:100){nodes{isResolved} pageInfo{hasNextPage endCursor}}}}}'
     ```
+
+    A thread reply is read back by its own review state, since `gh api .../pulls/<n>/comments/<id>/replies` can file it into a PENDING review nobody else sees (replies from several builders sat unpublished while the threads showed resolved).
+
+    ```bash
+    gh api graphql -f query='{node(id:"<the node_id the reply call returned>"){
+      ... on PullRequestReviewComment{pullRequestReview{id state}}}}'
+    ```
+
+    `state` is COMMENTED, not PENDING. A PENDING one is submitted with this call, then read back again.
+
+    ```bash
+    gh api graphql -f query='mutation{submitPullRequestReview(
+      input:{pullRequestReviewId:"<id>",event:COMMENT}){pullRequestReview{state}}}'
+    ```
+
+    A push's read equals the HEAD it was meant to carry. Never `rev-parse origin/<branch>`: a rejected push leaves that cached ref where it was.
+
+    A clean worktree is this read printing nothing:
+
+    ```bash
+    git -C <worktree> status --porcelain=v1 --untracked-files=all
+    ```
+
+    Tests green is the launcher's own line, quoted (`bun run --cwd <worktree> test <files>` ends `N pass` / `0 fail` here), plus its exit code.
+
+    A merge is read back after a fetch from the remote the PR merges into, never a fork remote. Exit 0 from the ancestry read means a merge commit or fast-forward kept the ids and it landed, done.
+
+    ```bash
+    git -C <worktree> fetch <base-remote> <mainline>
+    git -C <worktree> merge-base --is-ancestor <track-tip> FETCH_HEAD
+    ```
+
+    Exit 1 is a squash or nothing landed, so prove content with a three-way merge, never a two-endpoint diff (a later mainline edit of a file the track touched fails that diff on a landed track).
+
+    The proof is `merge-tree`'s exit status, read before the `rev-parse` runs, and the id it printed against the one `rev-parse` prints:
+
+    ```bash
+    git -C <worktree> merge-tree --write-tree FETCH_HEAD <track-tip>
+    git -C <worktree> rev-parse 'FETCH_HEAD^{tree}'
+    ```
+
+    | `merge-tree` result                    | Meaning                                           |
+    | -------------------------------------- | ------------------------------------------------- |
+    | exit 0, the two ids equal              | landed, the track adds nothing the mainline lacks |
+    | exit 0, a different id                 | not landed, name the paths (the diff below)       |
+    | exit 1 with a tree printed             | a conflict, say so and name the paths it lists    |
+    | exit 1 with no tree, or any other exit | a broken read, never a pass                       |
+
+    Exit 1 with no tree prints "not something we can merge". For a different id, the paths:
+
+    ```bash
+    git -C <worktree> diff --no-renames --name-only <FETCH_HEAD tree> <printed id>
+    ```
+
+    `--write-tree` needs git 2.38. Plain commands only, since item 13's sandbox refuses `xargs` or `$(...)` around git.
 
     Three times in one session, each costing the lead a discovery cycle: a builder signaled "nothing pending" with four briefed review threads still open; a relay acknowledged two watch subscriptions the daemon never took (its `status` listed only the old target), so a merge went unseen; a builder reported threads "replied and resolved" before the API said so.
 
