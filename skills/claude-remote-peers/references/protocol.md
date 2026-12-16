@@ -2,7 +2,7 @@
 
 This page owns the protocol facts. [SKILL.md](../SKILL.md) owns the workflow.
 
-## Picture
+## Pictures
 
 ```mermaid
 flowchart LR
@@ -56,7 +56,7 @@ Wire format, one connection per message. The first line is omitted when the send
 ## The five facts the bridge rests on
 
 1. **Addressing by socket path.** `SendMessage` accepts `uds:<socket path>` as `to`, the same form it puts in `from`. No registry record is needed to send.
-2. **Auth is optional outside Windows.** The receiver requires the token only on Windows. A sender with no key file for the target path sends without the token line, and a Linux or macOS receiver delivers it.
+2. **Only a Windows receiver requires the auth token.** A sender with no key file for the target path sends without the token line, and a Linux or macOS receiver delivers it.
 3. **Reply routing uses the `from` address in the message,** which is the sender's own socket path. That is why the reverse forward (`-R`) is required.
 4. **The path must be the same on both sides.** The message's `from` is an absolute path on the sender's machine, and the reply lands only if that path is a socket on the receiver's machine too. So each socket is forwarded to the exact path it has at home.
 5. **OpenSSH forwards Unix sockets.** `-L a:b` creates socket `a` locally and carries each connection to socket `b` on the remote, and `-R` is the mirror image. Supported since OpenSSH 6.7 on both ends.
