@@ -1,0 +1,37 @@
+{
+  "name": "think-long-term",
+  "description": "Four questions before building: should this exist and is it ours, what are the next three problems of this kind, who already owns the semantics for all of them, and is this fix a dead end for them. The answer names a system, and no mechanism of ours is built in its place.",
+  "author": {
+    "name": "Vivswan Shah",
+    "email": "58091053+Vivswan@users.noreply.github.com",
+    "url": "https://vivswan.github.io/"
+  },
+  "homepage": "https://github.com/Vivswan/skills/tree/main/skills/think-long-term",
+  "repository": "https://github.com/Vivswan/skills",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "keywords": [
+    "agent-skills",
+    "think-long-term",
+    "design",
+    "ownership",
+    "semantics",
+    "dead-ends",
+    "plugin-ready"
+  ],
+  "skills": "./",
+  "interface": {
+    "displayName": "Think Long Term",
+    "shortDescription": "Ask who owns the semantics before building anything.",
+    "longDescription": "Fires before building: picking an approach or a mechanism, swapping a tool in either direction, a second review round with the same finding class, a small fix that keeps growing, a patch to code you do not own, a hand step in a runbook. Four questions name the system that already owns the semantics, and the answer becomes a task with an owner instead of a mechanism of ours.",
+    "developerName": "Vivswan",
+    "category": "Developer Tools",
+    "capabilities": ["Read", "Edit", "Refactor"],
+    "websiteURL": "https://github.com/Vivswan/skills/tree/main/skills/think-long-term",
+    "defaultPrompt": [
+      "Before we build this, who already owns the semantics?",
+      "What are the next three problems of this kind, and is this fix a dead end for them?",
+      "This small fix keeps growing. Should it exist at all?"
+    ],
+    "brandColor": "#BE123C"
+  }
+}

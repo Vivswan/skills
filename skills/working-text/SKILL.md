@@ -136,6 +136,7 @@ Every reader of these pages skims, then reads one section closely. Both readers 
 - **A configuration file is the document of what it configures.** A lint config or a workflow file is read for its keys and values, so a change to it with no page edit is the normal case.
   - A page restating the file is the duplicate.
   - A page carries what the file cannot say: why a value is set, and what follows from it.
+- **A fact also lives where it is enforced** (a check, a config file, a skill), and a page that restates it is the duplicate. The `/think-long-term` skill asks the same question of code.
 - **Every internal link works.**
   - The target exists and the anchor names a heading on it.
   - The probe checks the targets, and the anchors are read.
