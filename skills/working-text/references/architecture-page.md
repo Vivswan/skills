@@ -140,7 +140,7 @@ One hand-authored mermaid flowchart per concept, above the module map. Rules per
   - A caption-only box is allowed (`mode`, `the live repository`). A box that mixes prose after a path is read as symbols and fails.
   - Quote every label. The check cannot read an unquoted one and says so.
 - **Per diagram:**
-  - An edge label that carries brackets or parentheses (`run()`) is quoted or in the `|...|` form: `-- "run()" -->` or `-->|run()|`.
+  - An edge label that carries brackets or parentheses (`run()`) is quoted, in either form: `-- "run()" -->` or `-->|"run()"|`.
   - Under a diagram, only what it cannot show (the reason, the invariant, the consequence), in whatever form carries it. A diagram that says everything gets nothing.
   - A bullet that restates an arrow is deleted. It fails the test `/code-standards` applies to comments: what does this say that the picture does not?
   - Close with `Demonstrated by:` and links to the test or e2e scenario that covers the concept, as repository URLs or paths relative to the page.
