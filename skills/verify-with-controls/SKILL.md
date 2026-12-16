@@ -8,7 +8,7 @@ metadata:
 
 # Verify With Controls
 
-> A reading is not a finding. Before "no matches" (a zero), "half the checks vanished" (an alarm), "the work landed" (a success claim), or "nothing is running" (stillness) becomes a claim, the reading must survive its controls. Those are evidence attached, a positive control behind every zero, the instrument suspected, the postcondition checked, a re-measure at the moment of sending, and a checker that has been seen failing.
+> A reading is not a finding. Before "no matches" (a zero), "half the checks vanished" (an alarm), "the work landed" (a success claim), or "nothing is running" (stillness) becomes a claim, the reading must survive its controls.
 
 Six rules, each distilled from a false conclusion nearly shipped in production:
 
@@ -43,13 +43,18 @@ $ set -o pipefail
 $ base=$(git merge-base origin/main HEAD) &&
     { git ls-tree -r --name-only "$base" -- src/fetaure/ &&
       git ls-tree -r --name-only HEAD -- src/fetaure/; } | grep . ||
-    { echo "ERROR: no trustworthy reading (instrument error above, or pathspec at neither endpoint)" >&2; exit 1; }
-ERROR: no trustworthy reading (instrument error above, or pathspec at neither endpoint)    # and exit 1
+    { echo "ERROR: no trustworthy reading" \
+          "(instrument error above, or pathspec at neither endpoint)" >&2; exit 1; }
+ERROR: no trustworthy reading (instrument error above, or pathspec at neither endpoint)  # exit 1
 ```
 
-The broken zero becomes a loud, non-zero error. On a pathspec present at either endpoint (including one the branch deleted entirely) the same probe prints the matched paths and exits 0, so a pass carries its evidence too, and only then is an empty diff a reading. Non-zero readings report their matched lines the same way, never the count alone.
+The broken zero becomes a loud, non-zero error. On a pathspec present at either endpoint, including one the branch deleted entirely, the same probe prints the matched paths and exits 0.
 
-Corollary: every narrowed variant of a working probe is a NEW probe. Prove the narrowed form returns non-empty on a case that must match before trusting its empty. Worked example: a stash was probed for work under one path by narrowing a command that had just worked:
+So a pass carries its evidence too, and only then is an empty diff a reading. Non-zero readings report their matched lines the same way, never the count alone.
+
+Corollary: every narrowed variant of a working probe is a NEW probe. Prove the narrowed form returns non-empty on a case that must match before trusting its empty.
+
+Worked example: a stash was probed for work under one path by narrowing a command that had just worked:
 
 ```bash
 $ git stash show --numstat 'stash@{0}'                          # works: prints the stash's files
@@ -134,15 +139,11 @@ State changes race your report. Two bars with different jobs:
 - Two observations across an interval decide whether to LOOK: a single still reading is not stillness.
 - A fresh re-measure immediately before sending decides whether to SEND. In the incidents behind this rule, every near-false-alarm died at the final re-measure, never at the first reading.
 
-```text
-reading 1                  no change      -> keep watching, not a flag yet
-reading 2                  still no change -> the flag is earned on this evidence
-re-measure before sending  changed 37 seconds ago -> withhold; the claim went stale
-```
+1. **Reading 1:** no change. Keep watching, not a flag yet.
+2. **Reading 2:** still no change. The flag is earned on this evidence.
+3. **Re-measure before sending:** changed 37 seconds ago. Withhold: the claim went stale.
 
-A flag that met the bar on genuine evidence can still be wrong by the time it sends. A conclusion is bound to the moment it was measured, and sending it asserts it NOW, so measure it now.
-
-The same applies to retracting one: a retraction is a claim about current state too.
+A conclusion is bound to the moment it was measured, and sending it asserts it NOW, so measure it now. The same applies to retracting one: a retraction is a claim about current state too.
 
 ## 6. Negative control: prove the checker can fail
 
@@ -162,11 +163,11 @@ For a checker that verifies a landing or a deployment, run it against a state th
 
 The rules compress into one pass, run right before the conclusion leaves your hands:
 
-1. Zero or absent reading: is the probe evidence-or-error (1), and did a positive control pass through the same instrument (2)?
-2. Alarming reading: re-derived a second, independent way (3)?
-3. "It succeeded": checked the postcondition, or only a log that approximates it (4)?
-4. Stillness or absence over time: two observations, then a re-measure immediately before sending (5)?
-5. A green checker: has it ever been seen red (6)?
+- **Zero or absent reading:** is the probe evidence-or-error (rule 1), and did a positive control pass through the same instrument (rule 2)?
+- **Alarming reading:** re-derived a second, independent way (rule 3)?
+- **"It succeeded":** checked the postcondition, or only a log that approximates it (rule 4)?
+- **Stillness or absence over time:** two observations, then a re-measure immediately before sending (rule 5)?
+- **A green checker:** has it ever been seen red (rule 6)?
 
 ## Review Criteria
 
