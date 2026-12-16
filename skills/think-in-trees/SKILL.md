@@ -83,7 +83,7 @@ After, the same commands as a tree:
 - **A node name says what is under it,** in one word where it can. A folder called `run/` meant nothing to its reader.
 - **One place per thing.** A sub-tab that is a sibling pretending to be a child, or an action under the wrong page, is reached one way after the tree.
 - **Mirror trees:** tests mirror sources, docs mirror the product (a page per screen), the CLI mirrors the code (a command's code lives where the tree says).
-- **Kinds are branches, not if-branches.** `providers/<name>/{shared, with-domain, without-domain}` replaced `if (noDomain)` scattered through one path.
+- **Kinds are branches, not if-branches.** `providers/<name>/src/{shared, with-domain, without-domain}` replaced `if (noDomain)` scattered through one path.
 - **Some leaves are pinned from outside.** An older build loads a file by its path. The tree marks it and the move leaves it.
 - **The listing is the tree.** One-word group titles in `--help`, the whole tree on one page under `--full-help`, the folder listing readable without opening a file.
 - **The picture reads in one pass.** Tree lines for the branches, leaves of one kind sharing a line, a short note at one column, no line past about 80 characters. Too much on a line is read twice, and one leaf per line makes the picture too tall.
@@ -91,15 +91,15 @@ After, the same commands as a tree:
 
 ## Surfaces
 
-Each page carries the specimen for its surface: before, the tree, what it showed, what changed, the guard.
+Each page carries the specimens for its surface: before, the tree, what it showed, what changed, and the guard where one was set. The CLI's specimen is the one at the top of this page, so its page repeats two of its shapes instead.
 
 - [`references/folders.md`](references/folders.md): source trees, apps by state ownership, a provider as a sibling folder
-- [`references/cli.md`](references/cli.md): commands as branches, flags as leaves, `--full-help`
+- [`references/cli.md`](references/cli.md): commands as branches, flags as leaves, a provider or a mode as a nested branch
 - [`references/docs.md`](references/docs.md): runbooks by situation, a page per screen, decisions in families
 - [`references/navigation.md`](references/navigation.md): a side menu, a dashboard home page, kill switches in one column
 - [`references/config.md`](references/config.md): where settings live, a home governing other repositories and organizations
 - [`references/streams.md`](references/streams.md): alerts tiered by what the reader does next
-- [`references/debugging.md`](references/debugging.md): the call tree a failure walks, and a landing queue as a dependency table
+- [`references/debugging.md`](references/debugging.md): the call tree a failure walks, and a landing queue as a dependency tree
 
 ## Related
 
@@ -112,6 +112,6 @@ Each page carries the specimen for its surface: before, the tree, what it showed
 
 - A layout, CLI, docs set, menu, or config change made with no whole-tree picture drawn first.
 - A first level that is flat, or grouped by kind (files, scripts, misc) instead of the dimension the reader arrives with.
-- Look-alike siblings, one concept under two names, a child under the wrong parent, a leaf missing from its listing, a leaf legal only under another leaf left undrawn, or a node with more than about eight children.
+- Look-alike siblings, one concept under two names, a child under the wrong parent, a leaf missing from its listing, a leaf legal only under another leaf left undrawn, a node with more than about eight children, or two entries side by side that say one thing.
 - A folder called a defect for being "read by nothing" without the reader test: does a reader learn something from the path they could not learn as fast another way?
 - A tree agreed without a guard: no cap, no mirror test, no order check.

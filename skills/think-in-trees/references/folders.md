@@ -73,8 +73,6 @@ tests/            mirrors src/, so a folder carries its proof by shape
 
 **What changed:** three rounds (the split, per-app secrets, seeds as files), then the tests moved out of `src/` into a tree that mirrors it.
 
-A folder may exist only to tell the reader a fact no code reads. The test is the reader, not the code: does a reader learn something here they could not learn as fast another way? A level whose fact the file names already show fails it (a `scripts/` folder holding every `.ts` file).
-
 ## A provider as a sibling folder
 
 **Before:** provider code mixed into the portable app, infrastructure files at the root, twenty tests in one folder.
@@ -111,6 +109,7 @@ packages/
 
 ## Rules on this surface
 
+- **A folder may exist only to tell the reader a fact no code reads.** The test is the reader, not the code: does a reader learn something here they could not learn as fast another way? A level whose fact the file names already show fails it (a `scripts/` folder holding every `.ts` file).
 - **Concept folders, never kind folders.** `actions/` with 25 files is a kind. `commands/{line, site, install, backup, auth}` is concepts.
 - **The file inside the folder** follows the `/code-standards` skill: named after its main public thing, helpers beside it, every sibling on one template.
 - **A move is a pure move,** its own change, with an export census and an equal test count (the `/code-standards` skill's structure page).

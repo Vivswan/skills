@@ -73,7 +73,7 @@ docs/
 
 ## Rules on this surface
 
-- **A page about a screen is named like the screen,** and a page about a job like the job.
+- **A page about a screen is named like the screen,** and a page about a job is named like the job.
 - **The docs tree mirrors the product tree.** A dashboard with six screens has six pages under one folder, in the menu's order.
 - **A folder name that means nothing to the reader** (`run/`, `misc/`, `other/`) is a missing first level.
 - **The words on each page** follow the `/working-text` skill. This page owns only where the page sits.
