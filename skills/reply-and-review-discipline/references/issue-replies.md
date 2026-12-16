@@ -4,9 +4,7 @@ The rules are in [`SKILL.md`](../SKILL.md#replies-to-issue-reporters-plain-first
 
 ## Cause visible in the report: diagnosis, then steps
 
-A diagnostics-only bug report whose log already showed the cause three times over: a stray backtick at the end of the server address, a refused connection on the port, and no API key.
-
-The first reply still opened with a `## Questions` list of three. None of the answers would have changed the diagnosis. The rewrite:
+A diagnostics-only bug report whose log already showed the cause three times over, and a first reply that still opened with a `## Questions` list of three. None of the answers would have changed the diagnosis. The rewrite:
 
 ````markdown
 ## What the report shows
