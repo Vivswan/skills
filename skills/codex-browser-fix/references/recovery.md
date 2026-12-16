@@ -15,7 +15,9 @@ So the sign-in was fine. The helper just asked the wrong provider for it.
 
 The fix is scoped to that one subprocess:
 
-- **The launcher:** `scripts/browser-auth-launcher.mts` generates `~/.codex/scripts/browser-codex`. Its `app-server` branch appends the provider override, and every other subcommand (sandbox launch, `login status`, anything else) passes through untouched.
+- **The launcher:** `scripts/browser-auth-launcher.mts` generates `~/.codex/scripts/browser-codex`.
+  - Its `app-server` branch appends the provider override.
+  - Every other subcommand (sandbox launch, `login status`, anything else) passes through untouched.
 - **The config key:** the preflight points only `mcp_servers.node_repl.env.CODEX_CLI_PATH` at that launcher, in `<home>/config.toml` and any `<home>/hosts/*/config.toml`.
 - **The edit guard:** see [the config edit checks in step 1](../SKILL.md#1-preflight-the-plugin).
 - **Other servers:** the same key under another server's table is left alone.
@@ -49,7 +51,9 @@ Tab reported missing, stale, or closed:
 Explicit browser-disconnected error:
 
 - **Meaning:** the browser binding is dead.
-- **Action:** re-select the browser. Only this or a user-requested switch justifies re-selection. [Step 3 of the skill page](../SKILL.md#3-select-the-browser-family) owns that rule.
+- **Action:** re-select the browser.
+  - Only this or a user-requested switch justifies re-selection.
+  - [Step 3 of the skill page](../SKILL.md#3-select-the-browser-family) owns that rule.
 
 Three boundaries hold while recovering:
 

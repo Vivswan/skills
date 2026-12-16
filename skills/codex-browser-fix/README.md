@@ -21,7 +21,9 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/codex-browser-
 ## What It Does
 
 - **Cache re-sync:** syncs `~/.codex/plugins/cache/openai-bundled/{chrome,browser}` and the Node REPL trust settings to the installed app bundle, which fixes the stale plugin cache after a desktop app update.
-- **Auth fix:** installs a launcher that overrides `model_provider` for the browser helper's `app-server` subprocess only, which fixes the `Codex auth token is unavailable` error under a custom model provider. Your main provider and credentials stay put.
+- **Auth fix:** installs a launcher that overrides `model_provider` for the browser helper's `app-server` subprocess only.
+  - This fixes the `Codex auth token is unavailable` error under a custom model provider.
+  - Your main provider and credentials stay put.
 - **Family selection:** selects Brave and other Chromium families by `family` from the plugin's connection list.
 - **Read-only check:** verifies with `--check`, from any terminal with Bun.
 
