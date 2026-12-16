@@ -2,12 +2,10 @@
 
 `/think-long-term` fires before building: when picking an approach or a mechanism, replacing a tool in either direction, at the second review round with the same finding class, when a small fix keeps growing, when a recorded-not-built row holds a long-term item, when patching code you do not own, or at a hand step in a runbook. Four questions come before any mechanism of ours:
 
-```text
-0. Should this exist, and is it ours?              "the user, upstream, or time owns it" ends here
-1. What are the next three problems of this kind?  the family, not this instance
-3. Who already owns the semantics for all of them? answered before any mechanism of ours
-2. Is this fix a dead end for them?                a fix that grows one case per problem is
-```
+- **Q0: Should this exist, and is it ours?** What settles it: "the user, upstream, or time owns it" ends here.
+- **Q1: What are the next three problems of this kind?** What settles it: the family, not this instance.
+- **Q3: Who already owns the semantics for all of them?** What settles it: answered before any mechanism of ours.
+- **Q2: Is this fix a dead end for them?** What settles it: a fix that grows one case per problem is.
 
 Q1 is answered through Q3: the family is covered by naming the system that already owns it, never by generalizing our mechanism. The sibling [`/never-twice`](../never-twice/) owns the question after a failure (how durable the response); this skill owns the question before building.
 
