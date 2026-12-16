@@ -4,7 +4,7 @@
 
 A PR merge reaches this skill through the `/pr-landing-discipline` skill, which owns the merge moment. The mainline's CI after a merge is the branch target's business: watch `owner/repo:main` once per session.
 
-The `/session-events` skill is required: the daemon is its, this skill is its GitHub source, and the script resolves it as the sibling folder (exit 2 with the install line when it is absent). Install both.
+The `/session-events` skill is required: it owns the daemon, this skill is its GitHub source, and the script resolves it as the sibling folder. When it is absent every command exits 2 with the install line. Install both.
 
 ## Install
 
@@ -23,20 +23,16 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/watch-github -
 
 ## What It Does
 
-- **One daemon per session**, the `/session-events` skill's, started once as a background task. It is the session's own child, so its messages render as plain text, and it exits when the session does. The harness also ends a background task after two hours, and the saved state survives, so the session starts it again.
+- **One daemon per session**, the `/session-events` skill's, started once as a background task. It is the session's own child, so its messages render as plain text, and it exits when the session does. The two-hour cap on a background task and the restart are under the skill page's [Gotchas](./SKILL.md#gotchas).
 - **Two target forms:** a pull request, `owner/repo#n`, until it merges or closes, and a branch tip, `owner/repo:branch`, through every push. Each carries the gate workflows named on it, and `watch` refuses a gate no recent head ran.
-- **Eleven event kinds** as messages: comment, review, CI verdict, head moved, label, draft, auto-merge, conflict, merged, closed, and tooling trouble. Every text is structure, label names, and URLs. Nothing a comment or a build log said is quoted.
+- **Eleven event kinds** as messages, each listed under the skill page's [Events](./SKILL.md#events). Every text is structure, label names, and URLs. Nothing a comment or a build log said is quoted.
 - **A file sink** for Codex, the Copilot CLI, or a shell: a daemon named with `--id <name>` and a blocking `wait --id <name> --since <id>`.
 - **Polling budget:** one request per repository per poll, GraphQL only, 60 s busy, doubling to 300 s idle. The rate buckets behind those rules are under the skill page's [Polling Budget](./SKILL.md#polling-budget).
 
 ## Layout
 
-- [`SKILL.md`](./SKILL.md): the subscribe-and-act workflow, the targets, the event texts and CI rules, the polling budget, the command contract, and the gotchas
-- [`scripts/github-events.mts`](./scripts/github-events.mts): the CLI entry, run with bun. It composes the source and hands it to the `/session-events` library. Its commands are `daemon`, `watch`, `unwatch`, `wait`, `poll`, `status`, and `stop`, and its exits:
-  - 0 ok
-  - 2 usage, or the `/session-events` skill not installed beside this one
-  - 3 no daemon for this session, naming the command that starts one
-  - 4 `wait` on timeout
+- [`SKILL.md`](./SKILL.md): the subscribe-and-act workflow, the targets, the event texts and CI rules, the polling budget, the command contract, who runs the daemon, and the gotchas
+- [`scripts/github-events.mts`](./scripts/github-events.mts): the CLI entry, run with bun. It composes the source and hands it to the `/session-events` library. Its commands and exit codes are the usage block under the skill page's [Commands](./SKILL.md#commands).
 - `scripts/targets/`, the targets:
   - [`pr.mts`](./scripts/targets/pr.mts): the pull request target, its cursor, and its event texts
   - [`branch.mts`](./scripts/targets/branch.mts): the branch tip target, its cursor, and its event texts

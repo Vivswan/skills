@@ -143,6 +143,7 @@ PR owner/repo#12: head moved to 1a2b3c4d5e6f; last commit by octocat
 PR owner/repo#12: label added: merge-when-green
 PR owner/repo#12: labels added: approved, merge-when-green
 PR owner/repo#12: label removed: needs-rebase
+PR owner/repo#12: labels added: approved, merge-when-green; label removed: needs-rebase
 ```
 
 - **URL:** the PR's.
@@ -209,7 +210,7 @@ PR owner/repo#12: closed without merging
 ### The CI rules
 
 - **Green, with gates named:** every named gate's latest run passed (skipped counts).
-- **Green, with no gate:** the PR's aggregate rollup `SUCCESS`.
+- **Green, with no gate:** the head's aggregate rollup `SUCCESS`.
 - **Red, with gates named:** any named gate's latest run failed or cancelled with no newer run.
 - **Red, with no gate:** the rollup `FAILURE` or `ERROR`.
 - **Bystanders:** with gates named, a failed run outside them is listed after `; other checks red:`. A bystander turning red later is a new `ci` event, since the `/pr-landing-discipline` skill's green counts every check.
@@ -301,12 +302,12 @@ On a branch target's line, `branch` stands in place of `pr`.
 
 **Every command exits 2 saying `install it beside this skill`**
 
-- **Means:** the `/session-events` skill is not installed beside this one.
-- **Do:** install it beside this skill:
+```text
+the session-events skill is not installed beside this one; install it beside this skill: npx skills add Vivswan/skills -g --skill session-events
+```
 
-  ```bash
-  npx skills add Vivswan/skills -g --skill session-events
-  ```
+- **Means:** the `/session-events` skill is not installed beside this one.
+- **Do:** run the install the line names, then the command again.
 
 **The daemon stops on its own about two hours in, the session still running**
 
@@ -322,9 +323,10 @@ On a branch target's line, `branch` stands in place of `pr`.
 
 ```text
 PR owner/repo#12: CI settled on 1a2b3c4d5e6f with no run of checks; check the workflow name
+PR owner/repo#12: no checks on 1a2b3c4d5e6f after 2 polls, so no run of checks; check the workflow name
 ```
 
-- **Means:** the gate ran on other heads and not on this one, or was taken as given. On a head with no checks at all the line says `no checks on 1a2b3c4d5e6f after 2 polls, so no run of checks` instead.
+- **Means:** the gate ran on other heads and not on this one, or was taken as given. The second line is a head with no checks at all after two polls.
 - **Do:** `watch` again with the gates that run on this head. Never read the rollup as green.
 
 **A `trouble` event: not readable**
@@ -344,6 +346,15 @@ PR owner/repo#12: 3 reads failed; read the daemon log
 
 - **Means:** this one target's detail or paged suites read failed three polls in a row while the repository read kept answering.
 - **Do:** read the daemon log. The target is retried every poll, and the counter resets on a success.
+
+**A `trouble` event: more activity than one read follows**
+
+```text
+PR owner/repo#12: more activity than one read follows; open the PR
+```
+
+- **Means:** one stream of the detail read, the issue comments, the reviews, or one thread, paged back ten pages without meeting an activity it had already seen, and stopped there. Older activity in that stream is not reported, and the daemon log names the stream.
+- **Do:** open the PR and check that stream for activity the read may have missed.
 
 **A red line with workflow names only**
 
