@@ -48,12 +48,13 @@ Full specimens of both shapes, and the two-language layout: [`references/issue-r
 ### Part one plain, part two collapsed
 
 - **Part one is plain language, and never says so.** The Readability rules own the heading rule.
-- **Say what the reader did and what they see:** "the server you removed" rather than "the tombstoned server entry". When a mechanism has no plain name, show its effect instead of naming it.
-- **Quote the reader's own log line with an arrow note** rather than paraphrasing it.
-- **Part two is the technical reading, collapsed, and only when it adds something.** The same collapsible as a PR body's part two in the `/pr-and-issue-discipline` skill, its summary line in the half's language (`Technical details`, `Détails techniques`).
-- **Inside a `<details>` block:** the mechanism names, the log lines mapped to code paths, docs links, and what a future maintainer would want when re-reading the thread. Nothing in part one depends on it.
-- **A reply that says everything in plain words has no part two.** The visible-cause specimen has none, and the specimen page says why the mid-request one's exists.
-- **A guess goes last in part one and is labeled a guess.** It saves a round trip without steering the reader before they answer.
+  - Say what the reader did and what they see: "the server you removed" rather than "the tombstoned server entry". When a mechanism has no plain name, show its effect instead of naming it.
+  - Quote the reader's own log line with an arrow note rather than paraphrasing it.
+  - A guess goes last in part one and is labeled a guess. It saves a round trip without steering the reader before they answer.
+- **Part two is the technical reading, collapsed, and only when it adds something.**
+  - The same collapsible as a PR body's part two in the `/pr-and-issue-discipline` skill, its summary line in the half's language (`Technical details`, `Détails techniques`).
+  - Inside a `<details>` block: the mechanism names, the log lines mapped to code paths, docs links, and what a future maintainer would want when re-reading the thread. Nothing in part one depends on it.
+  - A reply that says everything in plain words has no part two. The visible-cause specimen has none, and the specimen page says why the mid-request one's exists.
 
 ### The reporter's language first, then English
 
@@ -74,12 +75,22 @@ The agent reviews under the user's account, so publishing is the user's act: the
 
 Who owns the repository sets the recommendation, not who wrote the PR:
 
-- **The user's repository, or one in an organization they own:** the full set of these skills' standards, as on their own PR, where the `/rubber-duck-review` skill folds every installed `## Review Criteria` section in without asking. Recommend the whole set.
-- **A repository they do not own:** that repository's conventions come first, and which of these standards a colleague's PR is held to is the user's call. Recommend the correctness lenses and offer the rest.
+- **The user's repository, or one in an organization they own:**
+  - the full set of these skills' standards, as on their own PR, where the `/rubber-duck-review` skill folds every installed `## Review Criteria` section in without asking
+  - Recommend the whole set.
+- **A repository they do not own:**
+  - that repository's conventions come first, and which of these standards a colleague's PR is held to is the user's call
+  - Recommend the correctness lenses and offer the rest.
 
-1. **Collect the candidates:** every installed skill declaring a `## Review Criteria` section, found the way the `/rubber-duck-review` skill's companion-skills step finds them. That skill itself is a candidate, for a read-only cross-model pass over the PR's diff. So is `/working-text`, when the PR touches working text (a page, a comment, a description).
-2. **Read the memories:** the memories available to the session (the index, where the memory system keeps one, and this project's memories). A standing correction about this repository, a rule the user gave the last time a PR like this was reviewed, a library the user prefers over hand-rolling: each one adds a lens, drops one, or sharpens the recommendation. Give each in the dialog as the reason for that choice.
-3. **Ask once, the recommendation first**, with the reason for each lens inside the dialog itself, since text outside a dialog is lost. For PR #123 on octocat/fetcher, a repository the user does not own, which adds a retry loop in `src/fetch.ts` and a page `docs/retries.md`, the dialog asks "Apply which?" and lists the lenses, the recommended two ticked and first, bold below:
+1. **Collect the candidates:** every installed skill declaring a `## Review Criteria` section, found the way the `/rubber-duck-review` skill's companion-skills step finds them.
+   - That skill itself is a candidate, for a read-only cross-model pass over the PR's diff.
+   - So is `/working-text`, when the PR touches working text (a page, a comment, a description).
+2. **Read the memories:** the memories available to the session (the index, where the memory system keeps one, and this project's memories).
+   - A standing correction about this repository, a rule the user gave the last time a PR like this was reviewed, a library the user prefers over hand-rolling: each one adds a lens, drops one, or sharpens the recommendation.
+   - Give each in the dialog as the reason for that choice.
+3. **Ask once, the recommendation first**, with the reason for each lens inside the dialog itself, since text outside a dialog is lost.
+
+   For PR #123 on octocat/fetcher, a repository the user does not own, which adds a retry loop in `src/fetch.ts` and a page `docs/retries.md`, the dialog asks "Apply which?" and lists the lenses, the recommended two ticked and first, bold below:
 
    | Lens                                  | Reason                                               |
    | ------------------------------------- | ---------------------------------------------------- |
@@ -92,7 +103,10 @@ Who owns the repository sets the recommendation, not who wrote the PR:
 
    On the `/code-standards` row, their repository sets their standards, and the memory counts if you hold this PR to it.
 
-4. **Carry the answer for the PR**, through every revision of the pending review. A `/rubber-duck-review` pass on this PR expands only the `## Review Criteria` sections the user chose here, not every installed one: that skill's every-section rule is for the user's own change, and this choice scopes it.
+4. **Carry the answer for the PR**, through every revision of the pending review.
+
+   A `/rubber-duck-review` pass on this PR expands only the `## Review Criteria` sections the user chose here, not every installed one: that skill's every-section rule is for the user's own change, and this choice scopes it.
+
 5. **Then read the PR's linked document and the code**, and only then write.
 
 ### Stage the review
@@ -179,7 +193,9 @@ Review summary (copy into the summary box)
 - **The bracketed recommendation is one of** `[LGTM]`, `[comment, not approve yet]`, or `[request changes]`, then `Works:` and `Blocks:` lines only.
 - **A nit that would need a third line** is not staged at all.
 - **The web dialog drops an API-set review body,** so the user pastes this one into the summary box.
-- **A verdict the user has decided and told the agent to post** goes out directly, with `event` (`APPROVE`, `REQUEST_CHANGES`, or `COMMENT`) and `body`, instead of staged. That instruction is the publication. Without it, everything stays pending.
+- **A verdict the user has decided and told the agent to post** goes out directly, with `event` (`APPROVE`, `REQUEST_CHANGES`, or `COMMENT`) and `body`, instead of staged.
+  - That instruction is the publication.
+  - Without it, everything stays pending.
 - **The report to the user is one chat line** with the recommendation: no findings document, no copy-paste file, no dashboard row.
 
 ### Each comment
@@ -191,9 +207,17 @@ One accepted and one rejected comment:
 
 The rules:
 
-- **One or two sentences, plain English, as short as possible.** Open with a bracketed hint for the publisher (`[blocking]`, `[small ask]`, `[question]`), then the exact change asked for. No background, no restating what the code does.
+- **One or two sentences, plain English, as short as possible.**
+  - Open with a bracketed hint for the publisher (`[blocking]`, `[small ask]`, `[question]`), then the exact change asked for.
+  - No background, no restating what the code does.
 - **Plain human voice:** the Replies section's words (plain language, no internal names), not its two-part layout or language pairing.
 - **At most one code identifier per comment,** one comparison, no chained numbers. Technical detail only when the author cannot act without it.
-- **A re-review stages comments only for what is still open or partly open.** An item the author addressed gets no comment of its own. The summary may list the resolved ones in one line.
-- **Only what changes behavior, reliability, or the truth of a stated fact.** Test-coverage, YAGNI, and tidying nits are not staged unless the user asks for them: most publishers drop them, so staging them only costs an editing pass.
-- **A Windows-only issue is a finding only when the repository supports Windows:** its CI matrix, docs, or issues say so. Newline translation and path separators are that kind. A case-insensitive filesystem is a macOS default too, so that one stays a finding.
+- **A re-review stages comments only for what is still open or partly open.**
+  - An item the author addressed gets no comment of its own.
+  - The summary may list the resolved ones in one line.
+- **Only what changes behavior, reliability, or the truth of a stated fact.**
+  - Test-coverage, YAGNI, and tidying nits are not staged unless the user asks for them.
+  - Most publishers drop them, so staging them only costs an editing pass.
+- **A Windows-only issue is a finding only when the repository supports Windows:** its CI matrix, docs, or issues say so.
+  - Newline translation and path separators are that kind.
+  - A case-insensitive filesystem is a macOS default too, so that one stays a finding.
