@@ -22,7 +22,7 @@
   "interface": {
     "displayName": "PR Landing Discipline",
     "shortDescription": "Drafts, review rounds, line accounting, and the merge hand.",
-    "longDescription": "Fires once a pull request exists: when a review round lands, when the PR converges or gets new commit-requiring work, when deciding who merges, or when a change is about to land by PR merge or direct push. Drafts flip with convergence in both directions, every review round is triaged the same cycle with thread state read via GraphQL, additions and deletions are summed per kind of file and read against the change's stated purpose before it lands, and the human merges by default with two narrow standing exceptions and an exit-conditioned landing.",
+    "longDescription": "Fires once a pull request exists: when a review round lands, when the PR converges or has new work decided for it, when deciding who merges, or when a change is about to land by PR merge or direct push. Drafts flip with convergence in both directions, every review round is triaged the same cycle with thread state read via GraphQL, additions and deletions are summed per kind of file and read against the change's stated purpose before it lands, and the human merges by default with two narrow standing exceptions and an exit-conditioned landing.",
     "developerName": "Vivswan",
     "category": "Developer Tools",
     "capabilities": ["Read", "Review"],
