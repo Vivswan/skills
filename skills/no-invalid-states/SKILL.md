@@ -72,12 +72,10 @@ If you cannot state the invariant, you cannot encode it. Skip it.
 
 The target shape is a one-way pipeline:
 
-```text
-untrusted or raw value
-  -> validate / parse once, at the boundary
-  -> strong internal representation
-  -> trusted internal APIs (no re-checking)
-```
+1. untrusted or raw value
+2. validate / parse once, at the boundary
+3. strong internal representation
+4. trusted internal APIs (no re-checking)
 
 ### 3. Resolve at the ownership level
 
@@ -100,33 +98,30 @@ Two rules make the owner-side fix sound:
 
 Pick by situation, not by favorite mechanism:
 
-| Situation                                                                   | Representation                                                      |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| State changes at runtime and code inspects which state it is in             | Sum type: enum with data, discriminated union, sealed class         |
-| Available operations depend on state; wrong ordering should fail to compile | Typestate: state-parameterized types, consuming transitions         |
-| A primitive has special meaning or is validated once then trusted           | Newtype or branded type behind a smart constructor                  |
-| Two states carry meaningfully different data; optionals encode which one    | Separate types per state                                            |
-| An invariant spans construction (fields must agree)                         | Private fields, factory or constructor that validates, immutability |
-| The invariant is really about the data store                                | Schema constraints: NOT NULL, CHECK, foreign keys, unique           |
+- **State changes at runtime and code inspects which state it is in:** a sum type (enum with data, discriminated union, sealed class)
+- **Available operations depend on state, and wrong ordering should fail to compile:** typestate (state-parameterized types, consuming transitions)
+- **A primitive has special meaning or is validated once then trusted:** a newtype or branded type behind a smart constructor
+- **Two states carry meaningfully different data, and optionals encode which one:** separate types per state
+- **An invariant spans construction (fields must agree):** private fields, a factory or constructor that validates, immutability
+- **The invariant is really about the data store:** schema constraints (NOT NULL, CHECK, foreign keys, unique)
 
 Configuration carries two representation choices of its own:
 
-```text
-before: tool --base-a | --base-b | --base-c    three flags for one lookup, and the common case needs one set
-after:  tool                                   the common path by default, and tool --base <other> opts out
-```
+**Before:** `tool --base-a | --base-b | --base-c`. Three flags for one lookup, and the common case needs one set.
+
+**After:** `tool`. The common path by default, and `tool --base <other>` opts out.
 
 - **The default is the common path.** Setting nothing gets the common case, and the flag is the opt-out, not the opt-in: one knob per behavior, never three flags for one. A common case behind a flag is a value a caller can set wrong, the same defect as a state a caller can set invalid. Changing an existing default is a behavior change, reported under step 5, never silent.
 - **A new check reuses the existing exemption.** A lint rule's disable comment or a typography check's allow list is already the way to be exempt, so a new check uses the same comment syntax under its own rule name or adds its own entries to the same list, never a second mechanism.
 
 Detailed, idiomatic guidance with code examples lives in the per-language references:
 
-- [references/rust.md](references/rust.md): enums, newtypes, typestate with `PhantomData`, consuming `self`, `TryFrom` boundaries, unsafe behind a safe API
-- [references/typescript.md](references/typescript.md): discriminated unions, branded types, exhaustive `never` checks, boundary schemas
-- [references/python.md](references/python.md): state-specific frozen dataclasses, `Literal` unions, `NewType`, `assert_never`, strict typing
-- [references/other-languages.md](references/other-languages.md): Go, Java, Kotlin, C#, Swift, functional languages, dynamic languages, and databases
+- **[references/rust.md](references/rust.md):** enums, newtypes, typestate with `PhantomData`, consuming `self`, `TryFrom` boundaries, unsafe behind a safe API
+- **[references/typescript.md](references/typescript.md):** discriminated unions, branded types, exhaustive `never` checks, boundary schemas
+- **[references/python.md](references/python.md):** state-specific frozen dataclasses, `Literal` unions, `NewType`, `assert_never`, strict typing
+- **[references/other-languages.md](references/other-languages.md):** Go, Java, Kotlin, C#, Swift, functional languages, dynamic languages, and databases
 
-If the language at hand is not covered, map the situation table onto whatever the language offers. Sealed hierarchies, smart constructors, immutability, and module privacy exist almost everywhere in some form.
+If the language at hand is not covered, map the situation list onto whatever the language offers. Sealed hierarchies, smart constructors, immutability, and module privacy exist almost everywhere in some form.
 
 ### 5. Refactor
 
@@ -134,7 +129,7 @@ For each accepted candidate, work through this checklist:
 
 1. State the invariant and the invalid state currently representable.
 2. Introduce the stronger representation.
-3. Put validation at the boundary: one parser or factory that turns raw data into the strong type, with a real error path. What a new boundary does with malformed input (repair when one unambiguous repair exists, refuse otherwise) is the `/code-standards` skill's rule; an existing boundary keeps its behaviour under this refactor, per the rule below.
+3. Put validation at the boundary: one parser or factory that turns raw data into the strong type, with a real error path. What a new boundary does with malformed input (repair when one unambiguous repair exists, refuse otherwise) is the `/code-standards` skill's rule. An existing boundary keeps its behavior under this refactor, per the rule below.
 4. Change internal APIs to accept the strong type, so downstream code cannot receive an unvalidated value.
 5. Remove checks the new representation makes logically impossible.
 6. Keep, and briefly justify, checks that remain because they are dynamic.
@@ -162,10 +157,10 @@ Add compile-fail or type-level tests only if the project already has a mechanism
 
 Then run the repository's own tooling. Inspect the project configuration (`package.json` scripts, `Makefile`, `Cargo.toml`, `pyproject.toml`, CI workflows) rather than assuming command names. Typical gates:
 
-- Rust: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`
-- TypeScript: the project's typecheck, lint, test, and build scripts
-- Python: the configured ruff / pyright / mypy / pytest setup
-- anything else: whatever the repo's CI runs
+- **Rust:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`
+- **TypeScript:** the project's typecheck, lint, test, and build scripts
+- **Python:** the configured ruff / pyright / mypy / pytest setup
+- **Anything else:** whatever the repo's CI runs
 
 Do not introduce a new type checker or dependency just for this skill unless that is genuinely appropriate for the repository.
 
@@ -191,7 +186,8 @@ Skills that run code reviews (such as `/rubber-duck-review`) expand this section
   - repeated validation of already-validated values
   - field combinations that should be impossible to represent
 - consumer-side guards that an owner-side resolution would remove: the same check repeated at N call sites, or a flag every consumer must remember to honor. This applies when the state has enumerable mutation points where the question could be resolved once
-- a new check that invents its own way to be exempt (a fresh allow list) when the repository already has one (a lint rule's disable comment, a typography check's allow list), or a configuration whose common path needs a flag, or several flags for one behavior: the fix gives the check its own entries in the existing mechanism, or makes the common path the default behind one override
+- a new check that invents its own way to be exempt (a fresh allow list) when the repository already has one (a lint rule's disable comment, a typography check's allow list): the fix gives the check its own entries in the existing mechanism
+- a configuration whose common path needs a flag, or several flags for one behavior: the fix makes the common path the default behind one override
 - for each finding, the stronger representation (sum type, newtype, typestate, validating constructor) or owner-side resolution that would remove the invalid state
 
 Triage the resulting findings with the workflow above.
