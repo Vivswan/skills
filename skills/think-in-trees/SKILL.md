@@ -55,16 +55,25 @@ After, the same commands as a tree:
 - Any time the question is "where does this go" or "what is this next to": a file, a folder, a command, a flag, a page, a menu item, a setting, an alert, a task
 - Before designing or reviewing a folder layout, a CLI, a docs site, a menu, a settings surface, an alert stream, or a work queue, and during the analysis that precedes them
 - A failure crosses layers and the path it walks has not been laid out
-- The owner says "show me the whole tree structure", "it is still a little bit flat", or "don't make it flat"
-- The owner says "expand the tree" or "detail tree", which asks for every node on its own line
+- **The owner says:**
+  - "show me the whole tree structure", "it is still a little bit flat", or "don't make it flat"
+  - "expand the tree" or "detail tree", which asks for every node on its own line
 
 ## The Method
 
-1. **Hold the whole tree before answering.** For anything placed or named, know its parent, its siblings, and its depth. Shown to the owner, it is a text tree before any prose, and in the agent's own reasoning it is the same structure.
-2. **The first level is the dimension the reader arrives with.** A flat form hides one every time: situation kind, state ownership, concept, account, reader action, dependency. Agents default to flat folders, so the first level is where flatness hides. Check it before any leaf.
+1. **Hold the whole tree before answering.** For anything placed or named, know its parent, its siblings, and its depth.
+   - Shown to the owner, it is a text tree before any prose.
+   - In the agent's own reasoning, it is the same structure.
+2. **The first level is the dimension the reader arrives with.** A flat form hides one every time: situation kind, state ownership, concept, account, reader action, dependency.
+   - Agents default to flat folders, so the first level is where flatness hides.
+   - Check it before any leaf.
 3. **Run the checks** below on the tree, drawn or held. They need no judgment once the structure exists, which is why the agent catches them unprompted.
-4. **Agree the tree, then move.** A pure move with every reference repointed is its own change. Splits and rewrites follow it (the `/code-standards` skill's pure-move rule).
-5. **Make the tree a guard.** A folder cap, a test that mirrors sources, a portable-words check, a sidebar ordered by the tree. A tree nobody guards goes flat again.
+4. **Agree the tree, then move.**
+   - A pure move with every reference repointed is its own change.
+   - Splits and rewrites follow it (the `/code-standards` skill's pure-move rule).
+5. **Make the tree a guard.**
+   - A folder cap, a test that mirrors sources, a portable-words check, a sidebar ordered by the tree.
+   - A tree nobody guards goes flat again.
 
 ## The Checks
 
@@ -78,16 +87,21 @@ After, the same commands as a tree:
 
 ## Rules That Held in Every Run
 
-- **The layout is for the reader, a human or the next agent, not only the code.** A path shows a fact the reader would otherwise dig for (which parts keep hand-set state, which code must stay portable). The specimens are in [`references/folders.md`](references/folders.md).
-- **Group by concept, never by kind.** `actions/`, `console/`, `commands/` with 20 to 30 files each became one folder per concept, with tests mirroring.
-- **A node name says what is under it,** in one word where it can. A folder called `run/` meant nothing to its reader.
-- **One place per thing.** A sub-tab that is a sibling pretending to be a child, or an action under the wrong page, is reached one way after the tree.
-- **Mirror trees:** tests mirror sources, docs mirror the product (a page per screen), the CLI mirrors the code (a command's code lives where the tree says).
-- **Kinds are branches, not if-branches.** `providers/<name>/src/{shared, with-domain, without-domain}` replaced `if (noDomain)` scattered through one path.
-- **Some leaves are pinned from outside.** An older build loads a file by its path. The tree marks it and the move leaves it.
-- **The listing is the tree.** One-word group titles in `--help`, the whole tree on one page under `--full-help`, the folder listing readable without opening a file.
-- **The picture reads in one pass.** Tree lines for the branches, leaves of one kind sharing a line, a short note at one column, no line past about 80 characters. Too much on a line is read twice, and one leaf per line makes the picture too tall.
-- **Two renderings.** The tree, as above, is the default. The expanded tree puts every node on its own line, every level shown: drawn when the owner says "expand the tree" or "detail tree", or when a leaf needs a note of its own.
+- **The shape of the tree:** how it is cut.
+  - **The layout is for the reader, a human or the next agent, not only the code.** A path shows a fact the reader would otherwise dig for (which parts keep hand-set state, which code must stay portable), as the specimens in [`references/folders.md`](references/folders.md) show.
+  - **Group by concept, never by kind.** `actions/`, `console/`, `commands/` with 20 to 30 files each became one folder per concept, with tests mirroring.
+  - **Mirror trees:** tests mirror sources, docs mirror the product (a page per screen), the CLI mirrors the code (a command's code lives where the tree says).
+  - **Kinds are branches, not if-branches.** `providers/<name>/src/{shared, with-domain, without-domain}` replaced `if (noDomain)` scattered through one path.
+- **The nodes:** how each is named and placed.
+  - **A node name says what is under it,** in one word where it can. A folder called `run/` meant nothing to its reader.
+  - **One place per thing.** A sub-tab that is a sibling pretending to be a child, or an action under the wrong page, is reached one way after the tree.
+  - **Some leaves are pinned from outside.** An older build loads a file by its path: the tree marks it and the move leaves it.
+- **The picture:** how the tree is shown.
+  - **The listing is the tree.** One-word group titles in `--help`, the whole tree on one page under `--full-help`, the folder listing readable without opening a file.
+  - **The picture reads in one pass.** Tree lines for the branches, leaves of one kind sharing a line, a short note at one column, no line past about 80 characters.
+  - **Too much on a line is read twice,** and one leaf per line makes the picture too tall.
+  - **Two renderings.** The tree, as above, is the default.
+  - **The expanded tree** puts every node on its own line, every level shown: drawn when the owner says "expand the tree" or "detail tree", or when a leaf needs a note of its own.
 
 ## Surfaces
 
