@@ -1,6 +1,6 @@
 ---
 name: think-in-trees
-description: "Use when working out where something belongs or how a set of things relates, before answering: a file or folder, a command or flag, a page, a menu item, a setting, an alert, a task, a step in a failing chain. Place it in the whole tree first; clashes, duplicates, and wrong parents then show by themselves, to you and to the reader."
+description: "Use when working out where something belongs or how a set of things relates, before answering: a file or folder, a command or flag, a page, a section on a page, a bullet in a list, a menu item, a setting, an alert, a task, a step in a failing chain. Place it in the whole tree first; clashes, duplicates, and wrong parents then show by themselves, to you and to the reader."
 license: SEE LICENSE IN LICENSE.md
 metadata:
   author: Vivswan
@@ -52,8 +52,8 @@ After, the same commands as a tree:
 
 ## When to Apply
 
-- Any time the question is "where does this go" or "what is this next to": a file, a folder, a command, a flag, a page, a menu item, a setting, an alert, a task
-- Before designing or reviewing a folder layout, a CLI, a docs site, a menu, a settings surface, an alert stream, or a work queue, and during the analysis that precedes them
+- Any time the question is "where does this go" or "what is this next to": a file, a folder, a command, a flag, a page, a section on a page, a bullet in a list, a menu item, a setting, an alert, a task
+- Before designing or reviewing a folder layout, a CLI, a docs site, a menu, a settings surface, an alert stream, a work queue, or a list on a page, and during the analysis that precedes them
 - A failure crosses layers and the path it walks has not been laid out
 - **The owner says:**
   - "show me the whole tree structure", "it is still a little bit flat", or "don't make it flat"
@@ -91,7 +91,7 @@ After, the same commands as a tree:
   - **The layout is for the reader, a human or the next agent, not only the code.** A path shows a fact the reader would otherwise dig for (which parts keep hand-set state, which code must stay portable), as the specimens in [`references/folders.md`](references/folders.md) show.
   - **Group by concept, never by kind.** `actions/`, `console/`, `commands/` with 20 to 30 files each became one folder per concept, with tests mirroring.
   - **Mirror trees:** tests mirror sources, docs mirror the product (a page per screen), the CLI mirrors the code (a command's code lives where the tree says).
-  - **Kinds are branches, not if-branches.** `providers/<name>/src/{shared, with-domain, without-domain}` replaced `if (noDomain)` scattered through one path.
+  - **A variant is a branch, not an if-branch.** `providers/<name>/src/{shared, with-domain, without-domain}` replaced `if (noDomain)` scattered through one path.
 - **The nodes:** how each is named and placed.
   - **A node name says what is under it,** in one word where it can. A folder called `run/` meant nothing to its reader.
   - **One place per thing.** A sub-tab that is a sibling pretending to be a child, or an action under the wrong page, is reached one way after the tree.
@@ -109,7 +109,7 @@ Each page carries the specimens for its surface: before, the tree, what it showe
 
 - [`references/folders.md`](references/folders.md): source trees, apps by state ownership, a provider as a sibling folder
 - [`references/cli.md`](references/cli.md): commands as branches, flags as leaves, a provider or a mode as a nested branch
-- [`references/docs.md`](references/docs.md): runbooks by situation, a page per screen, decisions in families
+- [`references/docs.md`](references/docs.md): runbooks by situation, a page per screen, decisions in families, a list on a page
 - [`references/navigation.md`](references/navigation.md): a side menu, a dashboard home page, kill switches in one column
 - [`references/config.md`](references/config.md): where settings live, a home governing other repositories and organizations
 - [`references/streams.md`](references/streams.md): alerts tiered by what the reader does next
@@ -124,8 +124,8 @@ Each page carries the specimens for its surface: before, the tree, what it showe
 
 ## Review Criteria
 
-- A layout, CLI, docs set, menu, or config change made with no whole-tree picture drawn first.
-- A first level that is flat, or grouped by kind (files, scripts, misc) instead of the dimension the reader arrives with.
+- A change to a layout, a CLI, a docs set, a menu, a config, an alert stream, a work queue, or a list on a page, made with no whole-tree picture drawn first.
+- A first level that is flat while its items have parents it does not show, or grouped by kind (files, scripts, misc) instead of the dimension the reader arrives with. A catalog of one-line leaves under one node is drawn as that node.
 - Look-alike siblings, one concept under two names, a child under the wrong parent, a leaf missing from its listing, a leaf legal only under another leaf left undrawn, a node with more than about eight children, or two entries side by side that say one thing.
 - A folder called a defect for being "read by nothing" without the reader test: does a reader learn something from the path they could not learn as fast another way?
 - A tree agreed without a guard: no cap, no mirror test, no order check.

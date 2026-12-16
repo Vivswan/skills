@@ -117,5 +117,5 @@ packages/
   - `commands/{line, site, install, backup, auth}` is concepts.
 - **The file inside the folder** follows the `/code-standards` skill: named after its main public thing, helpers beside it, every sibling on one template.
 - **A move is a pure move,** its own change, with an export census and an equal test count (the `/code-standards` skill's structure page).
-- **A folder is a concept:** the base sits beside one file per variant, so adding a variant adds one file and nothing else moves.
+- **A variant sits beside the base:** one file or folder per variant, so adding a variant adds one sibling and nothing else moves.
 - **Entry points sit at the root,** one runnable per run. Small functions several stages share sit under one shared folder, grouped by what they serve, as a stage keeps its own in its `util` module.
