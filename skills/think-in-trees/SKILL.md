@@ -60,7 +60,7 @@ After, the same commands as a tree:
 ## The Method
 
 1. **Hold the whole tree before answering.** For anything placed or named, know its parent, its siblings, and its depth. Shown to the owner, it is a text tree before any prose; in the agent's own reasoning, it is the same structure.
-2. **The first level is the dimension the reader arrives with.** A flat form hides one every time: situation kind, state ownership, concept, account, reader action, dependency.
+2. **The first level is the dimension the reader arrives with.** A flat form hides one every time: situation kind, state ownership, concept, account, reader action, dependency. Agents default to flat folders, so the first level is where flatness hides. Check it before any leaf.
 3. **Run the checks** in the table below on the tree, drawn or held. They need no judgment once the structure exists, which is why the agent catches them unprompted.
 4. **Agree the tree, then move.** A pure move with every reference repointed is its own change; splits and rewrites follow it (the `/code-standards` skill's pure-move rule).
 5. **Make the tree a guard.** A folder cap, a test that mirrors sources, a portable-words check, a sidebar ordered by the tree. A tree nobody guards goes flat again.
@@ -79,6 +79,7 @@ After, the same commands as a tree:
 
 ## Rules That Held in Every Run
 
+- **The layout is for the reader, not only the code.** A path shows a fact the reader would otherwise dig for (which parts keep hand-set state, which code must stay portable). The specimens are in `references/folders.md`. The reader is a human or the next agent.
 - **Group by concept, never by kind.** `actions/`, `console/`, `commands/` with 20 to 30 files each became one folder per concept, with tests mirroring.
 - **A node name says what is under it,** in one word where it can. A folder called `run/` meant nothing to its reader.
 - **One place per thing.** A sub-tab that is a sibling pretending to be a child, or an action under the wrong page, is reached one way after the tree.
@@ -111,7 +112,7 @@ Each page carries the specimen for its surface: before, the tree, what it showed
 ## Review Criteria
 
 - A layout, CLI, docs set, menu, or config change made with no whole-tree picture drawn first.
-- A first level grouped by kind (files, scripts, misc) instead of the dimension the reader arrives with.
+- A first level that is flat, or grouped by kind (files, scripts, misc) instead of the dimension the reader arrives with.
 - Look-alike siblings, one concept under two names, a child under the wrong parent, a leaf missing from its listing, a leaf legal only under another leaf left undrawn, or a node with more than about eight children.
 - A folder called a defect for being "read by nothing" without the reader test: does a reader learn something from the path they could not learn as fast another way?
 - A tree agreed without a guard: no cap, no mirror test, no order check.
