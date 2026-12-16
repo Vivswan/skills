@@ -178,6 +178,8 @@ The per-mode procedures, including the stacked-chain loop and the worktree rules
 
   The needle file carries the real identifiers of the user and of anyone whose machine or accounts the session touches and, when the change replaces a fixture measured from real data, every full-precision ratio and 4+ digit integer of the old file.
 
+  The `/pr-landing-discipline` skill's script adds those figures itself when `--fixture` names the replaced fixture, so the needle file's own copy of them is optional.
+
   A hit routes back to the owning builder per Review Loops (4). A fixture with a provenance comment naming real data, or a quoted real configuration or log, is a finding whose fix is a hand-written substitute.
 
   The rule itself (nothing published tells a reader who the user is, or anyone whose machine or accounts the session touches, how they work, or how their machine is set up) and the substitutes are the `/pr-and-issue-discipline` skill's.
