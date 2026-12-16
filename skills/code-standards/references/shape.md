@@ -41,9 +41,13 @@ def transcribe(video: Path, model: str) -> list[Segment]:
     ...
 ```
 
-- **Constants sit in one block after the imports,** caches included. A constant placed mid-file beside its one use is a finding: the reader meets module state in one place or hunts for it. A commented constant stands alone in the block (Members stand alone, below), and its comment follows `comments.md`, On a variable, field, or constant.
+- **Constants sit in one block after the imports,** caches included.
+  - A constant placed mid-file beside its one use is a finding: the reader meets module state in one place or hunts for it.
+  - A commented constant stands alone in the block (Members stand alone, below), and its comment follows `comments.md`, On a variable, field, or constant.
 - **A table that names functions** (a dispatch dict, a handler list) cannot sit in that block without breaking the order rule below. It is built inside the function that uses it.
-- **Types before functions:** aliases, data classes, and the one class a module is named after come after the constants and before the first function. One main thing per module, held with its helpers, the module named after it in that thing's own case (`structure.md`, A predictable layout), where the language's package model allows (`languages/go.md` is the exception).
+- **Types before functions:** aliases, data classes, and the one class a module is named after come after the constants and before the first function.
+- **One main thing per module,** held with its helpers, the module named after it in that thing's own case (`structure.md`, A predictable layout), where the language's package model allows.
+  - `languages/go.md` is the exception.
 - **Section separators mark a small, clearly bounded group only.** A module that wants `# ----- section` comments is usually two modules: split it, one module per concern.
 
 Readability and beauty come first: this rule yields where following it would read worse, and the deviation is said in a line.
@@ -106,7 +110,8 @@ Readability and beauty come first: this rule yields where following it would rea
 
 ## Guards first, then a straight line
 
-- **Validation is a run of flat guards at the top of the function,** each `if ...: raise` its own paragraph, and they never count toward the one-concept rule. They may still move into a `require_*` function (`require_audio` above) when the caller reads better as a list.
+- **Validation is a run of flat guards at the top of the function,** each `if ...: raise` its own paragraph, and they never count toward the one-concept rule.
+  - They may still move into a `require_*` function (`require_audio` above) when the caller reads better as a list.
 - **A guard clause returns early,** and the body follows unwrapped, never inside an `else`.
 - **A loop bails out with `continue`** instead of nesting the rest of its body.
 
@@ -140,7 +145,8 @@ The last two rows are one rule: cleanup is bound to its acquisition by the langu
 Three more that are shape, not syntax:
 
 - **One computation per line,** its result under a plain-noun name (`segments`, `cache`, never `tmp`, `res`, `x`).
-- **Named arguments** once a call passes three or more values of the same type: `clip(start=0.0, end=12.5, pad=0.2)`, never `clip(0.0, 12.5, 0.2)`. A language without keyword arguments passes an options object or struct.
+- **Named arguments** once a call passes three or more values of the same type: `clip(start=0.0, end=12.5, pad=0.2)`, never `clip(0.0, 12.5, 0.2)`.
+  - A language without keyword arguments passes an options object or struct.
 - **A long signature puts one parameter per line.**
 
 Readability and beauty come first: this rule yields where following it would read worse, and the deviation is said in a line.
@@ -182,8 +188,11 @@ Readability and beauty come first: this rule yields where following it would rea
 
 ## Members stand alone
 
-- **A blank line between every member of a record** (an interface, a class, a struct, a dataclass) once its members carry comments: field or method, commented or not. A comment interrupts the reading, and the blank lines give each member back its own place. Bare members that read whole in one pass stay together: `type Window struct{ Start, End float64 }`, a dataclass of two fields.
-- **A commented constant or variable stands alone:** a blank line before its comment and after its declaration. Bare constants may run together, as the layout example above does; the comment is what sets an item apart.
+- **A blank line between every member of a record** (an interface, a class, a struct, a dataclass) once its members carry comments: field or method, commented or not.
+  - A comment interrupts the reading, and the blank lines give each member back its own place.
+  - Bare members that read whole in one pass stay together: `type Window struct{ Start, End float64 }`, a dataclass of two fields.
+- **A commented constant or variable stands alone:** a blank line before its comment and after its declaration.
+  - Bare constants may run together, as the layout example above does; the comment is what sets an item apart.
 - **The comment itself** follows `comments.md`, On a variable, field, or constant, which holds the specimen that set all of this.
 
 Readability and beauty come first: this rule yields where following it would read worse, and the deviation is said in a line.
@@ -191,15 +200,24 @@ Readability and beauty come first: this rule yields where following it would rea
 ## Typed, documented, public
 
 - **Every signature is typed,** parameters and return, where the language lets a signature go untyped.
-- **A doc comment on every public function and type,** in the language's doc form (a Google-style docstring, JSDoc, `///`, a Go doc comment), carrying what the signature cannot say: the comments standard applies to it. A small helper whose name says what it does carries none.
-- **No underscore-prefixed names,** module level or attribute, beyond the language's own visibility: not functions, constants, caches, or fields, so a reader meets one visibility per interface. The underscore marks only what the module's user must never touch (the common case: the value behind a property and its setter) and a framework-fixed hook name, commented as such. Specimen: classes with `self._x` fields and no accessor, all made public.
+- **A doc comment on every public function and type,** in the language's doc form (a Google-style docstring, JSDoc, `///`, a Go doc comment).
+  - It carries what the signature cannot say: the comments standard applies to it.
+  - A small helper whose name says what it does carries none.
+- **No underscore-prefixed names,** module level or attribute, beyond the language's own visibility: not functions, constants, caches, or fields, so a reader meets one visibility per interface.
+  - The underscore marks only what the module's user must never touch (the common case: the value behind a property and its setter) and a framework-fixed hook name, commented as such.
+  - Specimen: classes with `self._x` fields and no accessor, all made public.
 
 Readability and beauty come first: this rule yields where following it would read worse, and the deviation is said in a line.
 
 ## How to apply
 
-- Writing a module: lay the constants block down first, then write the leaves, then the function that uses them, so the order falls out of the writing.
-- A complexity finding: name the concepts the function holds and split along them. The names are the design. One nameable concept over the threshold is carried with its reason the way the language page says.
-- Sweeping a tree: enable the lint floor first, at its thresholds and no tighter, then split what it finds. One tree enabled the floor after a shape sweep and found dozens of multi-concept functions the sweep had passed.
-- Reviewing: the checker runs before the review, and its empty output is a verified line in the review prompt. Then read every body for its paragraphs, its guards, and the ugly one-liners in the table.
-- A review prompt that asks for correctness alone reviews half the standard. Many correctness rounds on one tool found real defects every time and passed every nested conditional, splice, and a sixteen-argument call; the shape criteria in SKILL.md go into the prompt.
+- **Writing a module:** lay the constants block down first, then write the leaves, then the function that uses them, so the order falls out of the writing.
+- **A complexity finding:** name the concepts the function holds and split along them.
+  - The names are the design.
+  - One nameable concept over the threshold is carried with its reason the way the language page says.
+- **Sweeping a tree:** enable the lint floor first, at its thresholds and no tighter, then split what it finds.
+  - One tree enabled the floor after a shape sweep and found dozens of multi-concept functions the sweep had passed.
+- **Reviewing:** the checker runs before the review, and its empty output is a verified line in the review prompt. Then read every body for its paragraphs, its guards, and the ugly one-liners in the table.
+- **A review prompt that asks for correctness alone reviews half the standard.**
+  - Many correctness rounds on one tool found real defects every time and passed every nested conditional, splice, and a sixteen-argument call.
+  - The shape criteria in SKILL.md go into the prompt.
