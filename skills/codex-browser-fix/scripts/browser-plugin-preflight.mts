@@ -28,10 +28,14 @@ type PluginManifest = {
 
 const USAGE = [
   "usage: browser-plugin-preflight.mts [--check] [--plugin-dir <dir>]",
-  "  --check             verify only, nothing written; exit 1 on drift",
+  "  --check             verify only, nothing written",
+  "                      exit 1 on drift",
   "  --plugin-dir <dir>  the bundled Chrome plugin directory of a non-standard install",
   "the codex home is $CODEX_HOME or ~/.codex",
-  "exits: 0 synchronized, or verified current; 1 a missing file or a stale setting; 2 usage",
+  "exits:",
+  "  0  synchronized, or verified current",
+  "  1  a missing file or a stale setting",
+  "  2  usage",
 ].join("\n");
 
 function usage(): never {
