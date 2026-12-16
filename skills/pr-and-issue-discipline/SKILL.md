@@ -159,24 +159,17 @@ The body is written when the PR opens and read when the PR is offered; the diff 
 
 **Before the offer** (the flip to ready, the "ready to merge" report), re-read the body against the final diff as a reader who did not watch the session. How hard to look depends on how far the PR moved: a one-commit PR gets a glance at the Proof numbers, a PR that went through eight review rounds gets every claim re-checked. Run the size check first, then the drift list:
 
-````bash
-# Part-one prose: words outside fenced blocks and HTML comments, above the <details> tag. Cap: 150, or 200 for the measured shape (set cap= below).
-# Pipe the CANDIDATE body in through a quoted heredoc: the text about to be published, every round and before the first publish.
-# `gh pr view "$n" --json body -q .body |` replaces the heredoc only for the final pre-offer read of what is already published.
-# Never point awk at a file name, and keep pipefail on: a missing file or a failed gh read must stop the gate, not count as 0.
-set -o pipefail
-awk '
-  h { if (!/-->/) next; sub(/^([^-]|-[^-]|--[^>])*-->/, ""); h = 0 }                              # inside an HTML comment: fence markers are comment text; prose after the first closer counts
-  /^(```|~~~)/ { match($0, /^(`+|~+)/); d = substr($0, 1, 1)
-                 if (!f)                                       { f = 1; c = d; n = RLENGTH; next }   # opening fence: remember its character and length
-                 if (d == c && RLENGTH >= n && /^(`+|~+) *$/) { f = 0 }                              # closing fence: same character, at least as long, nothing else
-                 next }
-  !f { gsub(/<!--([^-]|-[^-])*-->/, ""); if (/<!--/) { sub(/<!--.*/, ""); h = 1 } }                # HTML comments (template instructions) are not prose; the text around them is
-  !f && /^<details>/ { exit }                                                                        # part two starts at a real tag, never one inside a fence
-  !f' <<'EOF' | awk -v cap=150 '{ for (i = 1; i <= NF; i++) if ($i ~ /[[:alnum:]]/) n++ } END { print n + 0; exit (n > cap) }'   # counts tokens with a letter or digit, so `##`, `-`, and `|` are not words; exits 1 over the cap
-<the candidate body>
-EOF
-````
+```bash
+bun "<skill-dir>/scripts/body-size.mts" --file /tmp/pr-body-Kq3mZp/body.md
+bun "<skill-dir>/scripts/body-size.mts" --pr "$n"
+```
+
+The script counts part one: the prose above the `<details>` tag, outside fenced blocks and HTML comments. A word is a token with a letter or digit, so `##`, `-`, and `|` are not words. Over the cap, or with a body it cannot read, it exits nonzero, so a gate chained on it stops, and a failed read never counts as zero.
+
+- **The candidate body,** every round and before the first publish: with no flag the script reads stdin, so the quoted heredoc that feeds `gh` feeds it the same way. The first form reads the body the `mktemp` flow staged.
+- **The published body,** for the final pre-offer read: the second form.
+- **The measured shape:** `--measured` applies its cap.
+- **Every flag and exit code:** `bun "<skill-dir>/scripts/body-size.mts" --help`.
 
 Over the cap means cut, not justify. Move detail down into part two, which has room for it, or drop what the diff already says. If the cut would lose something the reader must know, stop and ask the user with the count and the candidate lines. Publishing over the cap is the user's call. What usually drifts:
 
@@ -185,7 +178,7 @@ Over the cap means cut, not justify. Move detail down into part two, which has r
 - **Scope drift.** Work the review rounds added or removed is in the body, or its absence is deliberate.
 - **Sorting.** Part one holds what the reader needs about the change as it is now. Anything that became detail moved down; anything that became important (a review finding that changed the change, a line count that contradicts the purpose) moved up.
 - **Title.** Type and subject name what landed, not the opening plan; the type follows the behavior rule above (a visible type once anything observable moved, never `refactor`).
-- **Size.** Part one is under its cap (150 words, about 200 for the measured shape), and no semicolon joins two clauses. `## How` (or `## Reasoning`) and `## Proof` sit at their defaults unless this change needs more.
+- **Size.** Part one is under its cap, as the size check printed, and no semicolon joins two clauses. `## How` (or `## Reasoning`) and `## Proof` sit at their defaults unless this change needs more.
 
 A body that no longer matches, or no longer fits, is edited before the flip, never after the reader finds it.
 
