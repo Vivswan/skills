@@ -116,9 +116,6 @@ referrer=grok.com
 
 ## Punctuation and formatting (this skill's rules)
 
-- Em dash (—), en dash (–), or spaced hyphen ( - ) as a sentence-level connector: never, unless the destination's style guide calls for that dash form. This skill is stricter than the source. Rewrite the sentence instead.
-- Curly quotes and apostrophes (“ ” ‘ ’): only where house style requires. Never in code, wikis, or plain text, and never mixed with straight quotes.
-- Emoji in headings or lists: no.
-- Bold-label bullets (**Term**: text): no.
-- Title Case Headings: no. Use sentence case.
-- Horizontal rules before headings: no.
+- Em dash (—), en dash (–), or spaced hyphen ( - ) as a sentence-level connector: the dash grep in [SKILL.md step 4](../SKILL.md#4-self-review-pass) flags the em dash and the spaced forms. Rule 7 under [step 3](../SKILL.md#3-write-or-edit) owns the rule and its style-guide exception.
+- Bold-label bullets: [SKILL.md rule 8](../SKILL.md#3-write-or-edit) owns the prohibition, and the [skill page's scope note](../SKILL.md) has the exception for repository documentation.
+- Curly quotes, emoji, Title Case headings, horizontal rules: [catalog section 3](signs-catalog.md#3-style-and-formatting) owns these rules.
