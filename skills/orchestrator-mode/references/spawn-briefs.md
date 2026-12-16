@@ -62,7 +62,7 @@ Every brief includes:
    After a lead directive, the builder's re-review prompt states what changed since the last round. When the directive changed the diff's shape, the builder rewrites the amended commit's body to match (the directive can say so explicitly): `--amend --no-edit` left stale bodies twice in one wave.
 4. **How to signal completion** (e.g. message the lead) and the handoff contract: commit finished work to the worktree's branch (never push unless the brief says so) and include the branch name, commit subjects, and any escalations in the signal. The final signal is the only permitted stop.
 
-   In PR-per-track mode the brief NAMES THE ACTOR: either the builder pushes its branch, opens the PR, and signals the URL and head, or it stays no-push and the lead does both. In a fleet the lead's own daemon has the PR, so a builder never runs `watch`. Outside a fleet the default recipe stands.
+   In PR-per-track mode the brief NAMES THE ACTOR: either the builder pushes its branch to the remote the brief names, opens the PR, and signals the URL and head, or it stays no-push and the lead does both. In a fleet the lead's own daemon has the PR, so a builder never runs `watch`. Outside a fleet the default recipe stands.
 5. **For a teammate-style (named) agent whose REPORT matters, the delivery mechanism itself:** the brief REQUIRES an explicit SendMessage to the lead carrying the report, as the agent's final act, and says why.
 
    In Claude Code the harness delivers nothing else for a named (teammate) spawn. An unnamed one-shot spawn's output comes back to the spawner automatically, but a named agent's final text reaches nobody. A teammate that ends its turn with the report as prose has reported to no one.
@@ -139,7 +139,7 @@ Every brief includes:
     | threads resolved    | the `reviewThreads` read below: every node resolved, no next page |
     | a thread reply      | the reply's review `state` read below: `COMMENTED`, not `PENDING` |
     | a watch subscribed  | the daemon's `status` line, quoted, naming the new target         |
-    | a push              | `git -C <worktree> ls-remote origin refs/heads/<branch>`          |
+    | a push              | `git -C <worktree> ls-remote <remote> refs/heads/<branch>`        |
     | a PR opened/flipped | `gh pr view <n> --json state,isDraft,url`                         |
     | worktree clean      | the status read below prints nothing                              |
     | tests green         | the launcher's summary line, quoted, plus its exit code           |
@@ -166,7 +166,7 @@ Every brief includes:
       input:{pullRequestReviewId:"<id>",event:COMMENT}){pullRequestReview{state}}}'
     ```
 
-    A push's read equals the HEAD it was meant to carry. Never `rev-parse origin/<branch>`: a rejected push leaves that cached ref where it was.
+    A push's read, against the remote the brief named, equals the HEAD it was meant to carry. Never `rev-parse <remote>/<branch>`: a rejected push leaves that cached ref where it was.
 
     A clean worktree is this read printing nothing:
 
@@ -221,7 +221,7 @@ Every brief includes:
 21. **The naming rule: a brief that asks a builder or a lane for a name points at the `/project-naming` skill.**
     - A name reaches the owner only through its interview, brief, and table, even one name.
     - A lane brief carries the brief that skill's step 2 produced, never the lead's own taste.
-22. **The tree rule: a brief that touches a folder layout, a CLI's commands or flags, a docs set, a menu, or a settings surface points at the `/think-in-trees` skill.**
+22. **The tree rule: a brief that touches a surface the `/think-in-trees` skill's description names points at that skill.**
     - The builder holds the whole tree before placing or naming anything and shows it in the signal.
     - A lead reviewing the result runs that skill's checks on the picture.
 

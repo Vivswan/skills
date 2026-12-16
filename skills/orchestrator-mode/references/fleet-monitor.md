@@ -35,7 +35,8 @@ The arguments of `watch`:
 
 - **`session`:** this session's transcript and subagents directory, found by `CLAUDE_CODE_SESSION_ID` under `~/.claude/projects` (the cwd's project tried first).
 - **`/abs/<sessionId>`:** an absolute session directory, for another session's fleet.
-- **`--repo <root>`:** adds the worktree reading of that repository for every worktree no agent claims, by sidecar or by its own commands: what `sweep.mts` prints, every poll.
+- **`--repo <root>`:** adds the worktree reading of that repository for every worktree no agent claims, by sidecar or by its own commands.
+  - Its rows are what `sweep.mts` prints for them, every poll (The Sweep names the two differences).
 - **`--quiet-after <minutes>`:** how long an open turn with nothing pending stands before it is stuck (default 10).
 
 The transcript reading is incremental: each poll reads what an `agent-*.jsonl` gained since the last. The interval is 60 s while something moves, backing off to 300 s. `bun "<skill-dir>/scripts/fleet-events.mts" --help` lists the commands, flags, and exit codes.
@@ -72,7 +73,7 @@ The fleet monitor is a role: watch the fleet, and report each transition with ho
   - The pick: the fallback wherever there is no session to read.
   - For workers without a Claude transcript its rows are the whole reading.
 
-Both say what moved and for how long, and the rest of this page reads the same rows either way. The daemon's events are What Arrives, and the subagent's brief is The Monitor Subagent.
+Both say what moved and for how long, and the rest of this page reads the same row fields either way. The daemon's events are What Arrives, and the subagent's brief is The Monitor Subagent.
 
 ## What Arrives
 
@@ -168,7 +169,7 @@ A worktree an agent claims is not read at all: the transcript says everything th
 
 Paths compare by their real form, so a worktree named through a symlink (`/tmp/...` for git's `/private/tmp/...` on macOS) is claimed.
 
-What stays the lead's, by hand: content claims through `probe.mts`, standing state in `ledger.mts`, the PII grep at each builder report and at each landing gate, `baseline.mts` at landings, and every nudge and directive. Codex and Copilot workers write no Claude transcript, so for them the daemon has only the worktree reading, the same rows a monitor subagent sweeps.
+What stays the lead's, by hand: content claims through `probe.mts`, standing state in `ledger.mts`, the PII grep at each builder report and at each landing gate, `baseline.mts` at landings, and every nudge and directive. Codex and Copilot workers write no Claude transcript, so for them the daemon has only the worktree reading, the rows a monitor subagent sweeps, by the same reader (The Sweep names the two differences).
 
 The instruments live in this skill's `scripts/`. `fleet/git.mts` and `fleet/processes.mts` are the worktree readings the daemon and `sweep.mts` share.
 
@@ -230,9 +231,9 @@ The boundary: the monitor reads worktrees, never transcripts. A Claude Code work
 
 ## The Sweep
 
-The one-shot reading is one command, `bun <skill-dir>/scripts/sweep.mts <repo-root>` (`<skill-dir>` is this skill's root). It prints, once, what the daemon reads from the worktrees on every poll with `--repo`.
+The one-shot reading is one command, `bun <skill-dir>/scripts/sweep.mts <repo-root>` (`<skill-dir>` is this skill's root). The daemon reads the same rows on every poll with `--repo`, with two differences: it reads only the worktrees no agent claims, and it passes no base, so its rows carry `aheadBehind: null`.
 
-It prints one JSON line per worktree of `<repo-root>` (one row, example values, spread over lines here for width):
+The sweep prints one JSON line per worktree of `<repo-root>` (one row, example values, spread over lines here for width):
 
 ```json
 {
@@ -418,11 +419,7 @@ rm -f "$out" "$patches"
 - Only added lines are read: a track that redacts PII carries the PII in its removed lines by definition.
 - **The hit is read before it is flagged**, like every other count in this file.
   - A 4+ digit needle coinciding with a year or a sha fragment is named as such, and a hit on a provenance phrase is flagged against the fixture it describes.
-- **The commit's builder is the ledger grant whose globs cover its paths** (`ledger.mts <file> show`).
-  - Two workers granted `docs/guide.md`, one worded "Intro only", the other "Examples only": both globs cover an Intro-only commit, so when more than one grant covers a path the lead reads the commit's hunks against the grants' wording in the `show` output.
-  - A hunk no wording covers is a territory breach to flag, never a guess.
-
-  Never a trailer in the message: commit messages carry content only, per the `/code-standards` skill, so an `Agent: <name>` trailer is a finding. One invented for attribution was stripped from 350 commits by a history rewrite once the standards were read.
+- **The commit's builder is the ledger grant whose globs cover its paths**, read as the bullet of the same name under Reporting Discipline says, never from a trailer in the message.
 - A commit pushed between two reports is caught at the next one, not before the push.
 
   The check that runs before anything merges is the landing gate's. The PR-side text (title, body, comments) is also the landing gate's read, and this read covers what leaves a worktree as commits.
@@ -525,7 +522,7 @@ Production, from a monitor subagent whose standing state lived in messages: ten 
 The rest:
 
 - **A worker's claim without its read-back is a question, never a fact.**
-  - A signal saying "resolved", "subscribed", or "pushed" with nothing read back beside it (the API's `isResolved`, the daemon's `status` line, `git ls-remote origin refs/heads/<branch>`) is read as "the worker claims X; no read-back shown", and never enters the ledger as state.
+  - A signal saying "resolved", "subscribed", or "pushed" with nothing read back beside it (the API's `isResolved`, the daemon's `status` line, `git ls-remote <remote> refs/heads/<branch>`) is read as "the worker claims X; no read-back shown", and never enters the ledger as state.
 
   Production: a relay acknowledged two `watch` subscriptions the daemon's `status` never listed, so a merge went unseen. The brief side (the read-back named per claim) is `references/spawn-briefs.md`, Read-back reporting.
 - **A send proves queuing, not delivery.**
@@ -540,6 +537,11 @@ The rest:
 - **Literal-vs-intent territory grants:** when a grant's wording and its evident intent diverge (a "one-line" note that measured +5/-4, or a `docs/**` grant that plainly meant the README's locale twins too), read the numbers against BOTH readings before deciding, and record the decision as a new `grant` with its wording.
   - Never resolve the divergence silently in either direction.
   - The ledger's `grant` command keeps the exact wording for exactly this re-read.
+- **The commit's builder is the ledger grant whose globs cover its paths** (`ledger.mts <file> show`).
+  - Two workers granted `docs/guide.md`, one worded "Intro only", the other "Examples only": both globs cover an Intro-only commit, so when more than one grant covers a path the lead reads the commit's hunks against the grants' wording in the `show` output.
+  - A hunk no wording covers is a territory breach to flag, never a guess.
+
+  Never a trailer in the message: commit messages carry content only, per the `/code-standards` skill, so an `Agent: <name>` trailer is a finding. One invented for attribution was stripped from 350 commits by a history rewrite once the standards were read.
 - **Never widen scope from an inferred rule. Only an explicit grant widens scope.**
   - Pre-approving a file class because a repo rule seems to imply it fails OPEN and SILENTLY: the wrongly pre-approved class gets waved through at exactly the moment the independent check mattered. That is strictly worse than the one-message cost of asking.
 
@@ -561,7 +563,8 @@ A failed `pin` leaves the previous baseline in place, so a `check` after it can 
 
 ## Verifying a Landing
 
-- Verify by ancestry on the mainline's remote ref (e.g. `origin/main`), never by inferring from a worktree's disappearance.
+- **Verify by ancestry on the mainline's remote tip**, never by inferring from a worktree's disappearance.
+  - The tip is `FETCH_HEAD` after `git fetch <base-remote> <mainline>` (`references/landing.md` defines `<base-remote>`), never a cached `origin/main`.
 - **In a cherry-pick, rebase, or squash-merge landing workflow, verify by PATCH CONTENT** (subject match + patch diff + files exist at the mainline's remote tip), never by sha.
   - The worktree's sha is never the landed sha, so a sha-identity rule reports every successful landing as lost work.
 - **The rebase is the risk, not the intent.**

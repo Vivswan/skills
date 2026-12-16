@@ -66,7 +66,7 @@ Confirm what the repo itself answers instead of asking open-ended: branch protec
      The daemon is per session: a new wave needs no new monitor. The subagent is per FLEET: when a monitor has stood down and a new wave of workers spawns later in the same session, a fresh monitor spawns FIRST, same as at session start, pointed at the prior monitor's ledger for continuity.
    - `references/fleet-monitor.md` carries the events, what neither instrument can see (a wait on a message, a permission prompt, a stall against a worker composing a large edit), and the judgment rules.
 
-     Follow it exactly. `scripts/sweep.mts` is the same worktree reading as a one-shot.
+     Follow it exactly. `scripts/sweep.mts` runs the same worktree reader as a one-shot (The Sweep there names the two differences).
    - The lead's instruments, never hand-rolled: `scripts/probe.mts` for content claims, `scripts/ledger.mts` for standing states and grants, `scripts/baseline.mts` at landings.
    - Standing state (a parked worker, a grant, a flag with its retraction) goes into the ledger the lead creates at session start, never only into a message, and every event from either instrument is read against it. The rule lives in `references/fleet-monitor.md`, Reporting Discipline.
    - The lead writes the session's PII needle file at session start (`/tmp/fleet-<sessionId>/pii-needles.txt`, outside the repository). `<sessionId>` is the harness's session id, or one the lead mints.
@@ -86,7 +86,7 @@ Confirm what the repo itself answers instead of asking open-ended: branch protec
    Production shape: a 10-surface prose wave launched all at once hit the same three brief defects on every surface and needed live broadcast amendments to every builder. One pilot would have caught all three in one ordinary review. Independent tracks with distinct briefs do not pilot: this rule is about brief risk, not parallelism.
 7. **Fan out builders** for the independent tracks, in the isolation the interview chose.
    - Every spawn brief is self-contained per `references/spawn-briefs.md`: the full task contract inline, the territory whitelist, the gates, the signal format, the stop-and-wait ban, the TODO ban, the ask-the-lead rule, and the test rule (red-then-green for behavior changes only). Where the `/code-standards` skill is installed, briefs point builders at it for the comment rules and the rest of the house standards.
-   - Every claim the brief asks for in the signal names its read-back command (the GraphQL `isResolved` read, the daemon's `status` line, `git ls-remote origin refs/heads/<branch>`), and the signal quotes what was read back, never what was run: `references/spawn-briefs.md`, Read-back reporting.
+   - Every claim the brief asks for in the signal names its read-back command (the GraphQL `isResolved` read, the daemon's `status` line, `git ls-remote <remote> refs/heads/<branch>`), and the signal quotes what was read back, never what was run: `references/spawn-briefs.md`, Read-back reporting.
    - One-shot watchers and gate reviewers spawn UNNAMED where the harness delivers a completed agent's output automatically. A named watcher must remember to report at exactly the seam where agents strand (details in `references/spawn-briefs.md`).
 8. **Rely on the harness's completion notice** for subagent completion (Claude Code's task notification, Codex handing a child's final output to its spawner): the lead never sleeps or polls while waiting on a subagent, since the notice re-invokes it, and briefs propagate the rule to workers. The fleet monitor's polls and sweeps are different: they report waits and stalls, not completion.
    - The one exception is a worker's wait on a process the harness does not track (a review launcher, a queue slot): a bounded foreground call repeated, per `references/spawn-briefs.md`, The Stop-and-Wait Ban.
@@ -147,7 +147,9 @@ Confirm what the repo itself answers instead of asking open-ended: branch protec
 
 ## 5. Babysit Every PR to Comment Convergence
 
-Every open PR in the session runs the babysit loop from the `/pr-landing-discipline` skill: every review round triaged the same cycle, thread state read via GraphQL `isResolved`, and the draft flip in both directions (ready on convergence, back to draft on commit-requiring work). Fixes route per Review Loops (4). What the fleet adds on top:
+Every open PR in the session runs the babysit loop from the `/pr-landing-discipline` skill: every review round triaged the same cycle, thread state read via GraphQL `isResolved`, and the draft flip in both directions (ready on convergence, back to draft when work is decided). Fixes route per Review Loops (4).
+
+The flip back to draft comes the moment work is decided for a ready PR, not when it starts: a valid review comment, a gate finding, a rebase, a reshape, a body rewrite, a queued amendment. The landing skill owns the rule. What the fleet adds on top:
 
 - **A comment whose fix belongs to another track's territory** is replied-and-resolved with the routing named, and the receiving track's brief carries it.
 
@@ -196,7 +198,7 @@ The per-mode procedures, including the stacked-chain loop and the worktree rules
 
   In a fleet the lead's session runs the daemon as its own background task, `--mode` matching the session, and watches every PR of the fleet (`watch owner/repo#n`). A builder never runs `watch`. When the lead wants a builder to act on a review line, it forwards that line by one message (Claude Code's SendMessage).
 
-  After a MERGE, the SHA judged is the PR's MERGE COMMIT on the mainline, never `git rev-parse HEAD` in the worktree: HEAD still names the topic tip, and the squash or merge commit exists only on the mainline. The mainline branch target, watched once, reports that tip and its verdict. For a direct landing, this command names it:
+  After a MERGE, the SHA judged is the PR's MERGE COMMIT on the mainline, never `git rev-parse HEAD` in the worktree: HEAD still names the topic tip, and the squash or merge commit exists only on the mainline. The mainline branch target, watched once, reports that tip and its verdict. For a direct landing, this command names it, with `<base-remote>` the remote that holds the mainline (`references/landing.md` defines it):
 
   ```bash
   git fetch <base-remote> <mainline> && git rev-parse FETCH_HEAD
