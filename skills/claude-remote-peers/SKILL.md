@@ -81,50 +81,6 @@ exits: 0 clean shutdown (a signal, or ssh exited 0); 1 a setup, tunnel, or clean
    kill 4242
    ```
 
-## Without bun
-
-The same in shell. The remote pid and socket come from its registry. `CLAUDE_CODE_MESSAGING_SOCKET` is this session's own inbox.
-
-```bash
-h() { ssh -o ClearAllForwardings=yes box-b "$@"; }
-h 'cat ~/.claude/sessions/*.json'
-remote_sock=/tmp/cc-socks-1000/2002.sock
-
-bridge() {
-  unset bridge_pid
-  mkdir -p -m 700 "${remote_sock%/*}"
-  test ! -e "$remote_sock" || { echo "a local session owns that path; stop"; return 1; }
-  h "mkdir -p -m 700 '${CLAUDE_CODE_MESSAGING_SOCKET%/*}' \
-     && test -w '${CLAUDE_CODE_MESSAGING_SOCKET%/*}' \
-     && test ! -e '$CLAUDE_CODE_MESSAGING_SOCKET'" \
-    || { echo "our path on box-b is taken or its directory is not writable, or ssh failed; stop"
-         return 1; }
-  ssh -o ControlPath=none -o ExitOnForwardFailure=yes -N \
-      -L "$remote_sock:$remote_sock" \
-      -R "$CLAUDE_CODE_MESSAGING_SOCKET:$CLAUDE_CODE_MESSAGING_SOCKET" box-b &
-  bridge_pid=$!
-}
-bridge && sleep 2 && kill -0 "$bridge_pid" \
-  && h "test -S '$CLAUDE_CODE_MESSAGING_SOCKET'" && echo "bridge up"
-
-[ -n "$bridge_pid" ] && {
-  kill "$bridge_pid"; rm "$remote_sock"; unset bridge_pid
-  h "rm -f '$CLAUDE_CODE_MESSAGING_SOCKET'" \
-    || echo "remove $CLAUDE_CODE_MESSAGING_SOCKET on box-b by hand"
-}
-```
-
-- **`h`:** helper commands drop config forwards that would collide with the tunnel's.
-- **The registry read:** pick a live one and note its `messagingSocketPath`. `remote_sock` is that `messagingSocketPath`, e.g. this shape (uid dir, pid file).
-- **`unset bridge_pid`:** the cleanup block acts only on a forward this call started.
-- **`mkdir` here:** their socket dir, needed when the uids differ.
-- **`ControlPath=none`:** no connection sharing: the forwards must die with this pid.
-- **The `bridge up` line:** a refused forward makes ssh exit, and replies need the `-R` socket on box-b.
-- **`SendMessage` to:** `uds:<the remote_sock value>`.
-- **Afterwards:** `bridge_pid` is set only by a `bridge()` call that started the forward, so the last block runs only after one.
-
-Both checks stop the function before anything is forwarded. A path that is already a live inbox on either side is never forwarded over or removed. A socket path containing a quote character needs the script, which quotes for the remote shell.
-
 ## What the bridge does not do
 
 - **It does not list the remote in `ListAgents`.** Listing reads only the local registry. Address the remote by the `uds:` path the script prints.
