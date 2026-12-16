@@ -15,7 +15,9 @@ Quoted phrases and characters inside this catalog are examples of the tells, not
 
 ### 1.1 Inflated significance, legacy, and broader trends
 
-Watch for: _stands/serves as_, _is a testament/reminder_, _a vital/ significant/crucial/pivotal/key role/moment_, _underscores/highlights its importance/significance_, _reflects broader_, _symbolizing its ongoing/ enduring/lasting_, _contributing to the_, _setting the stage for_, _marking/shaping the_, _represents/marks a shift_, _key turning point_, _evolving landscape_, _focal point_, _indelible mark_, _deeply rooted_.
+Watch for: _stands/serves as_, _is a testament/reminder_, _a vital/significant/crucial/pivotal/key role/moment_, _underscores/highlights its importance/significance_, _reflects broader_, _symbolizing its ongoing/enduring/lasting_, _evolving landscape_.
+
+The rest sit under [Inflated significance and legacy](words-to-avoid.md#inflated-significance-and-legacy) in the word list.
 
 LLMs puff up arbitrary aspects of a subject as representing or contributing to some broader topic ("marking a pivotal moment in the evolution of regional statistics"). They situate subjects amid vague "debates" the subject has "prompted" or "shaped", or note that a subject "participated in public discussions".
 
@@ -25,7 +27,9 @@ Instead: State what happened. If something matters, show the specific, checkable
 
 ### 1.2 Canned emphasis on notability, attribution, and coverage
 
-Watch for: _independent coverage_, _local/regional/national media outlets_, _trade publications_, _cited/featured/profiled in_, _was identified by_, _written by a leading expert_, _maintains an active social media presence_, _featured in X, Y, and other prominent outlets_.
+Watch for: _independent coverage_, _local/regional/national media outlets_, _trade publications_, _cited/featured/profiled in_, _written by a leading expert_, _maintains an active social media presence_, _featured in X, Y, and other prominent outlets_.
+
+The rest sit under [Coverage and notability boilerplate](words-to-avoid.md#coverage-and-notability-boilerplate) in the word list.
 
 LLMs prove importance by cataloging where a subject was covered and what kind of sources those are. They often echo notability-guideline language verbatim, as if the justification for the edit leaked into the text, and often misattribute their own superficial analysis to the named source.
 
@@ -35,7 +39,9 @@ Instead: Report the substance a source contains, not the fact of coverage. Never
 
 ### 1.3 Superficial trailing analysis
 
-Watch for sentence-final present-participle clauses: _…, highlighting/ underscoring/emphasizing X_, _…, ensuring Y_, _…, reflecting/symbolizing Z_, _…, contributing to_, _…, cultivating/fostering_, _…, enhancing_, _…, offering valuable insights_, _…, aligning/resonating with_.
+Watch for sentence-final present-participle clauses: _…, highlighting X_, _…, ensuring Y_, _…, offering valuable insights_, _…, aligning/resonating with_.
+
+The rest sit under [Superficial trailing analysis](words-to-avoid.md#superficial-trailing-analysis-sentence-final-participles) in the word list.
 
 The clause bolts an unearned significance-claim onto a factual sentence ("The station has 8 tracks and 6 platforms, reflecting its continued relevance in the regional transportation landscape"). It is unattributed opinion, and retrieval-equipped models will pin it on named sources that never said it.
 
@@ -43,7 +49,9 @@ Instead: End the sentence at the fact. If analysis is warranted, make it a separ
 
 ### 1.4 Promotional and advertisement-like language
 
-Watch for: _boasts a_, _vibrant_, _rich_, _profound_, _enhancing_, _showcasing_, _exemplifies_, _commitment to_, _natural beauty_, _nestled_, _in the heart of_, _groundbreaking_, _renowned_, _featuring_, _diverse array_, _seamlessly_, _rich cultural heritage_, _stunning_, and press-release cadence generally.
+Watch for: _boasts a_, _vibrant_, _nestled_, _in the heart of_, _renowned_, _rich cultural heritage_, and press-release cadence generally.
+
+The rest sit under [Promotional language](words-to-avoid.md#promotional-language) in the word list.
 
 LLM output drifts toward travel-guide or press-release tone even when asked for neutral style, sometimes while claiming to have removed promotional tone. Newer models are subtler (they avoid "the best") but still skew positive.
 
@@ -51,7 +59,9 @@ Instead: Neutral register. Describe, don't sell. If a rewrite claims to remove p
 
 ### 1.5 Vague attributions and overgeneralized opinions (weasel wording)
 
-Watch for: _industry reports_, _observers have cited_, _experts argue_, _some critics argue_, _several sources/publications_ (when few are cited), _such as_ before supposedly non-exhaustive lists, _described in scholarship as_, _researchers and conservationists_.
+Watch for: _industry reports_, _experts argue_, _several sources/publications_ (when few are cited), _such as_ before supposedly non-exhaustive lists, _described in scholarship as_.
+
+The rest sit under [Weasel attributions](words-to-avoid.md#weasel-attributions) in the word list.
 
 LLMs attribute opinions to vague authorities. They present one or two sources as a crowd ("reviewers" and "scholars" backed by a single citation), and imply lists are samples when the source gives everything it has.
 
@@ -89,7 +99,9 @@ Instead: On politically sensitive or censorship-adjacent topics, verify claims a
 
 ### 2.1 "AI vocabulary" clusters
 
-Empirically overused words (each backed by published studies): _additionally_ (especially sentence-initial), _align with_, _boasts_ (= has), _bolstered_, _crucial_, _deep dive_, _delve_, _emphasizing_, _enduring_, _enhance_, _fostering_, _garner_, _highlight_ (verb), _interplay_, _intricate/intricacies_, _key_ (adjective), _landscape_ (abstract), _meticulous(ly)_, _pivotal_, _robust_, _showcase_, _tapestry_ (abstract), _testament_, _underscore_ (verb), _valuable_, _vibrant_.
+Empirically overused words (each backed by published studies): _delve_, _crucial_, _pivotal_, _tapestry_ (abstract), _boasts_ (= has), _showcase_, _testament_, _additionally_ (especially sentence-initial).
+
+The full list sits under [AI vocabulary](words-to-avoid.md#ai-vocabulary-empirically-overused-words) in the word list.
 
 The overused set shifts by model era. _Delve_ peaked in 2023 and 2024, then fell off, while _emphasizing_, _enhance_, _highlighting_, and _showcasing_ persist in newer output. Grok overuses pseudo-scientific _causal_, _empirical_, and _correlate_.
 
@@ -99,7 +111,9 @@ Instead: Plain verbs and nouns. "Delve into" becomes "examine", and "Crucial" be
 
 ### 2.2 Avoidance of "is"/"are"/"has"
 
-Watch for: _serves as/stands as/marks/functions as/operates as/represents [a]_, _boasts/features/ maintains/offers [a]_, _refers to_, _holds the distinction of being_, _ventured into politics as a candidate_ (= was a candidate), _began his career as_ (= was).
+Watch for: _serves as/stands as/marks/functions as [a]_, _boasts/features/maintains [a]_, _refers to_, _holds the distinction of being_, _ventured into politics as a candidate_ (= was a candidate), _began his career as_ (= was).
+
+The rest sit under [Copula avoidance](words-to-avoid.md#copula-avoidance) in the word list.
 
 Measured effect: usage of _is/are_ dropped over 10% in post-2023 academic text, and AI "copyedits" often replace copulas with these constructions.
 
@@ -164,7 +178,7 @@ The signature format: a bullet or number, a **Bold Label**, a colon, then descri
 
 Instead: Prose paragraphs. Use a list only when items are genuinely parallel and enumerable, and even then, plain items without bolded labels usually read better.
 
-### 3.4 Dashes as punctuation (this skill: never)
+### 3.4 Dashes as punctuation
 
 The Wikipedia page flags overuse. LLM text uses em dashes (—) more often than comparable human text, in places humans use commas, parentheses, or colons. It uses them in punchy sales rhythm ("we do seem to have different interpretations — and that's the problem"), and usually spaced, contrary to typographic practice.
 
@@ -190,7 +204,7 @@ Instead: Prose for a handful of facts. Tables only for genuinely tabular data, i
 
 ChatGPT and DeepSeek emit curly quotes (“ ” ‘ ’) and curly apostrophes, sometimes inconsistently mixed with straight ones. Word processors and typeset publications also produce them, so this is context-dependent, but in code-adjacent or plain-text contexts they are a tell and often a bug.
 
-Instead: Match the destination. Straight quotes in code, wikis, Markdown, and house style elsewhere. Never mix.
+Instead: Straight quotes in code, wikis, Markdown, and plain text. Elsewhere, curly quotes only where house style requires them. Never mix.
 
 ### 3.8 Skipped heading levels
 
@@ -226,15 +240,23 @@ Instead: Sections start at h2 and descend one level at a time.
 
 ### 4.1 Collaborative chatter
 
-Watch for: _I hope this helps_, _Of course!_, _Certainly!_, _You're absolutely right_, _Would you like…_, _is there anything else_, _let me know_, _here is a…_, _more detailed breakdown_, meta-advice about the deliverable ("ensure the content is presented in a neutral tone"), leftover instructions ("Delete this section before submission"), and pasted prompt templates ("List the areas you want to contribute to. Example: …").
+Watch for: _I hope this helps_, _Certainly!_, _Would you like…_, _let me know_, _here is a…_, _more detailed breakdown_.
+
+The rest sit under [Chat and disclaimer artifacts](words-to-avoid.md#chat-and-disclaimer-artifacts) in the word list. Three more kinds leak in:
+
+- meta-advice about the deliverable ("ensure the content is presented in a neutral tone")
+- leftover instructions ("Delete this section before submission")
+- pasted prompt templates ("List the areas you want to contribute to. Example: …")
 
 Instead: The deliverable contains only the deliverable. Conversation goes in the conversation.
 
 ### 4.2 Disclaimers: knowledge cutoffs, source availability, how to read a source
 
-Watch for: _as of my last knowledge update_, _up to my last training update_, _while specific details are limited/scarce…_, _not widely available/ documented/disclosed_, _…in the provided/available sources/search results…_, _based on available information_, _maintains a low profile_, _keeps personal details private_, _[claim] should be treated as … rather than …_, and "likely/probably" bridges into invented specifics ("the mountain likely supports…").
+Watch for: _as of my last knowledge update_, _while specific details are limited/scarce…_, _not widely available/documented/disclosed_, _…in the provided/available sources/search results…_, _[claim] should be treated as … rather than …_.
 
-The claim that information "is not documented" is itself speculation, and what follows it is usually fabrication.
+The rest sit under [Chat and disclaimer artifacts](words-to-avoid.md#chat-and-disclaimer-artifacts) in the word list.
+
+Watch also for "likely/probably" bridges into invented specifics ("the mountain likely supports…"). The claim that information "is not documented" is itself speculation, and what follows it is usually fabrication.
 
 As of 2026 chatbots also tell the reader how to weigh a source, in a negative parallelism: "claims concerning its miraculous suspension should be treated as religious tradition rather than as an archaeological explanation". It is the didactic disclaimer of section 7 in a new coat.
 
@@ -275,7 +297,7 @@ Machine artifacts pasted from chatbot UIs:
 - URL trackers: `utm_source=chatgpt.com`, `utm_source=openai`, `utm_source=copilot.com`, `referrer=grok.com`
 - `↩` footnote back-arrows
 
-Instead: These are always bugs. Grep output for them (`turn0`, `oaicite`, `utm_source=`, `【`, `[cite:`, `:::`, `grok_`, `start_span`, `end_span`, `ppl-ai-file-upload`) and strip trackers off URLs.
+Instead: These are always bugs. Run the first command in [SKILL.md step 4](../SKILL.md#4-self-review-pass), which matches every item above except `Example+1`, read by eye for that marker and for any `utm_source=` tracker beyond the three hosts the command names, and strip trackers off URLs.
 
 ### 5.3 Citation fabrication and sloppiness
 
@@ -302,7 +324,8 @@ From the page's "edit summaries", "comments", and "submission statements" sectio
 - Overemphasis on citedness: "added sourced content", "with independent sources", instead of saying what the content is.
 - Itemized markup minutiae: naming infobox or reference parameters and templates, with brackets and equals signs, at a granularity new editors never volunteer.
 - Stating the obvious about review feedback: "addressed reviewer feedback", "per reviewer feedback".
-- Deflection when questioned: downplaying AI use while assuring effort and compliance, dismissing concerns as speculation rather than "concrete" evidence, urging critics to focus on the content instead of its origin, openers like "I understand your concern about AI-generated…", and letter openings like "Dear Wikipedia Editorial Team".
+- Deflection when questioned: downplaying AI use while assuring effort and compliance, dismissing concerns as speculation rather than "concrete" evidence, urging critics to focus on the content instead of its origin.
+- Deflecting openers when questioned: "I understand your concern about AI-generated…", and letter openings like "Dear Wikipedia Editorial Team".
 - Assurances in place of evidence.
 
 These are rigid formulae: the more a summary deviates from the pattern, the less likely it is AI, even when long or formal.
@@ -313,7 +336,7 @@ Instead: Commit messages and summaries state what changed and why, in the projec
 
 Common in older models, rarer now, still instantly recognizable:
 
-- Didactic disclaimers: _it's important/crucial to note/remember/ consider_, _worth noting_, _may vary_, safety caveats for imagined readers.
+- Didactic disclaimers: _it's important/crucial to note/remember/consider_, _worth noting_, _may vary_, safety caveats for imagined readers.
 - Forced synonym cycling (elegant variation): repetition penalties in older models rotated synonyms for the same referent, blurring it with each rotation.
 - Section summaries: _In summary_, _In conclusion_, _Overall_, sections titled "Conclusion" that restate the piece, paragraph-final restatements.
 - Prompt-refusal residue: _as an AI language model_, _I cannot… but I can…_, _I'm sorry_.

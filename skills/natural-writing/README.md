@@ -6,7 +6,7 @@ This skill is explicit-invocation-only: agents load it when you invoke it (e.g. 
 
 ## What it does
 
-- Drafts new text (docs, articles, READMEs, emails, PR descriptions) that avoids the cataloged AI tells
+- Drafts new text (articles, blog posts, reports, emails, announcements, PR descriptions) that avoids the cataloged AI tells
 - Rewrites existing text to strip the tells while preserving facts and voice
 - Audits text and reports which signs appear, with the false-positive caveats the source page insists on
 
@@ -17,7 +17,7 @@ This skill is explicit-invocation-only: agents load it when you invoke it (e.g. 
 - The Wikipedia page changes as models and community observations change. The workflow prefers the live page when online and falls back to the snapshot offline.
 - The [skill page](SKILL.md) records the pinned revision and documents how to update the snapshot when the page moves on.
 
-This skill is stricter than the source: no dash as punctuation (no em dashes, and no en-dash or spaced-hyphen substitutes), unless the destination's style guide calls for that dash form.
+This skill is stricter than the source on dash punctuation. The [skill page](SKILL.md#3-write-or-edit) states the rule (rule 7) and its style-guide exception.
 
 ## Install
 
@@ -28,7 +28,7 @@ npx skills add Vivswan/skills -g --skill natural-writing
 ## Usage
 
 - "Humanize this blog post"
-- "Remove the AI tells from this README"
+- "Remove the AI tells from this report"
 - "Does this paragraph read as AI-generated?"
 - "Write the announcement, and keep it natural"
 - "Update the natural-writing skill from the current Wikipedia page"
