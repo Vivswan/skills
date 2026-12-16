@@ -142,7 +142,7 @@ These rules make a name easier for everyone, which is why the default is yes. `a
 
 A lane's verdict is the hard gates alone: registries, neighbour, bad meaning. Soft flags ("au is said aw", "contains burn", "edges toward the place-name class") are columns, never a rank or a recommendation. Ranking belongs to the blind judge and the owner.
 
-The merge dedupes against the brief's rejected list and runs the arXiv and `github-repo` columns once.
+The merge dedupes against the brief's rejected list.
 
 A lane does not stop at the registry gate. It reports its near-misses with their raw counts, and runs the neighbour and meaning search (step 5) on every word within reach of a plausible gate change, not only on its survivors. The gate decides at the table, not inside the lane.
 
@@ -176,9 +176,9 @@ exits: 0 every row printed and every control answered as expected;
        1 a control answered wrongly: the named columns are not evidence; 2 usage error
 ```
 
-One row per name, one column per registry. The registries live in one table in `scripts/columns/registries/table.mts`, and `--list-registries` prints it. Every cell reads `free`, `taken(<why>)`, or `unknown(<why>)`, except the `say` column's `note(<reading>)`.
+One row per name, one column per registry. The registries live in one table in `scripts/columns/registries/table.mts`, and `--list-registries` prints it. Every cell reads `free`, `free(<note>)`, `taken(<why>)`, or `unknown(<why>)`, except the `say` column's `note(<reading>)`.
 
-The specimen is wrapped into four column groups, the name column repeated in each:
+The specimen is wrapped into four column groups, the name column repeated in each. It is also cut down: the `dns-dev` column of the default `--domain` list is left out, and one Urban Dictionary cell is elided to `...`:
 
 ```text
 name    pypi  npm                 crates  homebrew                        docker
@@ -204,12 +204,23 @@ numpi   taken(1 edit from numpy on claimed pypi (top 5000 by downloads))  note(o
 
 `--registries` selects the availability columns. The gate columns `say`, `typosquat`, `wiktionary`, and `urban` run on every name whatever it names, so a selective run cannot skip them. The hard gate reads the first two, and step 5 reads the two meaning columns, on every name.
 
+Lanes leave arXiv and `github-repo` to the lead: a lane runs with `--no-arxiv` and leaves `github-repo` out of `--registries`. The lead runs both columns once, over the merged shortlist, in step 6.
+
 Two controls run with every batch. The control rows are the `/verify-with-controls` skill's rule 2 (a positive control before trusting a zero) and rule 6 (a checker seen failing):
 
 - **A taken control per registry column:** a name known to be taken there (the zone's own delegation for DNS, spelled `@`, or a word with a flagged sense for Wiktionary).
 - **One free control:** a random string that must be free everywhere.
+- **The `github-repo` control holds on more than a taken cell.** It is a famous repository, so it also holds at `free(repo with <n> stars)` when the brief's bar is above its stars: a free cell reporting its star count proves the column saw it.
+- **The `typosquat` control needs all three lists.** It is one edit from a package on all three ranking lists, so it holds only when its cell names a hit on PyPI, npm, and crates.io.
 
-A column that answers either wrongly is reported on stderr as a failed instrument, and the exit code is 1. Do not read that column.
+A column that answers either wrongly is reported on stderr, and the exit code is 1 (one line, wrapped here):
+
+```text
+instrument failed: <column> read <cell> for <control>, expected <taken or free>;
+  do not trust that column
+```
+
+It means that column is a failed instrument. Do not read that column.
 
 Reading a cell:
 
@@ -218,20 +229,19 @@ Reading a cell:
 
 Per registry:
 
-- **arXiv** allows one request every three seconds, and the script spaces its own that far. Lanes run with `--no-arxiv`. The lead runs the arXiv column once, over the merged shortlist, in step 6.
-- **Maven Central's search** holds some requests for half a minute and more, so the script runs its lookups one at a time and asks again after a short wait. An `unknown(maven TimeoutError ...)` cell is three holds in a row. Rerun later.
+- **arXiv** allows one request every three seconds, and the script spaces its own that far.
+- **Maven Central's search** holds some requests for half a minute and more, so the script runs its lookups one at a time, gives each five seconds, and asks again when one is held. An `unknown(maven TimeoutError ...)` cell is three holds in a row. Rerun later.
 - **Docker Hub** ids are 4 to 30 lowercase letters and digits. A name outside that reads `unknown` there because Docker would refuse it, not because it is free.
 - **GitHub** counts an exact-name repository as taken from the brief's `--github-stars` bar (default 1000: only a famous repository).
 - **Under the bar,** a repository with 20 or more stars reads `free(repo with 240 stars)`, a MINOR note in the table: a search nuisance at `<owner>/<name>`, not a conflict. Under 20 it is not even a note.
 - **GitHub search** allows 30 searches a minute per token, 10 with none, shared by every lane (pass `GH_TOKEN` or be logged into `gh`).
 - **The script spaces its GitHub searches** two seconds apart with a token and six without, so a 20-name batch takes about a minute on the `github-repo` column, three with no token. A rate-limited reply is `unknown(github search rate-limited; retry later)`.
-- **Lanes leave `github-repo` out of `--registries`.** The lead runs that column once, over the merged shortlist, in step 6, as with arXiv.
 - **Homebrew's per-name pages** answer an entry's own name only (`python` is an alias of `python@3.15` and has no page), so the script reads the formula and cask indexes whole, kept a day in the same cache as the typosquat lists.
 - **The Homebrew cell** names the formula or cask, and `via alias`, `via old name`, or `via old token` when the name is one of those.
 - **crates.io** asks automated clients for one request a second. Within a process the script spaces its crate lookups and the ranking's twenty pages that far: a 20-name batch is about twenty seconds on the `crates` column, per process.
 - **The crates ranking is fetched once a day across processes.** The first process to reach a page holds a lock file beside the cache entry while it fetches, and the others wait on it and read what it wrote, so six lanes on a cold cache are one fetch of the ranking, about twenty seconds.
 
-The `typosquat` column is one edit from a popular package: a letter added, dropped, changed, or two swapped. The cell names the package, the registry as `claimed` or `unclaimed`, and the list it came from. `--registries` names the claimed registries, and without it every registry is claimed.
+The `typosquat` column is one edit from a popular package: a character added, dropped, changed, or two adjacent characters swapped. The cell names the package, the registry as `claimed` or `unclaimed`, and the list it came from. `--registries` names the claimed registries, and without it every registry is claimed.
 
 The lists, kept a day under the OS temp dir in `check-name-cache`:
 
@@ -261,7 +271,7 @@ claimed crates lookup failed
 
 The `say` column reads the spelling alone, so it is a `note`, never free or taken, and runs no control: `ok(<syllables>s)` or `flag(<syllables>s; <reasons>)`. The "said as spelled" gate under Conditions names each reason.
 
-`--json` prints the rows and the control verdicts as one object for a lane report.
+`--json` prints the rows and the control failures as one object for a lane report.
 
 ### 5. Meaning check
 
@@ -299,7 +309,7 @@ A neighbour that competes with the project itself, not only with the name (a pro
 
 ### 6. One table to the owner
 
-All lanes merge into one ranked table. A name never reaches the owner without its row. Its columns:
+All lanes merge into one ranked table, and the lead runs the arXiv and `github-repo` columns here, over the merged shortlist, with step 4's command. A name never reaches the owner without its row. Its columns:
 
 - **name:** the name itself.
 - **say it:** stress and vowels.
@@ -336,7 +346,7 @@ Rewrite the brief with the new exemplar and rerun the lanes that produced the ne
 
 Once a liked word is named, the next round's brief is built from that word's shape (letters, syllables, register), not from the original brief.
 
-After a second rejected table the claims are re-opened before another lane runs, with the lanes' numbers in front of the owner: "<n> of <m> gate-passing names were taken on <registry>". A claim can be the thing that is wrong, not the name. The owner drops or scopes the registry, or keeps it knowing the price.
+After a second rejected table the claims are re-opened before another lane runs, with the lanes' numbers in front of the owner: `<n> of <m> gate-passing names were taken on <registry>`. A claim can be the thing that is wrong, not the name. The owner drops or scopes the registry, or keeps it knowing the price.
 
 Specimen: a lead offered `broadside`, `showbill`, `pubpage`, and `pagedrop` for a page-publishing tool, chosen by meaning and without the interview. They were rejected as compound words and not elegant against Obsidian, Orca, Vercel, and Linear, words unconnected to what they name. The response: the brief gains `connection: none` and the lanes rerun against it.
 
@@ -382,7 +392,7 @@ The `say` column's flags:
 - `hard x,q,z,k`
 - `doubled ll`
 - `cluster str`: three consonants together
-- `two readings`: for ch, gh, ough, ea, a trailing e, or c and g before e, i, y
+- `two readings ch,trailing e`: for ch, gh, ough, ea, a trailing e (not a consonant plus le, as in `table`), or c and g before e, i, y
 - `spoken digits 1,2,3`: a digit is said, and counted one syllable
 
 Meaning is either plain at a glance or absent:
