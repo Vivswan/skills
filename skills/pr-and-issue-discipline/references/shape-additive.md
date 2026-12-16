@@ -12,7 +12,7 @@ before: step -> step
 after:  step -> new step -> step
 ```
 
-<!-- the real captured output of the new capability, complete enough to stand alone -->
+<!-- the real capture of the new capability, complete enough to stand alone: a command and its output, or, for a page or a config, the lines as sed -n prints them -->
 
 ```text
 $ command

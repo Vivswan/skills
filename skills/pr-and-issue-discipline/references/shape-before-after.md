@@ -10,7 +10,7 @@ Use it when something runs and its output or its flow moved. The filled example 
 step -> step -> step
 ```
 
-<!-- the real captured output, complete enough to stand alone. Only when the output changed -->
+<!-- the real capture, complete enough to stand alone, only when it changed: a command and its output, or, for a page or a config, the lines as sed -n prints them -->
 
 ```text
 $ command
@@ -19,7 +19,7 @@ output as it was
 
 ## After
 
-<!-- the same order: the flow as it runs now, then the real output now. Each block only when that facet moved -->
+<!-- the same order: the flow as it runs now, then the real capture now. Each block only when that facet moved -->
 
 ```text
 step -> step -> branch? -> yes: step
@@ -61,7 +61,7 @@ Delete this section when there is no such detail. -->
 
 ---
 
-When neither the output nor the flow moved (a pure refactor), the opening is one section, `## What this changes`, with the block that shows it, and the two state sections go.
+When neither the capture nor the flow moved (a pure refactor), the opening is one section, `## What this changes`, with the block that shows it, and the two state sections go.
 
 Filled, from a sweep script whose probe killed agents mid-build:
 
