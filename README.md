@@ -50,7 +50,7 @@ The agent applies these on its own when the task matches:
 - [/project-naming](./skills/project-naming/SKILL.md) - A name for a project, package, or paper from one table of checked, scored candidates
 - [/pr-landing-discipline](./skills/pr-landing-discipline/SKILL.md) - Draft flips, review rounds to convergence, line accounting, and a human-gated merge
 - [/reply-and-review-discipline](./skills/reply-and-review-discipline/SKILL.md) - Plain-first replies to issue reporters and one pending review on someone else's PR
-- [/rubber-duck-review](./skills/rubber-duck-review/SKILL.md) - Cross-model, read-only second opinion on code changes
+- [/rubber-duck-review](./skills/rubber-duck-review/SKILL.md) - Cross-model, read-only second opinion on code changes or a document
 - [/think-in-trees](./skills/think-in-trees/SKILL.md) - The tree is the analysis: where a thing belongs and what it sits next to, for folders, CLIs, docs, menus, settings, alerts, queues, lists on a page, and failure paths
 - [/session-events](./skills/session-events/SKILL.md) - One daemon per session and source carries each poll's alerts as a message in the peer envelope, quoting nothing from the polled system: the daemon behind /watch-github
 - [/verify-with-controls](./skills/verify-with-controls/SKILL.md) - Controls and evidence before a zero, alarm, success claim, or stillness becomes a conclusion

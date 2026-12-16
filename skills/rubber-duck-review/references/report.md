@@ -16,7 +16,9 @@ This page owns the output side of `scripts/run-review.mts`: the launch pitfalls 
 
 - **`--background` prints exactly two lines,** `output-file: <path>` and `pid: <n>`.
   - `output-file` is the captured stream. A detached monitor records the reviewer's exit status beside it.
-  - Leads use it to keep working while the review runs and collect the verdict with `--extract --wait` (below); a subagent uses it for a review that may outlast one foreground call, with the bounded waits below.
+  - A review the driver waits on blocks the driver, and that wait is the cost.
+  - Leads keep working or talking: they launch with `--background` and collect the verdict with `--extract --wait` (below), or delegate the review through a harness that wakes them when it ends.
+  - A subagent uses `--background` for a review that may outlast one foreground call, with the bounded waits below.
   - Killing that PID cancels the review (the signal is forwarded to the reviewer and its process group).
 - **Progress:** a foreground run prints at most two progress lines to stderr, one when the stream first shows life and one when the reviewer exits (a failure then adds its own `review FAILED` line; the codex copy mode adds its notice first).
   - Silence in between is normal.

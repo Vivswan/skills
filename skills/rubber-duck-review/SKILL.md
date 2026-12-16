@@ -1,6 +1,6 @@
 ---
 name: rubber-duck-review
-description: Use when asked to rubber duck a change, get a second opinion, or run an independent cross-model review of code changes.
+description: Use when asked to rubber duck a change, get a second opinion, or run an independent cross-model review of code changes or a document.
 license: SEE LICENSE IN LICENSE.md
 metadata:
   author: Vivswan
@@ -8,7 +8,7 @@ metadata:
 
 # Rubber Duck Review
 
-Get a second opinion on code changes from a different model while you keep ownership of the task.
+Get a second opinion on code changes or a document from a different model while you keep ownership of the task.
 
 ## When to Apply
 
@@ -18,6 +18,7 @@ Use this skill when someone asks for:
 - "rubber duck my changes"
 - "get a second opinion on this"
 - "review this with another model"
+- "audit this": three reviewers from three different models, never one (step 2's fan-out for code; step 2b's panel for a document, the two roles covered among the three). One second opinion is a review, never an audit.
 
 ## Workflow
 
@@ -47,6 +48,33 @@ The fact behind a change often lives on a provider's page, not in the diff (the 
   - Raise it for a reviewer that prints nothing until the end (copilot) on a very large change.
   - Relaunch that one review once.
   - Specimen: a codex round sat three hours behind a stuck browser-extension host it had spawned, silent, while a 3600 s wait ran.
+
+### 2b. A document is judged, never re-read
+
+Two roles, each with a judge, a context, a scale, and a bar:
+
+- **The reader**
+  - **Judge:** a model that did not draft it.
+  - **Context:** the artifact alone, nothing of the drafting thread.
+  - **Scale:** stated in the prompt: 1 to 5, each rung named, the passing rung too.
+  - **Bar:** the weakest realistic judge (below).
+- **The gatekeeper**
+  - **Judge:** a second judge, same or another model, no shared context.
+  - **Context:** the artifact and its acceptance criteria, nothing else.
+  - **Scale:** stated in the prompt: pass or fail per criterion.
+  - **Bar:** the weakest realistic judge (below).
+
+The bar is the weakest realistic judge's decision: a pass from a stronger judge that fills the artifact's gaps does not count.
+
+A non-code artifact (prose, a document, written answers) gets this panel, never its author's re-read: at least one judge per role, and for an audit, the count When to Apply sets.
+
+The panel judges the artifact. A PR that changes a page stays a PR review with its PR text (the redaction read) and companion criteria, which the panel adds to, never replaces.
+
+A judge's context is the context its role names above and nothing more: step 3's review-only line, how to see the artifact, and report format stay, while the PR text, prior-fix list, and companion criteria go (`--criteria none`).
+
+The score goes in `summary`. Under the bar, or a failed criterion, it is also a `blocking` entry, and step 7 holds it.
+
+A result is keyed by the artifact's commit once committed, and for a staged draft by the hash of the exact reviewed content (`git rev-parse :<path>` prints the index blob). A later judgment of a later revision then shows the progression. Steps 4 to 7 run unchanged.
 
 ### 3. Craft the prompt
 
@@ -131,7 +159,7 @@ A verdict whose trajectory shows a single `git diff` and no reads of the changed
   - A demonstrable defect found in a later round is still work under the first bullet.
   - Items under `Recorded, not built` are not work: leave them in the report and open no task or PR for them, unless the user asks. The other exception is a repository with outside users or a hostile-input surface (a published package, a public service): surface those items to the user with the concrete risk, and build only the ones they confirm.
 - **Fix valid non-blocking findings as well as the blocking ones,** including fixes that improve maintainability (clearer naming, removed duplication, simpler structure).
-  - A `blocking` entry whose claim begins `Ask the owner:` is a question, not a finding: put it to the user with the library named, and build nothing on it until they answer. It holds the change like any blocking finding.
+  - A `blocking` entry whose claim begins `Ask the owner:` is a question, not a finding: put it to the user with the library or the system that owns the semantics named, and build nothing on it until they answer. It holds the change like any blocking finding.
   - Skip a valid finding only when the fix would conflict with the design, reach outside the change under review, or go against an explicit user decision. Record why.
   - A confirmed library finding on code the change depends on is never skipped as outside the change: it becomes a follow-up task, an issue or the session's task list (the `/code-standards` skill's rule). A large library or an unclear fit waits on the owner's answer first.
   - A finding you judge incorrect or inapplicable is not skipped but rejected, per the next bullet.
@@ -143,7 +171,8 @@ A verdict whose trajectory shows a single `git diff` and no reads of the changed
   - One you cannot verify goes to the user, whose decision, recorded beside the claim, settles it.
 - **Re-validate after each batch of fixes before re-reviewing:** the typecheck, where the language has one, plus the tests the change and its proof touch, never the full suite CI runs anyway.
   - A long run carries an explicit timeout, and a process is stopped by the PID you spawned, never by pattern.
-  - Where CI minutes are metered or scarce (for example a private repository on a metered plan), the full check runs locally once before the push instead. If you are not sure which kind it is, ask the user, or the lead when one briefed you.
+  - Where CI minutes are metered or scarce (for example a private repository on a metered plan), the full check runs locally once before the push instead, and if you are not sure which kind it is, ask the user, or the lead when one briefed you.
+  - The `/pr-landing-discipline` skill's Companion Gates bullet owns that exception, and step 6 stays with the targeted runs above.
 
 ### 7. Re-review until it converges
 
@@ -155,6 +184,9 @@ A verdict whose trajectory shows a single `git diff` and no reads of the changed
 - **A converged report names the rubric it ran against:** the prompt file's path, or a one-line digest of its criteria (the report's `criteria` list plus the prompt's own) and its `Already decided` list.
   - Instructions move mid-run, and a lead reading "converged" needs to see which version it converged on.
   - Specimen: three builders reported "converged" against a rubric the owner had superseded while their rounds ran; nothing in their reports showed it. One line per report would have.
+- **A gate is judged by its yield.**
+  - Keep a count per gate (a reviewer, a criteria page, a standing question) of what it found across rounds; a finding two gates both ask for counts for both.
+  - One that found nothing across a day of rounds is retired, the count in the report, under the `/never-twice` skill's Deleting a Guard.
 
 ### 8. If these instructions don't work, fix the skill
 
