@@ -280,12 +280,11 @@ Comments describe purpose and constraints, not where the code came from. Commit 
 
 ## How to apply
 
-- **Writing or keeping a comment:**
-  - **Run the two-question test** before writing a comment and before keeping one you meet.
-  - **Shape every comment you keep:** tell, one fact per sentence, then show only when a block is faster.
-  - **On a variable, field, or constant:** one line above it, and the record or block commented throughout or not at all.
-  - **Between entries (list items, fields, cases):** a comment gets a blank line before it, so it opens the entry below instead of trailing the one above. First ask whether the comment is needed at all.
-  - **Redesign around a defended hack.** Treat any multi-line comment defending a hack, special case, or fragile assumption as a signal to redesign that code until the comment becomes unnecessary.
+- **Run the two-question test** before writing a comment and before keeping one you meet.
+- **Shape every comment you keep:** tell, one fact per sentence, then show only when a block is faster.
+- **On a variable, field, or constant:** one line above it, and the record or block commented throughout or not at all.
+- **Between entries (list items, fields, cases):** a comment gets a blank line before it, so it opens the entry below instead of trailing the one above. First ask whether the comment is needed at all.
+- **Redesign around a defended hack.** Treat any multi-line comment defending a hack, special case, or fragile assumption as a signal to redesign that code until the comment becomes unnecessary.
 - **Run these checks explicitly** in every pre-commit review pass (see the `/rubber-duck-review` skill).
 - **Hand a subagent that writes or sweeps comments this file** and the SKILL.md section by path, and tell it to read both first.
   - Never a paraphrase: a briefing agent's paraphrase is where the rule inverts.
