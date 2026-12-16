@@ -1,6 +1,6 @@
 # Strategies for Other Languages
 
-The situation table in SKILL.md maps onto most languages. This file collects the idiomatic mechanism per ecosystem so the skill stays useful outside Rust, TypeScript, and Python.
+The situation list in SKILL.md maps onto most languages. This file collects the idiomatic mechanism per ecosystem so the skill stays useful outside Rust, TypeScript, and Python.
 
 ## Go
 
