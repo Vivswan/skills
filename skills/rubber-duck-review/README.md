@@ -26,6 +26,7 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/rubber-duck-re
 - Lets the reviewer reach the internet: every codex launch asks for its live web search (a managed install may cap it), claude's plan mode has the web tools its settings let it use, and `--network` opens codex's shell by the snapshot copy
 - Tells the reviewer to look up whatever it is unsure of, to verify every platform claim against current documentation with the page cited, and to report the unverifiable ones as `unverified`, never as findings and never as settled
 - Where codex's bubblewrap sandbox cannot start, it reviews a git snapshot of the repository (step 4 of [`SKILL.md`](./SKILL.md) says what the snapshot holds), removed when the review ends, and the report says so
+- Judges a document by an isolated panel: step 2b of [`SKILL.md`](./SKILL.md#2b-a-document-is-judged-never-re-read) owns the roles, and its When to Apply owns the audit count
 - Focuses findings on demonstrable defects and design quality. Speculative hardening is recorded, not built, unless the user asks or, in a repository with outside users or a hostile-input surface (a published package, a public service), confirms it after being shown the risk
 - Encourages re-review after fixes
 
