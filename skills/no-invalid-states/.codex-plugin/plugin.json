@@ -1,6 +1,6 @@
 {
   "name": "no-invalid-states",
-  "description": "Refactor invariants out of runtime checks and into the type system: parse at boundaries, then make invalid internal states impossible to construct.",
+  "description": "Refactor invariants out of runtime checks and into the strongest mechanism the language provides: parse at boundaries, then make invalid internal states impossible to construct.",
   "author": {
     "name": "Vivswan Shah",
     "email": "58091053+Vivswan@users.noreply.github.com",
@@ -20,7 +20,7 @@
   "skills": "./",
   "interface": {
     "displayName": "No Invalid States",
-    "shortDescription": "Encode invariants in types instead of runtime checks.",
+    "shortDescription": "Put invariants in the strongest mechanism the language provides.",
     "longDescription": "Finds invariants hiding behind lifecycle flags, co-dependent optionals, and repeated validation, then refactors them into sum types, newtypes, typestate, and smart constructors while keeping genuinely dynamic checks at the boundaries.",
     "developerName": "Vivswan",
     "category": "Developer Tools",

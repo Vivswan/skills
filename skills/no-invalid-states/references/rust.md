@@ -70,7 +70,7 @@ fn initialize(&mut self) {
 }
 ```
 
-Consuming `self` makes reuse of the stale state impossible. The old value is moved away, so the borrow checker rejects any later use of it.
+For a non-`Copy` state, consuming `self` makes reuse of the stale state impossible. The old value is moved away, so the borrow checker rejects any later use of it.
 
 ## Newtypes at the boundary
 
@@ -89,7 +89,7 @@ impl TryFrom<String> for UserId {
 }
 ```
 
-Keep the inner field private so the only way to obtain a `UserId` is through validation. Internal APIs then take `UserId`, not `&str`, and never re-validate.
+Keep the inner field private so the only way to obtain a `UserId` outside its module is through validation. Internal APIs then take `UserId`, not `&str`, and never re-validate.
 
 ## Enums over flag clusters
 
@@ -106,7 +106,7 @@ instead of a struct with `card_number: Option<_>`, `expiry: Option<_>`, and `po_
 
 ## Unsafe behind a safe API
 
-An `unsafe` block is an invariant the compiler cannot check. The same rule applies: one owner upholds it, callers never re-check. The owner is the module that holds the private fields.
+An `unsafe` block rests on an invariant the compiler cannot check. The same rule applies: one owner upholds it, callers never re-check. The owner is the module that holds the private fields.
 
 ```rust
 pub fn push(&mut self, value: T) {
@@ -123,7 +123,7 @@ pub fn push(&mut self, value: T) {
 
 - **The signature is safe.** `push` carries no `unsafe`, so a caller cannot be handed an obligation it has no way to meet.
 - **The block holds one operation.** The grow check, the pointer arithmetic (`wrapping_add` is safe), and the length update stay in safe code, so the `SAFETY:` comment has exactly one claim to make and a reviewer one line to audit.
-- **The comment names the invariant and what established it.** Its shape is the `/code-standards` skill's comment standard. The lint only demands that it exists.
+- **The comment names the invariant and what established it.** Its shape is the `/code-standards` skill's comment standard. Clippy's `undocumented_unsafe_blocks` lint only demands that it exists.
 - **An `unsafe fn` is the exception, not the default.** Use it only when the caller is the one who can uphold the invariant, and state the obligation in a `/// # Safety` section. If the module could check it itself, make the function safe and check there.
 
 At crate scale, the owner is a quarantine: deny `unsafe` for the workspace and re-admit it per audited module with an `expect` that carries the reason. If a module stops using `unsafe`, its `expect` triggers `unfulfilled_lint_expectations`, a warning by default that CI with warnings denied turns into a failed build. A stale re-admission cannot linger.
@@ -142,8 +142,9 @@ In the `Cargo.toml` of EVERY member crate, since a member without this line inhe
 workspace = true
 ```
 
+In an audited module, here `ipc/peercred.rs`:
+
 ```rust
-//! ipc/peercred.rs
 #![expect(
     unsafe_code,
     reason = "the one FFI call that reads the peer's credentials off the socket"
