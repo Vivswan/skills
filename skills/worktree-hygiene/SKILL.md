@@ -25,9 +25,17 @@ metadata:
 Every worktree lives INSIDE the main checkout, under one ignored dot folder. Never outside it: not the OS tmp dir, not a sibling directory, not the home directory.
 
 - **`.worktrees/` first, whatever the harness.** It is agent-agnostic, so every actor on the repository looks in one place. `<main>` below is the main checkout's toplevel: `git rev-parse --show-toplevel` run there, never in a linked tree, which prints its own root.
-- **`.claude/worktrees/` only when `.worktrees/` is not ignored.** The test is `git -C <main> check-ignore -q .worktrees/`, trailing slash included, which works before the folder exists. Claude Code's own worktree tool uses that fallback folder. Keep it out of `git status` with a `.claude/worktrees/` line in `.git/info/exclude`, which is local to the clone and needs no `.gitignore` edit.
-- **One tree per branch, named by it**: `git worktree add -b <branch> <main>/<folder>/<slug> <base>`.
-- **A tree already outside moves in**: `mkdir -p <main>/<folder> && git worktree move <old> <main>/<folder>/<slug>`. The move keeps the branch and the tree's private git dir. It does not create the folder, and it refuses a locked tree until it is unlocked.
+- **`.claude/worktrees/` only when `.worktrees/` is not ignored.** The test is the first command below, trailing slash included, which works before the folder exists. Claude Code's own worktree tool uses that fallback folder. Keep it out of `git status` with a `.claude/worktrees/` line in `.git/info/exclude`, which is local to the clone and needs no `.gitignore` edit.
+- **One tree per branch, named by it** (the second command below).
+- **A tree already outside moves in** (the third command below). The move keeps the branch and the tree's private git dir. It does not create the folder, and it refuses a locked tree until it is unlocked.
+
+The commands, in the order of the bullets:
+
+```bash
+git -C <main> check-ignore -q .worktrees/                                   # the fallback test
+git worktree add -b <branch> <main>/<folder>/<slug> <base>                  # one tree per branch
+mkdir -p <main>/<folder> && git worktree move <old> <main>/<folder>/<slug>  # move a tree in
+```
 
 Why the placement is a rule and not a taste:
 
@@ -42,8 +50,10 @@ Verify all three before `git worktree remove`, freshly, in this order:
 1. **Clean, by fresh status codes.** Run a fresh `git -C <tree> status --porcelain -uall` and read the STATUS CODES. Never trust a prior report's dirty count: counts cannot distinguish new files from removal-in-progress deletions, and codes can. `-uall` overrides a `status.showUntrackedFiles=no` config that would silently hide untracked files.
 
    Every entry blocks the removal unless its exact path is positively identified as disposable. A removal-in-progress shows its own deletions as `D`, and a coordinating actor's keepalive marker (below) is a lone `??`. A `??`, `M`, or `D` entry not identified that way is real work.
-   - A clean tree loses nothing TRACKED on removal. Its commits survive on their ref.
-   - IGNORED files are invisible to plain status yet die with the tree. When a worktree may hold valuable ignored artifacts (a local database, captured data), list them first with `git -C <tree> status --porcelain -uall --ignored`. Keep `-uall` here too, since `--ignored` alone does not override a `status.showUntrackedFiles=no` config.
+
+   A clean tree loses nothing TRACKED on removal. Its commits survive on their ref.
+
+   IGNORED files are invisible to plain status yet die with the tree. When a worktree may hold valuable ignored artifacts (a local database, captured data), list them first with `git -C <tree> status --porcelain -uall --ignored`. Keep `-uall` here too, since `--ignored` alone does not override a `status.showUntrackedFiles=no` config.
 2. **On a durable ref.** A DETACHED worktree's unique commits can be reachable only through its private HEAD, which removal deletes, reflog included. `git -C <tree> symbolic-ref -q HEAD` exiting non-zero means detached. Put a branch or tag on `git -C <tree> rev-parse HEAD` before removing, or prove that commit reachable from a durable ref.
 3. **No live writer.** Check for processes whose cwd is inside the worktree (`lsof -a -p <pid> -d cwd`, or `lsof +D <tree>`). An actor absent from the running list is not itself writing, but processes it spawned (test chains, installs) can still be. Kill them or wait them out first.
 
@@ -51,10 +61,13 @@ Verify all three before `git worktree remove`, freshly, in this order:
 
 After removing:
 
-- **Remove with `git worktree remove`, never a bare `rm -rf`.** Manual deletion leaves the worktree's administrative entry in the shared git dir. Git then keeps treating its branch as checked out, and blocks deleting it, until the entry is pruned.
-  - `git worktree prune --expire now` clears stale entries immediately. A bare `prune` honors `gc.worktreePruneExpire` (three months by default), so it can leave a just-deleted tree's entry in place, its branch still blocked. Git eventually expires entries on its own too, but never count on that timing.
-  - Anchor BEFORE pruning. A prune deletes each swept entry's private HEAD and reflog, and it sweeps EVERY missing unlocked tree in one pass, not just yours. `git worktree list --porcelain` marks each prunable entry and prints its recorded `HEAD` sha, so put a branch or tag on any detached one (rule 2) first.
+- **Remove with `git worktree remove`, never a bare `rm -rf`.** Manual deletion leaves the worktree's administrative entry in the shared git dir. Git then keeps treating its branch as checked out, and blocks deleting it, until the entry is pruned ([Pruning a stale entry](#pruning-a-stale-entry)).
 - **Removal does not kill survivors.** A finished actor's wedged test chain can outlive its deleted directory for hours. Re-check and kill any process whose cwd names the deleted path.
+
+### Pruning a stale entry
+
+- **`git worktree prune --expire now` clears stale entries immediately.** A bare `prune` honors `gc.worktreePruneExpire` (three months by default), so it can leave a just-deleted tree's entry in place, its branch still blocked. Git eventually expires entries on its own too, but never count on that timing.
+- **Anchor BEFORE pruning.** A prune deletes each swept entry's private HEAD and reflog, and it sweeps EVERY missing unlocked tree in one pass, not just yours. `git worktree list --porcelain` marks each prunable entry and prints its recorded `HEAD` sha, so put a branch or tag on any detached one (rule 2) first.
 
 ### Deleting the branch too
 
@@ -104,12 +117,12 @@ Then for real:
 bun "<skill-dir>/scripts/retire-branch.mts" --branch feature/thing --execute
 ```
 
-| Exit | Meaning                                                                                                     | What to do                                                         |
-| ---- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| 0    | every gate passed (and every step ran, under `--execute`)                                                   | done                                                               |
-| 1    | a gate REFUSED on the evidence: not landed, worktree holds work, the ref moved                              | read the refusal; it names what blocked                            |
-| 2    | usage error                                                                                                 | fix the invocation                                                 |
-| 3    | BROKEN measurement: a ref that does not resolve, a git failure, a probe that could not run, a shallow clone | the question was never answered; never retry with the gate removed |
+What each exit means and what to do:
+
+- **Exit 0, every gate passed** (and every step ran, under `--execute`): done.
+- **Exit 1, a gate REFUSED on the evidence:** not landed, worktree holds work, the ref moved. Read the refusal, which names what blocked.
+- **Exit 2, usage error:** fix the invocation.
+- **Exit 3, BROKEN measurement:** a ref that does not resolve, a git failure, a probe that could not run, a shallow clone. The question was never answered, so never retry with the gate removed.
 
 `bun "<skill-dir>/scripts/retire-branch.mts" --help`:
 
@@ -132,14 +145,22 @@ exits: 0 every requested step passed; 1 a gate refused on the evidence;
 
 `--original-tip` is for a branch rebased before it landed: the OLD tip must prove landed too. `--no-writer-check` is for a host where lsof cannot answer, and the run says so out loud.
 
-A squash or rebase merge leaves the branch's shas off the mainline, so ancestry refuses. The script merges the branch into the tip (`git merge-tree --write-tree`, git 2.38+): the tip's tree back means the branch carries nothing the mainline lacks, a later mainline edit of the same file included. It prints which gate cleared it: `[landed] by ancestry` or `[landed] by three-way merge`. Why each gate exists: `references/retire-branch.md`.
+A squash or rebase merge leaves the branch's shas off the mainline, so ancestry refuses. The script merges the branch into the tip (`git merge-tree --write-tree`, git 2.38+): the tip's tree back means the branch carries nothing the mainline lacks, a later mainline edit of the same file included.
+
+It prints which gate cleared it: `[landed] by ancestry` or `[landed] by three-way merge`. Why each gate exists: [the retire-branch reference](references/retire-branch.md).
 
 ## Handing Over a Worktree
 
 Ownership transfers explicitly, never by inference. At any moment a worktree has exactly one owner: a single actor, or a coordinating actor that has granted disjoint per-file territories inside it (File Ownership, below). A handover is a named event (a stop plus a grant), not a guess from silence.
 
 - **Stop the predecessor first.** A message sent to a completed or idle agent RESUMES it. An acknowledgment or thank-you sent after a handover wakes the predecessor, which resumes writing into the worktree its successor now owns (a live-writer clobber). The order is always: stop the actor first (TaskStop in Claude Code), and any farewell after that is unnecessary.
-- **A successor checks for a live writer** before editing. Check for processes with cwd inside the tree first (the same lsof check as removal rule 3), then hash a hot file, wait, hash again (`shasum <file>; sleep 5; shasum <file>`). These checks gather evidence, never proof: a writer can be idle between edits or writing a different file. The ownership invariant stays the explicit stop-and-grant above.
+- **A successor checks for a live writer** before editing. Check for processes with cwd inside the tree first (the same lsof check as removal rule 3), then hash a hot file, wait, hash again:
+
+  ```bash
+  shasum <file>; sleep 5; shasum <file>
+  ```
+
+  These checks gather evidence, never proof: a writer can be idle between edits or writing a different file. The ownership invariant stays the explicit stop-and-grant above.
 - **A removed tree's branch goes to whoever collects it.** Stopping an actor and removing its worktree transfers its branch to the collector, and only to the collector. Follow-up fixes on that branch go to a FRESH actor in a NEW worktree.
 - **Never resurrect a released actor.** A message to a stopped actor resumes it into a directory that no longer exists. Once its worktree is removed, that actor is never messaged again.
 
