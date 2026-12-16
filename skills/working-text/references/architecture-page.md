@@ -1,6 +1,6 @@
 # The Architecture Page
 
-The page kind with the most to rot: one layering declaration, the lint and the renderer that read it, one page whose every box names real code. The declaration cannot rot because a lint fails in both directions. The page cannot rot because a test checks every path, symbol, and demonstration link it names.
+The page kind with the most to rot: one layering declaration, the lint and the renderer that read it, one page whose boxes name real code. The declaration cannot rot because a lint fails in both directions. The page cannot rot because a test checks every path and symbol its diagram boxes name, and every demonstration link.
 
 ## The specimen
 
@@ -49,7 +49,7 @@ about the file.
 Demonstrated by: [test/engine/check-purity.test.ts](https://github.com/Vivswan/github-settings-as-code/blob/main/test/engine/check-purity.test.ts), [test/engine/layers.test.ts](https://github.com/Vivswan/github-settings-as-code/blob/main/test/engine/layers.test.ts).
 ````
 
-The page header says what the checks prove: existence only. A caption-only box (`mode`, `merged-file`) names no file and is not checked. A demonstration link is checked to resolve, not to test the claim above it.
+The page header says what the checks prove: existence only. A caption-only box (`mode`, `merged-file`) names no file and is checked only for looking like code. A demonstration link is checked to resolve, not to test the claim above it.
 
 ## The recipe
 
@@ -136,11 +136,13 @@ One hand-authored mermaid flowchart per concept, above the module map. Rules per
 
 - **Per box:**
   - A box that names a file lists the exported symbols it means: `src/engine/layers.ts<br>stripNulls() mergeLayers()`. Open the file and copy the names, never write one from memory.
-  - The exported name counts, so `export { oldName as newName }` exports `newName`, a default export is `default()`, and `export * from` carries the target's names.
-  - A caption-only box is allowed (`mode`, `the live repository`). A box that mixes prose after a path is read as symbols and fails.
-  - Quote every label. The check cannot read an unquoted one and says so.
+  - The check reads a box whose id is letters, digits, underscores, and dashes starting with a letter or underscore, and whose label is a quoted string right after the shape bracket, as in `a["..."]` or `a(("..."))`.
+  - Each `<br>` segment's first word is a path when it is made of letters, digits, dots, dashes, underscores, and slashes, and starts with a top-level directory or is a root-level file with a source, `.md`, `.yml`, `.yaml`, or `.json` extension.
+  - The exported name counts, so `export { oldName as newName }` exports `newName`, a default export is `default()`, and `export * from` carries the target's names, except its default, and only from a relative target.
+  - A caption-only box is allowed (`mode`, `the live repository`), as long as it carries no slash and no `()`, which read as code. A box that mixes prose after a path is read as symbols and fails.
+  - Quote every node label. The check cannot read an unquoted one and says so.
 - **Per diagram:**
-  - An edge label that carries brackets or parentheses (`run()`) is quoted or in the `|...|` form: `-- "run()" -->` or `-->|run()|`.
+  - An edge label that carries brackets or parentheses (`run()`) is quoted, in either form: `-- "run()" -->` or `-->|"run()"|`.
   - Under a diagram, only what it cannot show (the reason, the invariant, the consequence), in whatever form carries it. A diagram that says everything gets nothing.
   - A bullet that restates an arrow is deleted. It fails the test `/code-standards` applies to comments: what does this say that the picture does not?
   - Close with `Demonstrated by:` and links to the test or e2e scenario that covers the concept, as repository URLs or paths relative to the page.
@@ -178,7 +180,7 @@ The symbol was renamed or never exported. Fix the box, not the file.
 "<label>": "srcc/engine/x.ts" looks like code but reads as a caption ...
 ```
 
-The first path segment is not a top-level directory. Fix the typo.
+The first path segment is not a top-level directory, or a caption carries a slash or a `()`. Fix the typo, or reword the caption.
 
 ```text
 line 41: the diagram has no "Demonstrated by:" line before the next heading
@@ -190,13 +192,13 @@ Add the line with a link to the covering test.
 expected <n> concept diagrams, found <n-1> ...
 ```
 
-A diagram vanished, or you added one: update `--expect-diagrams` in the same change.
+You added or removed a diagram on purpose: update `--expect-diagrams` in the same change. Otherwise a diagram vanished or slipped in by accident: restore it, or remove it.
 
 ### 5. Wire the gates
 
 The three commands are the agent's instruments, called at their installed path while the page is authored and before a change to the layering or the page lands. Where the repository publishes a docs site, the page is part of it.
 
-A gate the repository runs in its own check command is a published package or the repository's own code, never the skill's scripts or a copy of them. `render-map.mts --check` and `check-page.mts` above show what such a gate proves: no drift inside the generated region, and every box naming real code.
+A gate the repository runs in its own check command is a published package or the repository's own code, never the skill's scripts or a copy of them. `render-map.mts --check` and `check-page.mts` above show what such a gate proves: no drift inside the generated region, and every file and symbol a box names real.
 
 ## Maintaining the page after a change
 
