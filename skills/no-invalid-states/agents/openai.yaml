@@ -1,4 +1,4 @@
 interface:
   display_name: "No Invalid States"
-  short_description: "Encode invariants in types instead of runtime checks."
+  short_description: "Put invariants in the strongest mechanism the language provides."
   brand_color: "#7C3AED"

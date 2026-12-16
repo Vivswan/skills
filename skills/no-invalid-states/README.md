@@ -1,6 +1,6 @@
 # No Invalid States
 
-`/no-invalid-states` is a review-and-refactor skill that moves correctness invariants out of scattered runtime checks and into the type system. Parse at boundaries, then make invalid internal states impossible to construct.
+`/no-invalid-states` is a review-and-refactor skill that moves correctness invariants out of scattered runtime checks and into the strongest mechanism the language provides. Parse at boundaries, then make invalid internal states impossible to construct.
 
 ## Install
 
@@ -19,7 +19,7 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/no-invalid-sta
 ## What It Does
 
 - **Finds invariants** hiding behind boolean lifecycle flags, co-dependent optionals, "must call X before Y" comments, and repeated validation
-- **Classifies each one** as static (encode it in the types) or dynamic (keep the runtime check)
+- **Classifies each one** as static (encode it in the program's structure) or dynamic (keep the runtime check)
 - **Refactors to the strongest idiomatic mechanism:** sum types, newtypes, typestate, smart constructors, immutability, or schema constraints
 - **Holds configuration to the same bar:** the common path is the default and the flag the opt-out, and a new check reuses the exemption the repository already has
 - **Verifies** with the repository's own formatter, type checker, lint, and test tooling. Then reports what was strengthened and what stayed dynamic

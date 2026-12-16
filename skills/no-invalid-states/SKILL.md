@@ -129,7 +129,7 @@ For each accepted candidate, work through this checklist:
 
 1. State the invariant and the invalid state currently representable.
 2. Introduce the stronger representation.
-3. Put validation at the boundary: one parser or factory that turns raw data into the strong type, with a real error path. What a new boundary does with malformed input (repair when one unambiguous repair exists, refuse otherwise) is the `/code-standards` skill's rule. An existing boundary keeps its behavior under this refactor, per the rule below.
+3. Put validation at the boundary: one parser or factory that turns raw data into the strong type, with a real error path. What a new boundary does with malformed input (refuse what the tool only reads, heal what it outputs when one unambiguous repair exists, refuse the rest) is the `/code-standards` skill's rule. An existing boundary keeps its behavior under this refactor, per the rule below.
 4. Change internal APIs to accept the strong type, so downstream code cannot receive an unvalidated value.
 5. Remove checks the new representation makes logically impossible.
 6. Keep, and briefly justify, checks that remain because they are dynamic.
@@ -177,7 +177,7 @@ When asked to modify code, implement the changes rather than describing them. At
 
 ## Review Criteria
 
-Skills that run code reviews (such as `/rubber-duck-review`) expand this section into their reviewer prompt when this skill is installed. Ask the reviewer to flag:
+Skills that run code reviews (such as `/rubber-duck-review`) name this section in their reviewer prompt by default when this skill is installed, and the reviewer reads it here. Ask the reviewer to flag:
 
 - invariants enforced only by runtime checks or convention:
   - boolean lifecycle flags
@@ -188,6 +188,6 @@ Skills that run code reviews (such as `/rubber-duck-review`) expand this section
 - consumer-side guards that an owner-side resolution would remove: the same check repeated at N call sites, or a flag every consumer must remember to honor. This applies when the state has enumerable mutation points where the question could be resolved once
 - a new check that invents its own way to be exempt (a fresh allow list) when the repository already has one (a lint rule's disable comment, a typography check's allow list): the fix gives the check its own entries in the existing mechanism
 - a configuration whose common path needs a flag, or several flags for one behavior: the fix makes the common path the default behind one override
-- for each finding, the stronger representation (sum type, newtype, typestate, validating constructor) or owner-side resolution that would remove the invalid state
+- for each finding, the stronger representation (sum type, newtype, typestate, validating constructor, schema constraint) or owner-side resolution that would remove the invalid state
 
 Triage the resulting findings with the workflow above.
