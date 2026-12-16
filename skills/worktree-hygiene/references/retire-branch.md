@@ -64,7 +64,7 @@ A failed deletion is classified:
 
 A dangling symref left where the branch was makes `show-ref` answer like a missing ref, so the postcondition also asks `symbolic-ref` before believing an absence.
 
-## Every fallible gate runs before the removal
+## Every gate runs before the removal, two re-checks after it
 
 The first capture happens, then a fetch. In that window the tree can switch branches, commit, acquire work or a stranger, and a refusal AFTER the removal would leave a run that ends in a refusal having destroyed something.
 
@@ -76,7 +76,7 @@ So under `--execute` the order is fixed:
 4. Scan the holders.
 5. Delete the ref pinned to the judged sha.
 
-Nothing between the removal and the deletion touches the network. The only refusals possible there are the holder re-scan and the lease itself.
+Nothing between the removal and the deletion touches the network. The only refusals possible after the removal are the two re-checks: the holder re-scan (step 4) and the lease itself (step 5).
 
 The rules the capture enforces are [the worktree removal rules in SKILL.md](../SKILL.md#removing-a-worktree). A live-writer probe that cannot run (lsof missing, partial, or answering nothing) is exit 3, and `--no-writer-check` waives that one probe only.
 
