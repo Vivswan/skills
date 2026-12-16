@@ -1,6 +1,6 @@
 # How Claude Code peer messaging works, and how the bridge rides it
 
-This page owns the protocol facts. `../SKILL.md` owns the workflow.
+This page owns the protocol facts. [SKILL.md](../SKILL.md) owns the workflow.
 
 ## Picture
 
@@ -42,30 +42,24 @@ sequenceDiagram
 
 ## What every session owns on its own machine
 
-| Path                                                | Content                                                                                       |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `/tmp/cc-socks-<uid>/<pid>.sock`                    | inbox: a Unix socket the session listens on                                                   |
-| `~/.claude/sessions/<pid>.json`                     | registry record: `pid`, `name`, `messagingSocketPath`, `status`, ... `ListAgents` reads these |
-| `~/.claude/sessions/<pid>.<sha256(socketPath)>.key` | `{"peerToken": <32 hex>, ...}`, presented by senders when present                             |
+- **Inbox:** `/tmp/cc-socks-<uid>/<pid>.sock`, a Unix socket the session listens on.
+- **Registry record:** `~/.claude/sessions/<pid>.json`, with `pid`, `name`, `messagingSocketPath`, `status`, and more. `ListAgents` reads these.
+- **Key file:** `~/.claude/sessions/<pid>.<sha256(socketPath)>.key`, holding `{"peerToken": <32 hex>, ...}`, presented by senders when present.
 
-Wire format, one connection per message:
+Wire format, one connection per message. The first line is omitted when the sender has no key for that path:
 
 ```text
-{"type":"<auth>","token":"<peerToken>"}\n     (omitted when the sender has no key for that path)
+{"type":"<auth>","token":"<peerToken>"}\n
 {"type":"user","message":{...},"from":"uds:/tmp/cc-socks-1000/1001.sock","msg_id":...}\n
 ```
 
 ## The five facts the bridge rests on
 
-**Addressing by socket path.** `SendMessage` accepts `uds:<socket path>` as `to`, the same form it puts in `from`. No registry record is needed to send.
-
-**Auth is optional outside Windows.** The receiver requires the token only on Windows. A sender with no key file for the target path sends without the token line, and a Linux or macOS receiver delivers it.
-
-**Reply routing** uses the `from` address in the message, which is the sender's own socket path. That is why the reverse forward (`-R`) is required.
-
-**The path must be the same on both sides.** The message's `from` is an absolute path on the sender's machine, and the reply lands only if that path is a socket on the receiver's machine too. So each socket is forwarded to the exact path it has at home.
-
-**OpenSSH forwards Unix sockets.** `-L a:b` creates socket `a` locally and carries each connection to socket `b` on the remote, and `-R` is the mirror image. Supported since OpenSSH 6.7 on both ends.
+1. **Addressing by socket path.** `SendMessage` accepts `uds:<socket path>` as `to`, the same form it puts in `from`. No registry record is needed to send.
+2. **Auth is optional outside Windows.** The receiver requires the token only on Windows. A sender with no key file for the target path sends without the token line, and a Linux or macOS receiver delivers it.
+3. **Reply routing uses the `from` address in the message,** which is the sender's own socket path. That is why the reverse forward (`-R`) is required.
+4. **The path must be the same on both sides.** The message's `from` is an absolute path on the sender's machine, and the reply lands only if that path is a socket on the receiver's machine too. So each socket is forwarded to the exact path it has at home.
+5. **OpenSSH forwards Unix sockets.** `-L a:b` creates socket `a` locally and carries each connection to socket `b` on the remote, and `-R` is the mirror image. Supported since OpenSSH 6.7 on both ends.
 
 ## Why the bridge copies nothing
 
