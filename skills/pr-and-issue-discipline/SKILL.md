@@ -164,7 +164,7 @@ For every form:
   - **Under one opening section** (`## What this adds`, `## What this specifies`) a `before:` and an `after:` line share one block, ahead of the capture or contract block.
   - **Each block is there only when the change moved it:** a flow change with an unchanged capture shows the flow alone, a changed capture with no flow change shows the capture alone.
   - **Never a block or a sentence saying nothing changed,** and no `## Pipeline` section of its own.
-  - **The flow is plain ASCII in a text block, never mermaid:** arrows between steps, a branch on its own indented line.
+  - **The flow is plain ASCII in a text block, never mermaid:** arrows between steps, a branch on its own indented line. GitHub renders Mermaid poorly in PR descriptions, and ASCII reads the same raw and rendered.
   - **The After flow is the flow as the code runs it now,** held to the same truth as the After capture.
 - **`## How` and `## Reasoning`:**
   - **`## How` is 3 to 6 bullets by default,** more when the mechanism has more moving parts.
@@ -186,7 +186,7 @@ For every form:
 **Technical details is a fact list with no length cap.** Written for a bot reviewer or the next agent, read by a human who opened it on purpose. As long as the facts require, and shaped so every line can be skipped on its own:
 
 - **One fact per line, one sentence per line.** A line that needs a second sentence is two facts.
-- **Guard and refusal lists use one pattern:** `**Refused: \`--flag\`.** one-clause reason`.
+- **Guard and refusal lists use one pattern:** ``**Refused: `--flag`.** one-clause reason``.
 - **Files take one line,** grouped with braces: `scripts/{sweep.mts,probe.mts}`, `tests/skills/orchestrator-mode/sweep.test.ts`.
 - **No round numbers, no process narrative.**
   - "Copilot round four" and "codex round two" name the session, not the change.
