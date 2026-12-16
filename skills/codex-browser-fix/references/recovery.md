@@ -17,7 +17,7 @@ The fix is scoped to that one subprocess:
 
 - **The launcher:** `scripts/browser-auth-launcher.mts` generates `~/.codex/scripts/browser-codex`. Its `app-server` branch appends the provider override, and every other subcommand (sandbox launch, `login status`, anything else) passes through untouched.
 - **The config key:** the preflight points only `mcp_servers.node_repl.env.CODEX_CLI_PATH` at that launcher, in `<home>/config.toml` and any `<home>/hosts/*/config.toml`.
-- **The edit guard:** every config edit is verified by parsing. If changing the addressed value would alter any other setting, the preflight refuses.
+- **The edit guard:** see [the config edit checks in step 1](../SKILL.md#1-preflight-the-plugin).
 - **Other servers:** the same key under another server's table is left alone.
 - **Everything else:** `CODEX_HOME`, the main `model_provider`, and the stored credentials stay as they are. No temporary home, no credential copy, no global provider toggle.
 
@@ -30,16 +30,7 @@ If the error persists after a new helper starts:
 
 ## App bundle and cache drift
 
-The desktop app updates in place, and the plugin cache under `~/.codex` does not follow. `scripts/browser-plugin-preflight.mts` is the sole implementation and verifies or synchronizes:
-
-- pinned Chrome cache entries and the `latest` link under `<home>/plugins/cache/openai-bundled/chrome`
-- the Browser companion files (`browser-client.mjs`, `browser-service.mjs`) in the global and host-local caches
-- app version and trusted code paths in `[mcp_servers.node_repl.env]`, and the `browser-client.mjs` hash in `[shell_environment_policy.set]`
-- the browser-only CLI launcher beside each config
-
-Replaced cache contents move to `<home>/plugin-rollbacks/`. They are repair backups, never alternate runtimes.
-
-A missing bundle, `config.toml`, or executable is an error. The preflight never reports a pass over one.
+The desktop app updates in place, and the plugin cache under `~/.codex` does not follow. [Step 1 of the skill page](../SKILL.md#1-preflight-the-plugin) owns what the preflight verifies or synchronizes. Saved copies are repair backups, never alternate runtimes.
 
 ## Extension or tab failures
 
@@ -58,7 +49,7 @@ Tab reported missing, stale, or closed:
 Explicit browser-disconnected error:
 
 - **Meaning:** the browser binding is dead.
-- **Action:** re-select the browser. Only this or a user-requested switch justifies re-selection.
+- **Action:** re-select the browser. Only this or a user-requested switch justifies re-selection. [Step 3 of the skill page](../SKILL.md#3-select-the-browser-family) owns that rule.
 
 Three boundaries hold while recovering:
 
