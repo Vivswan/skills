@@ -44,13 +44,14 @@ const FILES = new Map<string, string>([
     "tests/skills/working-text/docs-probe.test.ts",
     'const SCRIPT = join(ROOT, "skills", "working-text", "scripts", "docs-probe.mts");',
   ],
+  // The reaches line is the fixture's own, wider than the real test's, so pages and scripts both select by pattern.
   [
-    "tests/repo/usage-blocks.test.ts",
+    "tests/repo/check-docs.test.ts",
     "// reaches: **/*.md skills/*/scripts/**/*.mts\nconst pages = [];",
   ],
 ]);
 const ALL = [...FILES.keys()].filter((p) => p.endsWith(".test.ts")).sort();
-const USAGE = "tests/repo/usage-blocks.test.ts";
+const REACHES = "tests/repo/check-docs.test.ts";
 
 describe("selectTests", () => {
   test.each([
@@ -70,13 +71,13 @@ describe("selectTests", () => {
     [
       "a skill script selects its skill's tests and the test whose reaches line covers scripts, never a test elsewhere that names the same file name",
       ["skills/worktree-hygiene/scripts/retire/read.mts"],
-      [USAGE, "tests/skills/worktree-hygiene/retire-branch.test.ts"],
+      [REACHES, "tests/skills/worktree-hygiene/retire-branch.test.ts"],
     ],
     [
       "a skill script selects its skill's tests whether or not they name it",
       ["skills/project-naming/scripts/columns/say.mts"],
       [
-        USAGE,
+        REACHES,
         "tests/skills/project-naming/cache.test.ts",
         "tests/skills/project-naming/say.test.ts",
       ],
@@ -84,33 +85,33 @@ describe("selectTests", () => {
     [
       "a skill module no test names selects its skill's tests",
       ["skills/watch-github/scripts/github/repository.mts"],
-      [USAGE, "tests/skills/watch-github/github-events.test.ts"],
+      [REACHES, "tests/skills/watch-github/github-events.test.ts"],
     ],
     [
       "a skill module whose stem is a common word selects its skill's tests only",
       ["skills/working-text/scripts/architecture/page.mts"],
-      [USAGE, "tests/skills/working-text/docs-probe.test.ts"],
+      [REACHES, "tests/skills/working-text/docs-probe.test.ts"],
     ],
     [
       "a skill's page selects its skill's tests and the test whose reaches line covers pages",
       ["skills/watch-github/SKILL.md"],
-      [USAGE, "tests/skills/watch-github/github-events.test.ts"],
+      [REACHES, "tests/skills/watch-github/github-events.test.ts"],
     ],
-    ["a staged test runs itself", [USAGE], [USAGE]],
+    ["a staged test runs itself", [REACHES], [REACHES]],
     [
       "a SKILL.md of a skill with no tests selects the test whose reaches line covers pages, only",
       ["skills/unslop/SKILL.md"],
-      [USAGE],
+      [REACHES],
     ],
     [
       "a reference page selects the test whose reaches line covers pages",
       ["skills/orchestrator-mode/references/fleet-monitor.md"],
-      [USAGE],
+      [REACHES],
     ],
     [
       "a page selects by the reaches line, never by a glob quoted inside another test",
       ["CONTRIBUTING.md"],
-      [USAGE],
+      [REACHES],
     ],
     ["a root file no test names selects nothing", ["ab.yml", "x.ts"], []],
     ["nothing staged selects nothing", [], []],

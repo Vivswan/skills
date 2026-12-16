@@ -35,7 +35,7 @@ import type { Position } from "unist";
 // The bundle in .build/ is <name>.js built from <name>.mts; a vendored copy under another name prints that name, an importer never its own.
 const SELF = basename(import.meta.path).replace(/\.js$/, ".mts");
 
-// `--help` prints this block, and tests/repo/usage-blocks.test.ts holds the fence on SKILL.md equal to it.
+// The usage block `--help` prints.
 const USAGE = [
   `usage: ${SELF} [--root <dir>] [--base <dir>]... [--max-words <n>] [--shape-only] <page.md>...`,
   "  --root        the repository root paths resolve against (default: cwd)",

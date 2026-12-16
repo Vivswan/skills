@@ -61,7 +61,7 @@ A source script imports `runEvents` from `scripts/session-events.mts` and calls 
 Six fields are optional:
 
 - **`idleInterval`:** the longest wait between polls. A quiet poll doubles the wait from `interval` up to it. The file source leaves it unset, so `5`.
-- **`usage`:** the lines `--help` ends with: the target's forms and the source's own flags. The file source gives one line: the target is an absolute file path.
+- **`usage`:** the source's own lines in `--help`, between the shared flags and the files: the target's forms and the source's own flags. The file source gives one line: the target is an absolute file path.
 - **`entry`:** the script the usage line and the start command name. A source run as a bundle names the script it was built from. The file source leaves it unset, so the running file.
 - **`wrapperPid`:** the process that runs the source as a bundle and waits on it. A `--pid` naming it is refused as the daemon's own. The file source leaves it unset: it runs as itself.
 - **`summary(target)`:** the lines `status` prints under each target: what stands right now, a standing alert each. The file source leaves it unset, so the target line stands alone.
@@ -95,29 +95,9 @@ Rules a poll keeps:
 
 ## Commands
 
-Every source runs the same commands. The file source's `--help` (`<source.mts>` elsewhere on this page is your own source script):
+Every source runs the same commands, and `bun "<skill-dir>/scripts/examples/log-source.mts" --help` lists them with their flags and exit codes. `<source.mts>` elsewhere on this page is your own source script.
 
-```text usage=skills/session-events/scripts/examples/log-source.mts
-usage: log-source.mts <command> [options]
-  daemon [--interval <s>] [--mode bypass|prompting] [--id <name> [--pid <pid>]]
-  watch <target> [the source's flags] [--id <name>]
-  unwatch <target> | --all [--id <name>]
-  wait [--since <id>] [--timeout <s>] [--id <name>]
-  poll | status | stop [--id <name>]
-the daemon serves the Claude Code session named by CLAUDE_CODE_MESSAGING_SOCKET and exits with it;
---id <name> names a file-sink daemon for a non-Claude agent instead, --pid <pid> ends it with that process;
---mode is the session's permission mode, carried in the envelope: bypass (the default) or prompting;
---interval is 5 s by default, 1 to 86400
-targets: the absolute path of a file; an event when its size changes or it disappears
-files: <dir>/<pid>-<start>.log-events.{state.json,events.jsonl,log} and <dir>/<pid>.log-events.sock for a session; <id>.log-events.* for a file sink;
-  <dir> is $SESSION_EVENTS_DIR, else $XDG_RUNTIME_DIR/session-events, else $CLAUDE_CODE_TMPDIR/session-events-<uid>, else <os tmpdir>/session-events-<uid>, else /tmp/session-events-<uid>
-prints: one message per poll with alerts, wrapped in <cross-session-message from="uds:<socket>" from-name="log-events" from-mode="<mode>"> and ending "automated notice from log-events; no reply needed";
-  wait prints the new events as JSON lines, then cursor: <id>
-exits: 0 ok (stop with no daemon running, and a second daemon start, are ok too); 2 usage, a state file that is not JSON, or no runtime directory;
-       3 no daemon answers for this session: stderr names the socket and the background command that starts one; 4 wait only: the timeout passed with no newer line
-```
-
-What the fence does not spell out:
+What `--help` does not spell out:
 
 - **`watch`** saves the target and polls at once, so it returns after that poll. A second `watch` of the same text replaces the target, cursor included.
 - **`unwatch`** of a text that is no target's key goes to the source's `unwatchPart`, after any poll in flight. A source without one answers `<text> is not watched`.
@@ -125,7 +105,8 @@ What the fence does not spell out:
 - **`--interval`** moves the busy interval. The idle one never drops below it.
 - **`--mode`:** The Envelope and the Text, below, says what the mode does and what a mismatch costs.
 - **Usage, for exit 2:** `CLAUDE_CODE_MESSAGING_SOCKET` unset and no `--id`, a bad `--id`, `--pid` without `--id`, `--interval` off the scale, a target the source refuses.
-- **Exit 3:** whichever command exits 3, the background command stderr names is the exact one that starts the daemon.
+
+Whichever command exits 3, the background command its stderr names is the exact one that starts the daemon.
 
 ## The Envelope and the Text
 
@@ -157,7 +138,7 @@ One poll's alerts are one message, at least 1.1 s after the one before, since th
 
 ## Files
 
-The runtime directory is the first candidate of the `<dir>` chain in the `--help` above, in that order, that the daemon can create as a private directory (mode 0700, owned by the user).
+The runtime directory is the first candidate of the `<dir>` chain `--help` lists, in that order, that the daemon can create as a private directory (mode 0700, owned by the user).
 
 `SESSION_EVENTS_DIR` counts when set as an absolute path, `XDG_RUNTIME_DIR` and `CLAUDE_CODE_TMPDIR` when set, the OS temp dir honours `TMPDIR`, and `/tmp` is the last resort. None at all exits 2 asking for `SESSION_EVENTS_DIR`.
 

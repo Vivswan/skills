@@ -237,28 +237,7 @@ At steady state, nothing moving, that is one request per repository every five m
 
 ## Commands
 
-```text usage=skills/watch-github/scripts/github-events.mts
-usage: github-events.mts <command> [options]
-  daemon [--interval <s>] [--mode bypass|prompting] [--id <name> [--pid <pid>]]
-  watch <target> [the source's flags] [--id <name>]
-  unwatch <target> | --all [--id <name>]
-  wait [--since <id>] [--timeout <s>] [--id <name>]
-  poll | status | stop [--id <name>]
-the daemon serves the Claude Code session named by CLAUDE_CODE_MESSAGING_SOCKET and exits with it;
---id <name> names a file-sink daemon for a non-Claude agent instead, --pid <pid> ends it with that process;
---mode is the session's permission mode, carried in the envelope: bypass (the default) or prompting;
---interval is 60 s by default, 1 to 86400
-targets: <owner/repo>#<n> for a pull request, <owner/repo>:<branch> for a branch tip
---expect-workflow <name> names a workflow whose run must appear on the head before CI reads green; repeatable;
-  watch refuses a name no recent head of the target ran, and lists the workflows that ran there
-the session-events skill must be installed beside this one; without it every command exits 2 naming the install: npx skills add Vivswan/skills -g --skill session-events
-files: <dir>/<pid>-<start>.github-events.{state.json,events.jsonl,log} and <dir>/<pid>.github-events.sock for a session; <id>.github-events.* for a file sink;
-  <dir> is $SESSION_EVENTS_DIR, else $XDG_RUNTIME_DIR/session-events, else $CLAUDE_CODE_TMPDIR/session-events-<uid>, else <os tmpdir>/session-events-<uid>, else /tmp/session-events-<uid>
-prints: one message per poll with alerts, wrapped in <cross-session-message from="uds:<socket>" from-name="github-events" from-mode="<mode>"> and ending "automated notice from github-events; no reply needed";
-  wait prints the new events as JSON lines, then cursor: <id>
-exits: 0 ok (stop with no daemon running, and a second daemon start, are ok too); 2 usage, a state file that is not JSON, or no runtime directory;
-       3 no daemon answers for this session: stderr names the socket and the background command that starts one; 4 wait only: the timeout passed with no newer line
-```
+`bun "<skill-dir>/scripts/github-events.mts" --help` lists the commands, flags, and target forms, and every exit code except the 1 of an unreadable target (Targets above).
 
 The usage errors behind exit 2:
 

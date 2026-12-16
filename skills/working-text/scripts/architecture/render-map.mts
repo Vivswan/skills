@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // The second reader of architecture.yml: the module map, spliced between the
 // page's `<!-- BEGIN GENERATED: <name> (hint) -->` and `<!-- END GENERATED: <name> -->`
-// markers. The agent runs it from the skill directory before a change lands; --check reports whether the map is stale.
+// markers. The agent calls it at its installed path before a change lands, and --check reports whether the map is stale.
 
 import { spawn, spawnSync } from "node:child_process";
 import {

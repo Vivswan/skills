@@ -105,31 +105,7 @@ This skill ships `scripts/run-review.mts` (the path is relative to the installed
 - refuses a verdict with web searches, fetches, or MCP tool calls alone before it: only a file read, a local search, or a shell command is a read of the change
 - prints one JSON report: the verdict, the tool-call count, the path of the kept capture, and a compact trajectory (one row per reviewer step) so you can see what the reviewer did without opening the stream
 
-`bun "<skill-dir>/scripts/run-review.mts" --help`:
-
-```text usage=skills/rubber-duck-review/scripts/run-review.mts
-usage: run-review.mts <codex|claude|copilot> <prompt-file> [--background] [--network] [--stall <seconds>] [--criteria <names>|none]
-codex runs through the codex-acp adapter on PATH (npm install -g @agentclientprotocol/codex-acp) in its read-only mode: a file edit it asks for is refused, and the review fails naming it when codex ends the turn on it
-claude runs through the claude-agent-acp adapter on PATH (npm install -g @agentclientprotocol/claude-agent-acp) in its plan mode: its read-only tools run unasked, and whatever asks (a write, a plan approval) is refused
-       run-review.mts <codex|claude|copilot> --extract <output-file>
-       run-review.mts <codex|claude|copilot> --extract --wait <output-file> [--timeout <seconds>]  (polls every 2 s; default timeout 3600)
-       run-review.mts <codex|claude|copilot> <prompt-file> --capture <dir> [--network] [--stall <seconds>] [--criteria <names>|none]  (internal)
-       run-review.mts prepare <section>
-       run-review.mts criteria [--criteria <names>|none]  (prints the block a launch appends, for a review run through a dedicated tool)
-the prompt gets a '## Companion review criteria' section naming the SKILL.md of every installed skill of this collection (the installer's
-  records say which: every skills-lock.json above the skills directory and the global .skill-lock.json; a checkout of the repository counts what its plugin manifest lists) that declares '## Review Criteria',
-  except a skill whose frontmatter says disable-model-invocation: true, which rides in only when named;
-  --criteria <name>[,<name>] names skills (any installed one that declares the heading), --criteria none appends nothing; the report's criteria lists the names
-scratch (rubber-duck-*) lives under the OS tmp dir for 24 hours, finished reviews the newest 100 at most; prepare and a launch purge the rest, and the count never takes a review still running
-codex whose bubblewrap sandbox cannot start reviews a snapshot copy of the repository inside its scratch dir, where the commands it asks to run are allowed; under a working sandbox only reads and searches are
-codex's web search: every launch sets CODEX_CONFIG to web_search = live merged over the caller's own (a JSON object the adapter folds into the session config; unset or blank is none, and not JSON or not an object is a usage error)
---network reviews the snapshot copy by choice, so codex's shell reaches the network (curl, an API read); codex alone, since claude's plan mode has its web tools and copilot cannot reach the network; the sandbox probe still runs, and its refusal picks the prompt's notice
-a reviewer silent for --stall seconds (default 900) is killed with its process group and the review fails as stalled: no stream event for <n> s
-prints: the JSON report (verdict, tool_calls, capture, trajectory, and sandbox only when codex reviewed the snapshot copy); --background prints output-file: <path> and pid: <n>
-exits: 0 verdict printed, or a --background launch started (its verdict comes via --extract);
-       1 review FAILED - relaunch: no usable verdict, whatever the cause, a stall, or --wait timed out; never a clean pass;
-       2 usage error, the reviewer binary not installed, or codex's sandbox unavailable outside a git repository
-```
+`bun "<skill-dir>/scripts/run-review.mts" --help` lists every form, flag, and exit code.
 
 Write the step-3 prompt to a tmp file and pass the reviewer name plus that file. Several agents (or several sections of one fan-out) review at once on one machine. A predictable name such as `/tmp/rubber-duck-prompt-<section>.md` lets one writer overwrite another's prompt before the script reads it, so the script mints the path:
 
@@ -189,8 +165,8 @@ bun "<skill-dir>/scripts/run-review.mts" codex "$prompt_file"  # codex|claude|co
   - Killing that PID cancels the review (the signal is forwarded to the reviewer and its process group).
 - Progress: a foreground run prints at most two progress lines to stderr, one when the stream first shows life and one when the reviewer exits (a failure then adds its own `review FAILED` line; the codex copy mode adds its notice first). Silence in between is normal. A real review can take a while.
 - Runtime: `bun` 1.4.4 or newer (the frontmatter read uses its YAML parser, and the copy's `CODEX_HOME` goes through its native realpath, which an older bun resolves by the text).
-- Exit codes: the `exits:` lines of the usage block above. Step 5 says what to do on each.
-- The shipped script and these citations (the reviewer invocations, the flags, the failure verdict) are kept in sync upstream, and the usage block is held equal to the script by a test there. Where they disagree, trust the script and report the drift.
+- Exit codes: step 5 says what to do on each.
+- The shipped script and these citations (the reviewer invocations, the flags, the failure verdict) are kept in sync upstream. Where they disagree, trust the script and report the drift.
 
 ### 5. Act on the printed verdict
 
