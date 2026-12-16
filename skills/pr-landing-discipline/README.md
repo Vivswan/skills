@@ -2,7 +2,7 @@
 
 `/pr-landing-discipline` fires once a pull request exists. Its moments: a review round lands, the PR converges or gets new work, someone must decide who merges, or a change is about to land by PR merge or direct push. It carries the change from opened to landed under one discipline:
 
-- **Draft discipline**: open as draft, flip ready the moment the PR converges, flip back to draft the moment new commit-requiring work appears. Converged means the review converged, CI fully green on every check in the chain, every thread resolved
+- **Draft discipline**: open as draft, flip ready the moment the PR converges, flip back to draft the moment more work is decided for it. Converged means the review converged, CI fully green on every check in the chain, every thread resolved
 - **Babysit to comment convergence**: every review round triaged the same cycle it appears, valid findings fixed in that round, invalid ones replied to and resolved. Bot comments are advisory, filtered to demonstrable defects: speculative hardening and unenforced style declined in one sentence, the bot's summary verdict not a gate. Thread state is read via GraphQL `isResolved`, and recurring finding classes swept in one pass instead of one instance per round
 - **Found items**: built now, stacked now as a PR on this branch, or parked as a task or an issue with the owner's word. A "follow-up" line in a report or a body is none of these, and one topic makes one PR
 - **Companion gates**: a PR and CI event subscription after every push or merge ([`/watch-github`](../watch-github/)) and an independent review that can block the landing ([`/rubber-duck-review`](../rubber-duck-review/)), where installed
