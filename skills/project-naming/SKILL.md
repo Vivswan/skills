@@ -141,15 +141,13 @@ Rows in a schema survive the trip. A lane report that travels as a message gets 
 
 At `one glance: yes`, the default, every lane also holds to seven reading rules:
 
-- **Length and stress:**
-  - five to seven letters
-  - two syllables
-  - stress on the first
-- **Spelling:**
-  - no silent letter
-  - no doubled letter
-  - no trailing silent e
-  - no letter with two readings
+- five to seven letters
+- two syllables
+- stress on the first
+- no silent letter
+- no doubled letter
+- no trailing silent e
+- no letter with two readings
 
 These rules make a name easier for everyone, which is why the default is yes. `auburn` passed them. `roan` (one syllable, two readings) and `ecru` (two readings) were rejected at the table on sight.
 
@@ -213,9 +211,9 @@ Lanes leave arXiv and `github-repo` to the lead: a lane runs with `--no-arxiv` a
 Two controls run with every batch. The control rows are the `/verify-with-controls` skill's rule 2 (a positive control before trusting a zero) and rule 6 (a checker seen failing):
 
 - **A taken control per registry column:** a name known to be taken there (the zone's own delegation for DNS, spelled `@`, or a word with a flagged sense for Wiktionary).
-  - **The `github-repo` control holds on more than a taken cell.** It is a famous repository, so it also holds at `free(repo with <n> stars)` when the brief's bar is above its stars: a free cell reporting its star count proves the column saw it.
-  - **The `typosquat` control needs all three lists.** It is one edit from a package on all three ranking lists, so it holds only when its cell names a hit on PyPI, npm, and crates.io.
 - **One free control:** a random string that must be free everywhere.
+- **The `github-repo` control holds on more than a taken cell.** It is a famous repository, so it also holds at `free(repo with <n> stars)` when the brief's bar is above its stars: a free cell reporting its star count proves the column saw it.
+- **The `typosquat` control needs all three lists.** It is one edit from a package on all three ranking lists, so it holds only when its cell names a hit on PyPI, npm, and crates.io.
 
 A column that answers either wrongly is reported on stderr, and the exit code is 1 (one line, wrapped here):
 
@@ -405,17 +403,14 @@ The chosen name alone, same script, same day, run by the lead and not by the lan
 
 A name fails the hard gate on any one of these:
 
-- **How it reads:**
-  - **said as spelled:** the `say` column flags it. Its flags are listed below.
-  - **one glance:** the brief says yes (the default) and the name breaks one of the seven reading rules under step 3.
-  - **short:** more than 3 syllables, more than about 8 letters, or more than one token.
-- **Collisions, exact and near:**
-  - **free:** taken on any registry the brief claims, or an exact-name repository at or above the brief's star bar (`--github-stars`, default 1000).
-  - **no neighbour:** a web-search collision at or above the brief's `neighbour` bar (any, shipped, or same category). One under it is MINOR.
-  - **not a typosquat:** the `typosquat` column names a package on a registry the brief claims. A hit on an unclaimed registry is a MINOR note.
-- **What it means:**
-  - **no bad meaning:** a SERIOUS meaning finding in any language.
-  - **no wrong signal:** the name points the reader at a feature, field, or kind of tool the project is not. At `connection: none` an unrelated word (Orca, Obsidian) is no signal and passes, and a trade word of the project's own field fails.
+- **said as spelled:** the `say` column flags it. Its flags are listed below.
+- **one glance:** the brief says yes (the default) and the name breaks one of the seven reading rules under step 3.
+- **short:** more than 3 syllables, more than about 8 letters, or more than one token.
+- **free:** taken on any registry the brief claims, or an exact-name repository at or above the brief's star bar (`--github-stars`, default 1000).
+- **no neighbour:** a web-search collision at or above the brief's `neighbour` bar (any, shipped, or same category). One under it is MINOR.
+- **no bad meaning:** a SERIOUS meaning finding in any language.
+- **no wrong signal:** the name points the reader at a feature, field, or kind of tool the project is not. At `connection: none` an unrelated word (Orca, Obsidian) is no signal and passes, and a trade word of the project's own field fails.
+- **not a typosquat:** the `typosquat` column names a package on a registry the brief claims. A hit on an unclaimed registry is a MINOR note.
 
 The `say` column's flags:
 
