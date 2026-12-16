@@ -80,7 +80,7 @@ export interface Source<Target extends object> {
   /** The longest wait between polls: a quiet poll doubles the wait, up to this; defaults to `interval`. */
   idleInterval?: number;
 
-  /** Lines the usage text ends with: the target's forms and the source's own flags after `watch`. */
+  /** The source's own usage lines: the target's forms and its flags after `watch`. */
   usage?: string[];
 
   /** The script a user runs for this source, when the running file is another (a bundle built from it): the usage line and the start command name it. Defaults to the running file. */
@@ -191,7 +191,13 @@ interface Context<Target extends object> {
 
 // --- usage and arguments ----------------------------------------------------------
 
+function closingLine(name: string): string {
+  return `automated notice from ${name}; no reply needed`;
+}
+
 function usageText(entry: string, source: Source<object>): string {
+  // One clause per line, under 100 columns for the longest name NAME_PATTERN allows (a test holds
+  // it): the page pins this text in a fence, which GitHub never wraps.
   return [
     `usage: ${entry} <command> [options]`,
     "  daemon [--interval <s>] [--mode bypass|prompting] [--id <name> [--pid <pid>]]",
@@ -199,17 +205,32 @@ function usageText(entry: string, source: Source<object>): string {
     "  unwatch <target> | --all [--id <name>]",
     "  wait [--since <id>] [--timeout <s>] [--id <name>]",
     "  poll | status | stop [--id <name>]",
-    "the daemon serves the Claude Code session named by CLAUDE_CODE_MESSAGING_SOCKET and exits with it;",
-    "--id <name> names a file-sink daemon for a non-Claude agent instead, --pid <pid> ends it with that process;",
-    "--mode is the session's permission mode, carried in the envelope: bypass (the default) or prompting;",
+    "the daemon serves the Claude Code session named by CLAUDE_CODE_MESSAGING_SOCKET and exits with it",
+    "--id <name> names a file-sink daemon for a non-Claude agent instead",
+    "--pid <pid> ends that file-sink daemon with that process",
+    "--mode is the session's permission mode, carried in the envelope: bypass (the default) or prompting",
     `--interval is ${source.interval} s by default, ${MIN_INTERVAL_SECONDS} to ${MAX_INTERVAL_SECONDS}`,
     ...(source.usage ?? []),
-    `files: <dir>/<pid>-<start>.${source.name}.{state.json,events.jsonl,log} and <dir>/<pid>.${source.name}.sock for a session; <id>.${source.name}.* for a file sink;`,
-    "  <dir> is $SESSION_EVENTS_DIR, else $XDG_RUNTIME_DIR/session-events, else $CLAUDE_CODE_TMPDIR/session-events-<uid>, else <os tmpdir>/session-events-<uid>, else /tmp/session-events-<uid>",
-    `prints: one message per poll with alerts, wrapped in <cross-session-message from="uds:<socket>" from-name="${source.name}" from-mode="<mode>"> and ending "automated notice from ${source.name}; no reply needed";`,
+    "files, for a session:",
+    `  <dir>/<pid>-<start>.${source.name}.{state.json,events.jsonl,log}`,
+    `  <dir>/<pid>.${source.name}.sock`,
+    `files, for a file sink: <id>.${source.name}.*`,
+    "<dir> is $SESSION_EVENTS_DIR",
+    "  else $XDG_RUNTIME_DIR/session-events",
+    "  else $CLAUDE_CODE_TMPDIR/session-events-<uid>",
+    "  else <os tmpdir>/session-events-<uid>",
+    "  else /tmp/session-events-<uid>",
+    "prints: one message per poll with alerts, wrapped in",
+    `  <cross-session-message from="uds:<socket>" from-name="${source.name}"`,
+    '  from-mode="<mode>">',
+    `  and ending "${closingLine(source.name)}"`,
     "  wait prints the new events as JSON lines, then cursor: <id>",
-    "exits: 0 ok (stop with no daemon running, and a second daemon start, are ok too); 2 usage, a state file that is not JSON, or no runtime directory;",
-    "       3 no daemon answers for this session: stderr names the socket and the background command that starts one; 4 wait only: the timeout passed with no newer line",
+    "exits:",
+    "  0 ok (stop with no daemon running, and a second daemon start, are ok too)",
+    "  2 usage, a state file that is not JSON, or no runtime directory",
+    "  3 no daemon answers for this session:",
+    "    stderr names the socket and the background command that starts one",
+    "  4 wait only: the timeout passed with no newer line",
   ].join("\n");
 }
 
@@ -610,10 +631,6 @@ async function bindControlSocket(
   const second = await tryListen(path);
   if (second === null) log(`another start bound ${path} first; exiting`);
   return second;
-}
-
-function closingLine(name: string): string {
-  return `automated notice from ${name}; no reply needed`;
 }
 
 /**

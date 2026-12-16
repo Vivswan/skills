@@ -252,7 +252,7 @@ describe("session-events.mts", () => {
       expect([args.join(" "), r.code]).toEqual([args.join(" "), 2]);
       expect(r.stderr).toContain(reason);
       expect(r.stderr.trim().split("\n").at(-1)).toBe(
-        "       3 no daemon answers for this session: stderr names the socket and the background command that starts one; 4 wait only: the timeout passed with no newer line",
+        "  4 wait only: the timeout passed with no newer line",
       );
       expect(r.stderr).toContain("usage: fake-source.mts <command> [options]");
     }
@@ -279,6 +279,18 @@ describe("session-events.mts", () => {
     expect(readdirSync(s.dir).filter((name) => name.includes(NAME))).toEqual([]);
     expect(await box.frames(0)).toEqual([]);
   }, 30000);
+
+  test("the help text stays under 100 columns for the longest source name the pattern allows, so the page's fence never scrolls", () => {
+    // NAME_PATTERN allows 40 characters; the name sits in the envelope tag and the file stems the help prints.
+    const s = new Fake("help-width");
+    const name = "a".repeat(40);
+    const r = s.run(["--help"], { env: { FAKE_SOURCE_NAME: name } });
+    expect(r.code).toBe(0);
+    const lines = r.stdout.trimEnd().split("\n");
+    expect(lines[0]).toBe("usage: fake-source.mts <command> [options]");
+    expect(r.stdout).toContain(`from-name="${name}"`);
+    expect(lines.filter((line) => line.length >= 100)).toEqual([]);
+  });
 
   test("the envelope carries the mode the daemon was started with, and an identifier spelling the closing tag cannot end the envelope early", async () => {
     // The receiver holds a frame whose mode does not match its own, so the daemon says which it

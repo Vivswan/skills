@@ -55,7 +55,10 @@ type File = { path: string; size: number | null };
 runEvents<File>({
   name: "log-events",
   interval: 5,
-  usage: ["targets: the absolute path of a file; an event when its size changes or it disappears"],
+  usage: [
+    "targets: the absolute path of a file",
+    "  an event when its size changes or it disappears",
+  ],
   parseTarget([path, ...rest]) {
     if (path === undefined || !path.startsWith("/"))
       throw new UsageError("watch needs an absolute path");
@@ -97,7 +100,7 @@ A source script imports `runEvents` from `scripts/session-events.mts` and calls 
 Six fields are optional:
 
 - **`idleInterval`:** the longest wait between polls. A quiet poll doubles the wait from `interval` up to it. The file source leaves it unset, so `5`.
-- **`usage`:** the lines `--help` ends with: the target's forms and the source's own flags. The file source gives one line: the target is an absolute file path.
+- **`usage`:** the source's own lines of `--help`: the target's forms and the source's own flags. The file source says the target is an absolute file path, with an event when its size changes or it disappears.
 - **`entry`:** the script the usage line and the start command name. A source run as a bundle names the script it was built from. The file source leaves it unset, so the running file.
 - **`wrapperPid`:** the process that runs the source as a bundle and waits on it. A `--pid` naming it is refused as the daemon's own. The file source leaves it unset: it runs as itself.
 - **`summary(target)`:** the lines `status` prints under each target: what stands right now, a standing alert each. The file source leaves it unset, so the target line stands alone.
@@ -140,17 +143,33 @@ usage: log-source.mts <command> [options]
   unwatch <target> | --all [--id <name>]
   wait [--since <id>] [--timeout <s>] [--id <name>]
   poll | status | stop [--id <name>]
-the daemon serves the Claude Code session named by CLAUDE_CODE_MESSAGING_SOCKET and exits with it;
---id <name> names a file-sink daemon for a non-Claude agent instead, --pid <pid> ends it with that process;
---mode is the session's permission mode, carried in the envelope: bypass (the default) or prompting;
+the daemon serves the Claude Code session named by CLAUDE_CODE_MESSAGING_SOCKET and exits with it
+--id <name> names a file-sink daemon for a non-Claude agent instead
+--pid <pid> ends that file-sink daemon with that process
+--mode is the session's permission mode, carried in the envelope: bypass (the default) or prompting
 --interval is 5 s by default, 1 to 86400
-targets: the absolute path of a file; an event when its size changes or it disappears
-files: <dir>/<pid>-<start>.log-events.{state.json,events.jsonl,log} and <dir>/<pid>.log-events.sock for a session; <id>.log-events.* for a file sink;
-  <dir> is $SESSION_EVENTS_DIR, else $XDG_RUNTIME_DIR/session-events, else $CLAUDE_CODE_TMPDIR/session-events-<uid>, else <os tmpdir>/session-events-<uid>, else /tmp/session-events-<uid>
-prints: one message per poll with alerts, wrapped in <cross-session-message from="uds:<socket>" from-name="log-events" from-mode="<mode>"> and ending "automated notice from log-events; no reply needed";
+targets: the absolute path of a file
+  an event when its size changes or it disappears
+files, for a session:
+  <dir>/<pid>-<start>.log-events.{state.json,events.jsonl,log}
+  <dir>/<pid>.log-events.sock
+files, for a file sink: <id>.log-events.*
+<dir> is $SESSION_EVENTS_DIR
+  else $XDG_RUNTIME_DIR/session-events
+  else $CLAUDE_CODE_TMPDIR/session-events-<uid>
+  else <os tmpdir>/session-events-<uid>
+  else /tmp/session-events-<uid>
+prints: one message per poll with alerts, wrapped in
+  <cross-session-message from="uds:<socket>" from-name="log-events"
+  from-mode="<mode>">
+  and ending "automated notice from log-events; no reply needed"
   wait prints the new events as JSON lines, then cursor: <id>
-exits: 0 ok (stop with no daemon running, and a second daemon start, are ok too); 2 usage, a state file that is not JSON, or no runtime directory;
-       3 no daemon answers for this session: stderr names the socket and the background command that starts one; 4 wait only: the timeout passed with no newer line
+exits:
+  0 ok (stop with no daemon running, and a second daemon start, are ok too)
+  2 usage, a state file that is not JSON, or no runtime directory
+  3 no daemon answers for this session:
+    stderr names the socket and the background command that starts one
+  4 wait only: the timeout passed with no newer line
 ```
 
 What the fence does not spell out:
