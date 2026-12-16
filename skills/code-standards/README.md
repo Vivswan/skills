@@ -6,6 +6,7 @@
 - guard tests for recurring problems
 - a minimum strength standard every test clears
 - general-purpose over special-case
+- retry with exponential backoff and a cap, never a fixed wait
 - maintainability over effort
 - a library over hand-rolling, the reviewer naming the library
 - comments that carry only what the code cannot show: tell first, then show

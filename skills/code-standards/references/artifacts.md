@@ -13,7 +13,7 @@ How to apply:
 - **Cut anything a specific file answers,** even when it is essential to the project. That covers layout trees (`ls` shows them), the commands block (the package manifest and the hooks are the source), naming conventions (the linter carries them), commit-format rules a release tool enforces, checklists a test enforces, per-module behavior, data layouts, and history. Keep a one-line pointer to where it lives.
 - **Keep only what no file answers:** purpose, hard rules, decisions a reader would otherwise reverse (one file pointer each), safety constraints, release rules.
 - **Short bullets a human skims.** No long paragraphs, no walls of text.
-- **Delete any test that pins AGENTS.md text.** Guidance is not a fixture. A test that checks paths a doc names still exist is a stale-pointer guard and stays.
+- **Delete any test that pins AGENTS.md text.** Guidance is not a fixture. A check that paths a doc names still exist is a stale-pointer guard and stays.
 - **When a file already meets this,** leave it and say so.
 - **README, CONTRIBUTING, and the rest of the repository's documentation** are pages of the `/working-text` skill, not this rule's.
 

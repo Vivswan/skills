@@ -10,7 +10,7 @@ metadata:
 
 Standards for code and the artifacts around it. Apply them while writing. Check them while reviewing.
 
-Readability and beauty come first. Every standard here serves them and yields where following it would read worse; the deviation is said in a line, never forced through.
+Readability and beauty come first. Every standard here serves them and yields where following it would read worse; the deviation is said in a line, never forced through. A checker for a soft rule (a threshold, an ordering) reports a warning, never an error: its finding is a place to look, not a verdict.
 
 This is a silver standard, not gold. Languages and tools move faster than this page: a newer version's more beautiful, more readable way of writing a thing wins even where the page has not caught up, and the page is brought up to it afterwards.
 
@@ -29,6 +29,10 @@ A problem that passes the `/never-twice` floor's judgment ships with the highest
 ### General-purpose over special-case
 
 Parameterize the axis that keeps changing instead of hardcoding today's instance, and give one concept one pipeline. Specimen: a safety classifier whose rulebook kept changing was built as a classifier factory with the rubric as an input. Full detail, including where DRY stops: `references/design.md`.
+
+### Retry with exponential backoff and a cap
+
+Start small, double after each failure, cap the delay, and keep trying while the operation is still worth retrying. Never a fixed wait. Full detail: `references/design.md`.
 
 ### Maintainability over effort
 
@@ -154,10 +158,12 @@ Anything a human skims uses scannable structure: paragraphs of 1 to 3 sentences,
 - Hand-written test functions that differ only along one input axis and should be one parametrized case list.
 - A guard test never seen failing on the bug it guards.
 - A check for a failure that is already loud without it or that the toolchain fixes itself, or a silent failure the project depends on left untested as "it would fail anyway".
-- A new test that restates the source it reads (a workflow test pinning `needs` to the list in the yaml, a constant pinned to its own literal, a shipped config file parsed and asserted back), or whose name or first line does not say what would drift silently without it.
+- A new test that restates the source it reads (a workflow test pinning `needs` to the list in the yaml, a constant pinned to its own literal, a shipped config file parsed and asserted back), one asserting only which tool the repository uses or forbids, or one whose name or first line does not say what would drift silently without it.
+- A new test pinning a documentation page's prose (a shape gate stays: a word cap, a link check, a page pinned to the source it mirrors).
 - A test manufactured for a deletion with no behavior of its own in place of a census in the PR body or landing report.
 - A fixture recorded from real data, a provenance comment saying so, or a tool that measures real data with a default output path or one inside the repository.
 - Special-casing: a new near-copy of existing logic where the varying axis should be a parameter.
+- A retry with a fixed wait, a wait that does not double until the cap, or no cap on the backoff (`references/design.md`, Retry With Exponential Backoff and a Cap).
 - Complexity added to keep a diff small: flags, nesting, or repeated checks where a cleaner refactor or a stronger type was available (the `/no-invalid-states` skill covers the type-level fix).
 - Hand-rolled code, added, moved, touched, reused, or depended on, whose whole job a good library or a tool already in the repository does; the finding names the library and what it covers. A change in a library-shaped category whose record (the brief, then the PR body or the landing report) names no library and no search.
 - A skill's script copied into a repository, or a library finding that counts a transitive dependency or a library's private module as already in the repository.
@@ -183,9 +189,9 @@ Triage findings against the standards above. Each criterion maps to one. The sha
 
 Cross-language standards, one page each:
 
-- `references/design.md`: fix the class, guard the floor, general-purpose over special-case (one pipeline per concept, DRY boundaries), maintainability over effort, prefer a library, heal at the boundary
-- `references/tests.md`: the minimum standard for tests, the drift question, proving a guard test, the census rule for deletions, hand-authored fixtures
-- `references/comments.md`: what a good comment carries, tell then show, the one-line rule for variables, fields, and constants, the two-question test, the specimens, the TODO ban, planning references
+- `references/design.md`: fix the class, guard the floor, general-purpose over special-case (one pipeline per concept, DRY boundaries), retry with exponential backoff and a cap, maintainability over effort, prefer a library, heal at the boundary
+- `references/tests.md`: the minimum standard for tests, the drift question, no test pinning a page's prose or a tool's name, proving a guard test, the census rule for deletions, hand-authored fixtures
+- `references/comments.md`: what a good comment carries, tell then show, the one-line rule for variables, fields, and constants, a blank line before a comment between entries, the two-question test, the specimens, the TODO ban, planning references
 - `references/shape.md`: module layout, define before use, one concept per function, guards and early exits, the ugly-to-clear table, the paragraph specimen, members standing alone, types and docs
 - `references/structure.md`: barrels, compatibility re-exports, escort functions, migration staging, the predictable layout and its specimen tree, the pure-move PR and the target layout for a reorganisation
 - `references/artifacts.md`: lean AGENTS.md, content-only commit messages and their two exceptions, hooks that check and never commit
