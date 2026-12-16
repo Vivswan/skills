@@ -54,18 +54,30 @@ The whole source is [`scripts/examples/log-source.mts`](./scripts/examples/log-s
 A source script imports `runEvents` from `scripts/session-events.mts` and calls it at top level with one object. `runEvents` reads the process's arguments and runs the whole CLI for that source. Four fields are required, and each bullet says what the daemon uses the field for, then what the file source says:
 
 - **`name`:** the file stems, the envelope's `from-name`, the `msg_id` prefix, the closing line. The file source says `"log-events"`, and the pattern is `[a-z0-9-]{1,40}`.
-- **`interval`:** seconds between polls while busy, and the default of `--interval`. Floor 1, cap 86400. The file source says `5`.
-- **`parseTarget(args)`:** `watch <target> [flags]` hands it the arguments after `watch`, the target text first. It throws `UsageError` for exit 2. The file source takes the path, refused unless absolute.
+- **`interval`:** seconds between polls while busy, and the default of `--interval`.
+  - Floor 1, cap 86400.
+  - The file source says `5`.
+- **`parseTarget(args)`:** `watch <target> [flags]` hands it the arguments after `watch`, the target text first.
+  - It throws `UsageError` for exit 2.
+  - The file source takes the path, refused unless absolute.
 - **`poll(targets, io)`:** every poll: the events, and whether anything is still moving. The file source stats each file and compares with its saved size.
 
 Six fields are optional:
 
-- **`idleInterval`:** the longest wait between polls. A quiet poll doubles the wait from `interval` up to it. The file source leaves it unset, so `5`.
+- **`idleInterval`:** the longest wait between polls.
+  - A quiet poll doubles the wait from `interval` up to it.
+  - The file source leaves it unset, so `5`.
 - **`usage`:** the source's own lines in `--help`, between the shared flags and the files: the target's forms and the source's own flags. The file source gives one line: the target is an absolute file path.
-- **`entry`:** the script the usage line and the start command name. A source run as a bundle names the script it was built from. The file source leaves it unset, so the running file.
-- **`wrapperPid`:** the process that runs the source as a bundle and waits on it. A `--pid` naming it is refused as the daemon's own. The file source leaves it unset: it runs as itself.
+- **`entry`:** the script the usage line and the start command name.
+  - A source run as a bundle names the script it was built from.
+  - The file source leaves it unset, so the running file.
+- **`wrapperPid`:** the process that runs the source as a bundle and waits on it.
+  - A `--pid` naming it is refused as the daemon's own.
+  - The file source leaves it unset: it runs as itself.
 - **`summary(target)`:** the lines `status` prints under each target: what stands right now, a standing alert each. The file source leaves it unset, so the target line stands alone.
-- **`unwatchPart(targets, text)`:** `unwatch <text>` calls it when the text is no target's key: the source's own narrower removal (one member of a watched set), applied in place to whatever the text matches, true when it matched. The file source leaves it unset: a file is one thing.
+- **`unwatchPart(targets, text)`:** `unwatch <text>` calls it when the text is no target's key.
+  - The source's own narrower removal (one member of a watched set), applied in place to whatever the text matches, true when it matched.
+  - The file source leaves it unset: a file is one thing.
 
 The daemon keeps `targets`, a map from the text the user typed to the object `parseTarget` returned, and saves it after every poll. A source writes its cursor onto each target object, or puts a new object under the same key: the file source keeps the last size there. The daemon adds nothing else to the state but the event counter.
 
@@ -88,9 +100,13 @@ One added field the daemon reads is `level`, so a source says what is wrong as a
 
 Rules a poll keeps:
 
-- **It returns, it does not stream.** The events come back in one array. The daemon numbers and stamps them, appends them to the log, saves the state, then delivers.
+- **It returns, it does not stream.**
+  - The events come back in one array.
+  - The daemon numbers and stamps them, appends them to the log, saves the state, then delivers.
 - **It writes cursors on the way to returning.** A poll that throws is a failed poll: the daemon logs the reason and saves nothing the poll wrote, a cursor it moved before throwing included.
-- **`busy` says which interval comes next.** True while something is pending or an event just happened, and the next poll comes after `interval`. False doubles the wait, up to `idleInterval`.
+- **`busy` says which interval comes next.**
+  - True while something is pending or an event just happened, and the next poll comes after `interval`.
+  - False doubles the wait, up to `idleInterval`.
 - **Text is the source's own words.** Identifiers, counts, states, URLs: never a line quoted from the polled system (below).
 
 ## Commands
@@ -112,9 +128,15 @@ Whichever command exits 3, the background command its stderr names is the exact 
 
 A frame to a session's inbox is user-role text: the same channel the owner types in, with no data channel. Three rules follow.
 
-- **The envelope names the sender and its mode.** The daemon wraps every message in the frame the specimen shows (`from`, `from-name`, `from-mode`), with `from_mode` on the frame too, the one shape the client renders as a named sender when measured against the other frame shapes. The attribute values escape `&`, `"`, `<`, and `>`.
-- **The mode is the session's permission mode.** A session that bypasses permission prompts is `bypass`, the default, and one that asks is `prompting`. The receiver holds a frame whose mode does not match its own, so start the daemon with the mode of the session it serves.
-- **Nothing in the text is quoted from the polled system.** A comment body or a log line in a message would read as something the owner wrote, so a source never puts one there: it says what moved and where (an identifier, a count, a state, a URL). An identifier that spells the closing tag gets a space before its bracket, and nothing else in the body is rewritten.
+- **The envelope names the sender and its mode.**
+  - The daemon wraps every message in the frame the specimen shows (`from`, `from-name`, `from-mode`), with `from_mode` on the frame too, the one shape the client renders as a named sender when measured against the other frame shapes.
+  - The attribute values escape `&`, `"`, `<`, and `>`.
+- **The mode is the session's permission mode.**
+  - A session that bypasses permission prompts is `bypass`, the default, and one that asks is `prompting`.
+  - The receiver holds a frame whose mode does not match its own, so start the daemon with the mode of the session it serves.
+- **Nothing in the text is quoted from the polled system.**
+  - A comment body or a log line in a message would read as something the owner wrote, so a source never puts one there: it says what moved and where (an identifier, a count, a state, a URL).
+  - An identifier that spells the closing tag gets a space before its bracket, and nothing else in the body is rewritten.
 
 The daemon is the session's own child, so its frames are delivered with no permission hold, and it exits on its own when the session does. Started detached (`nohup`, `setsid`, `disown`, a shell that exits), it is a cross-session sender and every message is held (Gotchas below).
 
@@ -123,18 +145,28 @@ One poll's alerts are one message, at least 1.1 s after the one before, since th
 ## Lifecycle
 
 - **Start:** the session runs `daemon` as a background task. The owner is the session whose inbox `CLAUDE_CODE_MESSAGING_SOCKET` names.
-- **One only:** binding `<runtime-dir>/<pid>.<source>.sock` is the rule, and two sources of one session are two daemons. A second start finds the first answering, says so, and exits 0. A socket file nobody answers on was left by a crash and is removed once.
-- **Poll:** every `interval` seconds while busy, and each quiet poll doubles the wait, up to `idleInterval`. At once on `watch`, and on a restart with saved targets. Each poll that returns is a log line with its event count and the next wait.
+- **One only:** binding `<runtime-dir>/<pid>.<source>.sock` is the rule, and two sources of one session are two daemons.
+  - A second start finds the first answering, says so, and exits 0.
+  - A socket file nobody answers on was left by a crash and is removed once.
+- **Poll:** every `interval` seconds while busy, and each quiet poll doubles the wait, up to `idleInterval`.
+  - At once on `watch`, and on a restart with saved targets.
+  - Each poll that returns is a log line with its event count and the next wait.
 - **Trouble:** a failed poll is a log line. Three in a row are one event (Gotchas), with the log's path as its URL, and nothing more until a poll succeeds and three fail again.
 - **Cap:** Claude Code ends a background task after two hours, the most it allows, so the daemon gets SIGTERM with the session still running. A restart keeps the event numbering (Gotchas).
-- **Crash:** the log is appended before the state is saved, so a daemon killed between the two restarts from cursors a poll behind and reads that poll again: at most one poll is delivered twice, and none is lost. A daemon killed before delivering leaves the events in the log, where `status` and `wait` read them (Gotchas).
+- **Crash:** the log is appended before the state is saved, so a daemon killed between the two restarts from cursors a poll behind and reads that poll again.
+  - At most one poll is delivered twice, and none is lost.
+  - A daemon killed before delivering leaves the events in the log, where `status` and `wait` read them (Gotchas).
 - **Stop:** the owner's pid gone (checked every second and before each poll) means finish the poll in flight, save, unlink the socket, exit. `stop`, SIGTERM, and SIGINT do the same at once.
 
 ### Subagents, Teammates, and Fleets
 
-- **A local subagent** spawned with the Agent tool shares its session's inbox socket and pid (`CLAUDE_CODE_MESSAGING_SOCKET` and `CLAUDE_PID` are the session's, with `CLAUDE_CODE_CHILD_SESSION=1`). A `watch` run inside it reaches the session's daemon, and the events land with the session.
+- **A local subagent** spawned with the Agent tool shares its session's inbox socket and pid.
+  - `CLAUDE_CODE_MESSAGING_SOCKET` and `CLAUDE_PID` are the session's, with `CLAUDE_CODE_CHILD_SESSION=1`.
+  - A `watch` run inside it reaches the session's daemon, and the events land with the session.
 - **A teammate** from agent teams is a separate process with its own socket and runs its own daemon.
-- **A fleet:** the lead's session runs the daemon and watches on behalf of everyone, and a builder never runs `watch` there. The `/orchestrator-mode` skill's page owns who runs the daemon and who watches. The lead forwards a line to a builder by one message when it wants that builder to act.
+- **A fleet:** the lead's session runs the daemon and watches on behalf of everyone, and a builder never runs `watch` there.
+  - The `/orchestrator-mode` skill's page owns who runs the daemon and who watches.
+  - The lead forwards a line to a builder by one message when it wants that builder to act.
 
 ## Files
 
