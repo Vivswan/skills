@@ -13,6 +13,7 @@ skills/<skill-name>/
   .codex-plugin/plugin.json
   agents/openai.yaml
   .mcp.json
+  .mcp.json.example
   references/
   scripts/
   package.json
@@ -21,6 +22,7 @@ skills/<skill-name>/
 
 - **`agents/openai.yaml`:** the required Codex sidecar, its interface, and its policy when explicit-invocation-only.
 - **`.mcp.json`, `references/`, `scripts/`:** optional.
+- **`.mcp.json.example`:** optional (MCP Conventions, below).
 - **`package.json`:** optional, the scripts' dependencies at exact versions (Dependencies, below).
 - **`vale/`:** optional, the Vale rules the skill ships ([docs/vale.md](vale.md)).
 
@@ -36,7 +38,7 @@ This keeps the repo compatible with:
 2. Create `skills/<skill-name>/`.
 3. Rename placeholders so the skill name, folder name, and plugin manifest name match.
 4. Fill in `SKILL.md` with activation criteria, workflow steps, and fallback behavior. Keep the frontmatter `description` a short trigger ("Use when ..."), and lead with worked examples, scenarios, or concrete commands rather than abstract prose.
-5. Create `agents/openai.yaml`, required, with an `interface` block mirroring the codex manifest. Explicit-invocation-only skills add `policy.allow_implicit_invocation: false`.
+5. Create `agents/openai.yaml`, required, with an `interface` block mirroring the codex manifest.
 6. Add a human-facing `README.md`.
 7. Add the skill to the root [`README.md`](../README.md) catalog: the Available Skills entry under the matching invocation heading, linking to the skill's `SKILL.md`.
 8. Add a node to the README's mermaid skill-reference graph, with a `click` line to that page and edges only for hand-offs the skill's text actually makes.
@@ -285,17 +287,6 @@ When a skill needs MCP:
 - Add a "Fallback Without MCP" section in `SKILL.md`.
 - Never require MCP to understand the skill's primary task.
 
-Recommended pattern:
-
-```text
-skills/my-skill/
-  SKILL.md
-  README.md
-  .codex-plugin/plugin.json
-  .mcp.json.example
-  references/
-```
-
 ## Validation Checklist
 
 - `SKILL.md` has valid frontmatter with `name` and `description`
@@ -306,7 +297,7 @@ skills/my-skill/
 - `.claude-plugin/plugin.json` lists the skill directory, and `.claude-plugin/marketplace.json` stays consistent with it
 - the catalog version lives only in `.claude-plugin/marketplace.json` (`metadata.version`), and no `version` sits in any `SKILL.md`, `.codex-plugin/plugin.json`, or `.claude-plugin/plugin.json`
 - optional MCP files parse as JSON when present
-- a skill with dependencies follows [Dependencies](#dependencies): exact versions in `package.json`, mirrored by the root devDependency, no lockfile or `node_modules` committed, and the ensureBuilt block in every script loading a package
+- a skill with dependencies follows [Dependencies](#dependencies)
 
 ## Template Notes
 
