@@ -29,13 +29,14 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/claude-remote-
 ## Layout
 
 - [`SKILL.md`](./SKILL.md): the specimen, the command, the workflow, the manual fallback, the gotchas
-- [`references/protocol.md`](./references/protocol.md): diagrams, the socket and registry files, the wire format, the five facts the bridge rests on, why it copies nothing
-- [`scripts/bridge.mts`](./scripts/bridge.mts): `bun scripts/bridge.mts <ssh-destination> [remote-pid] [-- <extra ssh options>]`. Runs with bun alone and needs `python3` on the remote
+- [`references/protocol.md`](./references/protocol.md): the diagram, the socket and registry files, the wire format, the five facts the bridge rests on, why it copies nothing
+- [`scripts/bridge.mts`](./scripts/bridge.mts): the bridge. Its command line is the [usage block](./SKILL.md#the-command) in SKILL.md. Runs with bun alone
 
 ## Requirements
 
 - **Non-interactive `ssh <destination>`:** keys or an agent, since the script runs with `BatchMode=yes`.
 - **OpenSSH 6.7 or newer on both ends:** Unix socket forwarding with `-L` and `-R`.
+- **`python3` on the remote:** the [one-time lookup](./references/protocol.md#the-one-time-lookup) of the remote session runs there.
 - **A Linux or macOS receiver:** Windows inboxes require an auth token the bridge does not carry. The [protocol page](./references/protocol.md#the-five-facts-the-bridge-rests-on) says why.
 - **A live Claude Code session on each side:** each needs its own inbox socket.
 

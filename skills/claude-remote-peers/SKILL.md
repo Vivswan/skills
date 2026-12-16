@@ -129,6 +129,7 @@ Both checks stop the function before anything is forwarded. A path that is alrea
 
 - **It does not list the remote in `ListAgents`.** Listing reads only the local registry. Address the remote by the `uds:` path the script prints.
 - **It does not copy registry records or key files.** Why that works and why a copy would be worse: [addressing and auth](references/protocol.md#the-five-facts-the-bridge-rests-on) and [why the bridge copies nothing](references/protocol.md#why-the-bridge-copies-nothing).
+- **It does not reach a Windows receiver.** Windows receivers require the auth token, so the no-copy design does not hold there. The [protocol page](references/protocol.md#the-five-facts-the-bridge-rests-on) says why.
 - **It leaves nothing running on the remote** except the ssh session holding the forwards. The lookup, the prechecks, and the cleanup are short ssh commands that exit. No Claude process is spawned, resumed, or forked.
 
 ## Gotchas
@@ -175,7 +176,7 @@ Both checks stop the function before anything is forwarded. A path that is alrea
 
 **`could not create a writable /tmp/cc-socks-<uid> on box-b`**
 
-- **Means:** the remote `/tmp` refused the directory, or it exists there owned by another account (a leftover from a root session).
+- **Means:** the remote `/tmp` refused the directory, or it exists there owned by another account (a leftover from a root session). Different uids on the two hosts give different socket directories, and the script creates the missing one on each side.
 - **Do:** check `ls -ld /tmp/cc-socks-<uid>` there. Chown it, or point `CLAUDE_CODE_TMPDIR` elsewhere on both sides.
 
 **`Timed out sending to /tmp/cc-socks-1000/2002.sock` from `SendMessage`**
@@ -188,8 +189,4 @@ Both checks stop the function before anything is forwarded. A path that is alrea
 - **Means:** a permission-mode mismatch. The remote user must approve.
 - **Do:** wait, or ask them to set `crossSessionInbound` to `accept`.
 
-Different uids on the two hosts give different socket directories (`/tmp/cc-socks-<uid>`). The script creates the missing directory on each side.
-
-Windows receivers require the auth token, so the no-copy design does not hold there.
-
-The protocol facts behind all of this, with diagrams, are on the [protocol page](references/protocol.md).
+The protocol facts behind all of this, with the diagram, are on the [protocol page](references/protocol.md).

@@ -2,7 +2,7 @@
 
 This page owns the protocol facts. [SKILL.md](../SKILL.md) owns the workflow.
 
-## Picture
+## One message and its reply
 
 ```mermaid
 flowchart LR
@@ -24,22 +24,6 @@ flowchart LR
     SA -- "wakes" --> CA
 ```
 
-One message, step by step:
-
-```mermaid
-sequenceDiagram
-    participant A as Claude A (box A)
-    participant T as ssh -L / -R
-    participant B as Claude B (box B)
-    Note over A,B: setup: B's inbox socket is reachable on A at its home path,<br/>A's inbox socket is reachable on B at its home path
-    A->>T: connect /tmp/cc-socks-1000/2002.sock<br/>write the message, from=uds:/tmp/cc-socks-1000/1001.sock
-    T->>B: same bytes into B's real 2002.sock
-    B->>B: delivered as <cross-session-message from-name="A">, B's turn starts
-    B->>T: SendMessage to the from address = connect /tmp/cc-socks-1000/1001.sock
-    T->>A: same bytes into A's real 1001.sock
-    A->>A: <cross-session-message from-name="B">, A's turn starts
-```
-
 ## What every session owns on its own machine
 
 - **Inbox:** `/tmp/cc-socks-<uid>/<pid>.sock`, a Unix socket the session listens on.
@@ -56,7 +40,7 @@ Wire format, one connection per message. The first line is omitted when the send
 ## The five facts the bridge rests on
 
 1. **Addressing by socket path.** `SendMessage` accepts `uds:<socket path>` as `to`, the same form it puts in `from`. No registry record is needed to send.
-2. **Auth is optional outside Windows.** The receiver requires the token only on Windows. A sender with no key file for the target path sends without the token line, and a Linux or macOS receiver delivers it.
+2. **Only a Windows receiver requires the auth token.** A sender with no key file for the target path sends without the token line, and a Linux or macOS receiver delivers it.
 3. **Reply routing uses the `from` address in the message,** which is the sender's own socket path. That is why the reverse forward (`-R`) is required.
 4. **The path must be the same on both sides.** The message's `from` is an absolute path on the sender's machine, and the reply lands only if that path is a socket on the receiver's machine too. So each socket is forwarded to the exact path it has at home.
 5. **OpenSSH forwards Unix sockets.** `-L a:b` creates socket `a` locally and carries each connection to socket `b` on the remote, and `-R` is the mirror image. Supported since OpenSSH 6.7 on both ends.
