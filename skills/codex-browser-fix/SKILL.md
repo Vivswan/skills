@@ -51,14 +51,12 @@ A failure names the missing file or stale setting and exits 1. A missing `config
 
 What it changes, and nothing else (`<home>` is the codex home, `$CODEX_HOME`, else `~/.codex`):
 
-- **The plugin caches and their rollback copies:**
-  - `<home>/plugins/cache/openai-bundled/chrome`: every existing pinned version entry, the current version's entry, and the `latest` link follow the installed app bundle.
-  - `<home>/plugins/cache/openai-bundled/browser`: the current version's companion copy (`browser-client.mjs`, `browser-service.mjs`) and its `latest` link only.
-  - `<home>/plugin-rollbacks/`: saved copies of replaced entries. Once a pinned entry's rollback copy exists, the preflight overwrites the stale entry without saving it again.
-- **`<home>/config.toml`:**
-  - Under `[mcp_servers.node_repl.env]`: `CODEX_CLI_PATH`, the app version, and the trusted code paths.
-  - Under `[shell_environment_policy.set]`: the `browser-client.mjs` hash.
-  - Both config edits: each value must already be assigned there. The edit is parse-verified: when changing the addressed value would alter any other setting, the preflight refuses.
+- **`<home>/plugins/cache/openai-bundled/chrome`:** every existing pinned version entry, the current version's entry, and the `latest` link follow the installed app bundle.
+- **`<home>/plugins/cache/openai-bundled/browser`:** the current version's companion copy (`browser-client.mjs`, `browser-service.mjs`) and its `latest` link only.
+- **`<home>/plugin-rollbacks/`:** saved copies of replaced entries. Once a pinned entry's rollback copy exists, the preflight overwrites the stale entry without saving it again.
+- **`<home>/config.toml`, under `[mcp_servers.node_repl.env]`:** `CODEX_CLI_PATH`, the app version, and the trusted code paths.
+- **`<home>/config.toml`, under `[shell_environment_policy.set]`:** the `browser-client.mjs` hash.
+- **Both config edits:** each value must already be assigned there. The edit is parse-verified: when changing the addressed value would alter any other setting, the preflight refuses.
 - **`<home>/scripts/browser-codex`:** a generated launcher.
   - Its `app-server` subcommand alone gets `-c 'model_provider="openai"'`, and every other subcommand passes through unchanged.
   - The main provider, `CODEX_HOME`, and credentials are untouched.
