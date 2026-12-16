@@ -113,7 +113,8 @@ PR owner/repo#12: review by octocat (CHANGES_REQUESTED), 3 comments
 - **URL:** the review's.
 - **Do:** open the URL and triage it as a review round, per the `/pr-landing-discipline` skill.
 - **Counted:** the review's inline comments, on its line and not again as comments.
-- **A review the login drafts** is nothing until submitted, then an event under the same id. One silent edge: a draft submitted after newer activity pushed it out of its read window (ten reviews, or three replies in its thread) is not found.
+- **A review the login drafts** is nothing until submitted, then an event under the same id.
+  - **One silent edge:** a draft submitted after newer activity pushed it out of its read window (ten reviews, or three replies in its thread) is not found.
 
 **`ci`**
 
@@ -170,7 +171,8 @@ PR owner/repo#12: auto-merge disabled
 
 - **URL:** the PR's.
 - **Said:** the enabled line at the first sighting too, and again when the method changes.
-- **Enabled:** GitHub merges the PR once every merge requirement passes, with no further step. The landing is no longer yours, and a push needs a reason. `merged` still says when it lands.
+- **Enabled:** GitHub merges the PR once every merge requirement passes, with no further step.
+  - **The landing is no longer yours,** and a push needs a reason. `merged` still says when it lands.
 - **Disabled:** the merge is a step again.
 
 **`conflict`**
@@ -182,7 +184,8 @@ PR owner/repo#12: conflicts resolved
 
 - **Means:** conflicts with the base.
 - **URL:** the PR's.
-- **Said:** `resolved` once the merge test settles clean again, after your rebase or on its own. After a push on either side GitHub recomputes the merge test and answers UNKNOWN meanwhile, and nothing is said until it settles.
+- **Said:** `resolved` once the merge test settles clean again, after your rebase or on its own.
+  - **After a push on either side** GitHub recomputes the merge test and answers UNKNOWN meanwhile, and nothing is said until it settles.
 - **Do:** rebase onto the base and push. The line comes again when a push leaves the conflict standing.
 
 **`merged`**
@@ -209,17 +212,27 @@ PR owner/repo#12: closed without merging
 
 ### The CI rules
 
-- **Green, with gates named:** every named gate's latest run passed (skipped counts).
-- **Green, with no gate:** the head's aggregate rollup `SUCCESS`.
-- **Red, with gates named:** any named gate's latest run failed or cancelled with no newer run.
-- **Red, with no gate:** the rollup `FAILURE` or `ERROR`.
-- **Bystanders:** with gates named, a failed run outside them is listed after `; other checks red:`. A bystander turning red later is a new `ci` event, since the `/pr-landing-discipline` skill's green counts every check.
-- **The red line** names up to 50 failed jobs per suite, each as workflow, job, and first failed step, and any gate with no run after `; no run of`.
-- **A gate with no run** is pending while the rollup is pending. Once the rollup settled without it, or after two polls on a head with no checks at all, it is one `trouble` event. The cause is a workflow that runs on other heads and not on this one, or a gate taken as given (Targets).
-- **No checks and no gate** is no CI, not pending. Nothing is said, and the head idles until a rollup appears. Name the gate with `--expect-workflow` when a run must register.
-- **The unit is the workflow.** Re-triggers stack runs on one SHA. The newest run of each workflow is judged, and an older cancelled one is superseded.
-- **After a verdict,** the head is judged again when something moves: a gated head on every poll (a gate's re-run need not move the rollup), a gateless one when the rollup changes. The same verdict stays silent, and a different one is a new `ci` event. A new head is judged from nothing.
-- **A `concurrency` group key** shared by a workflow's runs: a newer push cancels the older head's pending run, so only the newest head gets a verdict. Wait for it before pushing again.
+- **Green or red:**
+  - **Green, with gates named:** every named gate's latest run passed (skipped counts).
+  - **Green, with no gate:** the head's aggregate rollup `SUCCESS`.
+  - **Red, with gates named:** any named gate's latest run failed or cancelled with no newer run.
+  - **Red, with no gate:** the rollup `FAILURE` or `ERROR`.
+- **What the line carries:**
+  - **Bystanders:** with gates named, a failed run outside them is listed after `; other checks red:`. A bystander turning red later is a new `ci` event, since the `/pr-landing-discipline` skill's green counts every check.
+  - **The red line** names up to 50 failed jobs per suite, each as workflow, job, and first failed step, and any gate with no run after `; no run of`.
+- **A gate with no run** is pending while the rollup is pending.
+  - **One `trouble` event** once the rollup settled without it, or after two polls on a head with no checks at all.
+  - **The cause** is a workflow that runs on other heads and not on this one, or a gate taken as given (Targets).
+- **No checks and no gate** is no CI, not pending.
+  - **Nothing is said,** and the head idles until a rollup appears.
+  - **Name the gate** with `--expect-workflow` when a run must register.
+- **Re-runs and new heads:**
+  - **The unit is the workflow.** Re-triggers stack runs on one SHA.
+  - **The newest run** of each workflow is judged, and an older cancelled one is superseded.
+  - **After a verdict,** the head is judged again when something moves: a gated head on every poll (a gate's re-run need not move the rollup), a gateless one when the rollup changes.
+  - **The same verdict** stays silent, and a different one is a new `ci` event.
+  - **A new head** is judged from nothing.
+  - **A `concurrency` group key** shared by a workflow's runs: a newer push cancels the older head's pending run, so only the newest head gets a verdict. Wait for it before pushing again.
 
 ## Polling Budget
 
@@ -332,7 +345,8 @@ PR owner/repo#12: 3 reads failed; read the daemon log
 PR owner/repo#12: more activity than one read follows; open the PR
 ```
 
-- **Means:** one stream of the detail read, the issue comments, the reviews, or one thread, paged back ten pages without meeting an activity it had already seen, and stopped there. Older activity in that stream is not reported, and the daemon log names the stream.
+- **Means:** one stream of the detail read, the issue comments, the reviews, or one thread, paged back ten pages without meeting an activity it had already seen, and stopped there.
+  - **Older activity in that stream** is not reported, and the daemon log names the stream.
 - **Do:** open the PR and check that stream for activity the read may have missed.
 
 **A red line with workflow names only**

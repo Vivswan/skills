@@ -23,21 +23,28 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/watch-github -
 
 ## What It Does
 
-- **One daemon per session**, the `/session-events` skill's, started once as a background task. It is the session's own child, so its messages render as plain text, and it exits when the session does. The two-hour cap on a background task and the restart are under the skill page's [Gotchas](./SKILL.md#gotchas).
-- **Two target forms:** a pull request, `owner/repo#n`, until it merges or closes, and a branch tip, `owner/repo:branch`, through every push. Each carries the gate workflows named on it, and `watch` refuses a gate no recent head ran.
-- **Eleven event kinds** as messages, each listed under the skill page's [Events](./SKILL.md#events). Every text is structure, label names, and URLs. Nothing a comment or a build log said is quoted.
+- **One daemon per session**, the `/session-events` skill's, started once as a background task.
+  - **It is the session's own child,** so its messages render as plain text, and it exits when the session does.
+  - **The two-hour cap** on a background task and the restart are under the skill page's [Gotchas](./SKILL.md#gotchas).
+- **Two target forms:** a pull request, `owner/repo#n`, until it merges or closes, and a branch tip, `owner/repo:branch`, through every push.
+  - **Each carries the gate workflows** named on it, and `watch` refuses a gate no recent head ran.
+- **Eleven event kinds** as messages, each listed under the skill page's [Events](./SKILL.md#events).
+  - **Every text is structure,** label names, and URLs. Nothing a comment or a build log said is quoted.
 - **A file sink** for Codex, the Copilot CLI, or a shell: a daemon named with `--id <name>` and a blocking `wait --id <name> --since <id>`.
-- **Polling budget:** one request per repository per poll, GraphQL only, 60 s busy, doubling to 300 s idle. The rate buckets behind those rules are under the skill page's [Polling Budget](./SKILL.md#polling-budget).
+- **Polling budget:** one request per repository per poll, GraphQL only, 60 s busy, doubling to 300 s idle.
+  - **The rate buckets** behind those rules are under the skill page's [Polling Budget](./SKILL.md#polling-budget).
 
 ## Layout
 
 - [`SKILL.md`](./SKILL.md): the subscribe-and-act workflow, the targets, the event texts and CI rules, the polling budget, the command contract, who runs the daemon, and the gotchas
-- [`scripts/github-events.mts`](./scripts/github-events.mts): the CLI entry, run with bun. It composes the source and hands it to the `/session-events` library. The skill page's [Commands](./SKILL.md#commands) points at its `--help` and covers the exit codes.
-- `scripts/targets/`, the targets:
+- **[`scripts/github-events.mts`](./scripts/github-events.mts):** the CLI entry, run with bun.
+  - It composes the source and hands it to the `/session-events` library.
+  - The skill page's [Commands](./SKILL.md#commands) points at its `--help` and covers the exit codes.
+- **`scripts/targets/`, the targets:**
   - [`pr.mts`](./scripts/targets/pr.mts): the pull request target, its cursor, and its event texts
   - [`branch.mts`](./scripts/targets/branch.mts): the branch tip target, its cursor, and its event texts
   - [`ci.mts`](./scripts/targets/ci.mts): the CI judgment both share, the verdict rules and the verdict as an event line
-- `scripts/github/`, the reads:
+- **`scripts/github/`, the reads:**
   - [`repository.mts`](./scripts/github/repository.mts): the per-repository query
   - [`pr-activity.mts`](./scripts/github/pr-activity.mts): one PR's comments and reviews
   - [`check-suites.mts`](./scripts/github/check-suites.mts): the paged check suites and failed jobs
