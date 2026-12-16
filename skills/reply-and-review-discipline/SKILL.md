@@ -97,9 +97,13 @@ Who owns the repository sets the recommendation, not who wrote the PR:
 
 ### Stage the review
 
-One JSON body, the head commit inside it, no `event` field. `commit_id` belongs in the file: with `--input`, a `-f` field goes to the URL query string.
+`scripts/pending-review.mts` ships with this skill and makes the GitHub calls of this section and the next. `bun "<skill-dir>/scripts/pending-review.mts" --help` lists both commands, their flags, and the exit codes.
 
-The file is written with the harness's file-writing tool, the head SHA already in it: comment bodies carry backticks a shell heredoc would run, and some sandboxes refuse heredocs, a `trap`, or a variable chained into the command. One plain command per step, the removal its own last command, like the `/pr-and-issue-discipline` skill's PR-body fallback.
+`stage` POSTs the comments as one review on the PR's head commit with no `event` field, so it stays pending and nothing publishes until the user does. The review carries no body of its own: the web dialog drops an API-set one, so the summary is the first comment, as the verdict section below shows.
+
+The comments file is written with the harness's file-writing tool into a directory `mktemp -d /tmp/pr-review-XXXXXX` minted, its printed path copied by hand, one plain command per step, like the `/pr-and-issue-discipline` skill's PR-body fallback: comment bodies carry backticks a shell heredoc would run, and some sandboxes refuse heredocs, a `trap`, or a variable chained into the command.
+
+The removal, `rm -rf` of that directory, is its own last command, whatever `stage` returned.
 
 A finding that spans several lines is anchored on its whole range:
 
@@ -108,60 +112,43 @@ A finding that spans several lines is anchored on its whole range:
 - **A single-line anchor** only when one line is the whole finding.
 
 ```bash
-# 1. the head SHA, for commit_id below
-gh pr view <n> --repo <owner>/<repo> --json headRefOid -q .headRefOid
-# 2. prints a path such as /tmp/pr-review-Kq3mZp. Copy the printed path by hand
-mktemp -d /tmp/pr-review-XXXXXX
-# 3. write /tmp/pr-review-Kq3mZp/review.json with the harness's file-writing tool (the file below)
-# 4. no "event": stays pending
-gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews \
-  --input /tmp/pr-review-Kq3mZp/review.json --jq .id
-# 5. its own command, whatever gh returned
-rm -rf /tmp/pr-review-Kq3mZp
+bun "<skill-dir>/scripts/pending-review.mts" stage --pr 123 --repo octocat/fetcher \
+  --comments /tmp/pr-review-Kq3mZp/comments.json
 ```
 
-Step 3's file, both bodies cut at `...`. The summary goes on as the verdict fence below shows, and the second comment ends "Count them the same way in both."
+The comments file, both bodies cut at `...`. The summary goes on as the verdict fence below shows, and the second comment ends "Count them the same way in both."
 
 ```json
-{
-  "commit_id": "<head SHA>",
-  "comments": [
-    {
-      "path": "src/metrics.ts",
-      "line": 42,
-      "side": "RIGHT",
-      "body": "Review summary (copy into the summary box)\n\n[comment, not approve yet]\n\n..."
-    },
-    {
-      "path": "src/metrics.ts",
-      "start_line": 84,
-      "start_side": "RIGHT",
-      "line": 88,
-      "side": "RIGHT",
-      "body": "[blocking] The two headline metrics disagree on answers that cannot be parsed. ..."
-    }
-  ]
-}
+[
+  {
+    "path": "src/metrics.ts",
+    "line": 42,
+    "side": "RIGHT",
+    "body": "Review summary (copy into the summary box)\n\n[comment, not approve yet]\n\n..."
+  },
+  {
+    "path": "src/metrics.ts",
+    "start_line": 84,
+    "start_side": "RIGHT",
+    "line": 88,
+    "side": "RIGHT",
+    "body": "[blocking] The two headline metrics disagree on answers that cannot be parsed. ..."
+  }
+]
 ```
 
 ### Revise the pending review
 
-GitHub keeps one pending review per author per PR, so a second POST fails. Read the pending review's comments as they are now, since the user may have edited them in the web UI, and rebuild the full set from that text. Then delete it, confirm none remains, recreate, and tell the user the id changed:
+GitHub keeps one pending review per author per PR, so a second `stage` fails. `revise` saves the pending review's comments as they are now, since the user may have edited them in the web UI, each anchor's range kept, to a new file in a fresh `mktemp -d` directory, in the shape `stage` reads. Only then does it delete the review and confirm none remains:
 
 ```bash
-# --paginate: a PR with many reviews spreads them over pages, and the pending one is the newest
-# the id to delete
-gh api --paginate repos/<owner>/<repo>/pulls/<n>/reviews \
-  --jq '.[] | select(.state == "PENDING") | .id'
-# the current text, web edits included, with each anchor's range. Rebuild from this:
-# position alone would collapse a ranged comment to one line
-gh api --paginate repos/<owner>/<repo>/pulls/<n>/reviews/<id>/comments \
-  --jq '.[] | {path, start_line, start_side, line, side, body}'
-gh api -X DELETE repos/<owner>/<repo>/pulls/<n>/reviews/<id>
-# must print 0 before the new POST
-gh api --paginate repos/<owner>/<repo>/pulls/<n>/reviews \
-  --jq '.[] | select(.state == "PENDING") | .id' | wc -l
+bun "<skill-dir>/scripts/pending-review.mts" revise --pr 123 --repo octocat/fetcher \
+  --out /tmp/pr-review-Qx7bTn/comments.json
 ```
+
+That file is the only copy of the user's edits once the review is gone: its directory is the one exception to the removal above, kept until the replacement `stage` succeeds. Edit it into the full new set, `stage` it, and tell the user the id changed. If `stage` answers 422 on an anchor, fix that comment's `line` and `side` in the saved file and stage again.
+
+A review `stage` could not rebuild is refused and left in place: one carrying a review body, a reply, a comment a later push left without a line, or no comment.
 
 ### The verdict lives on the PR, never in a document
 
