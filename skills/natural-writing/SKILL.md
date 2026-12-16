@@ -36,7 +36,7 @@ Snapshot last synced: 2026-10-03, from page revision 1378298730 (2026-10-03T21:4
 
 [references/words-to-avoid.md](references/words-to-avoid.md) lists the words and phrases the page flags, organized for scanning, plus ready-made grep commands for the mechanical checks.
 
-The lists also ship as Vale rules in this skill's `vale/` folder (vocabulary, significance, formula phrases, trailing participles). The upstream catalog's [Vale page](https://github.com/Vivswan/skills/blob/main/docs/vale.md) shows the wiring.
+The lists also ship as Vale rules in this skill's `vale/` folder (vocabulary, significance, formula phrases, trailing participles). The upstream catalog's [Vale styles](https://github.com/Vivswan/skills/blob/main/README.md#vale-styles) section shows the wiring.
 
 ## Workflow
 

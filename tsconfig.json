@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "allowJs": true
   },
-  "include": [".githooks", "scripts", "tests", "skills/*/scripts"]
+  "include": [".githooks", "scripts", "tests", "skills/*/scripts", "template/scripts"]
 }

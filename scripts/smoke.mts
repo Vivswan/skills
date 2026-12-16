@@ -183,7 +183,7 @@ function checkCodexManifestVersionBan(codex: CodexManifest): void {
   if ("version" in codex.plugin) {
     fail(
       `${rel(codex.path)}: unexpected 'version' field -- the single source of truth is` +
-        " marketplace.json metadata.version (see docs/authoring.md > Validation Checklist)",
+        " marketplace.json metadata.version (see CONTRIBUTING.md > Adding a skill)",
     );
   }
 }
@@ -242,7 +242,7 @@ function checkRootManifestVersion(manifest: RootManifest): void {
   if ("version" in manifest.raw) {
     fail(
       ".claude-plugin/plugin.json: unexpected 'version' field -- the single source of truth is" +
-        " marketplace.json metadata.version (see docs/authoring.md > Validation Checklist)",
+        " marketplace.json metadata.version (see CONTRIBUTING.md > Adding a skill)",
     );
   }
 }
@@ -1067,10 +1067,12 @@ function main(): void {
   const rootDevDependencies = isRecord(rootPackage.devDependencies)
     ? rootPackage.devDependencies
     : {};
-  const buildBlock = ensureBuiltTemplate(readTextFile(join(ROOT, "docs", "authoring.md")));
+  const buildBlock = ensureBuiltTemplate(
+    readTextFile(join(ROOT, "template", "scripts", "self-build.mts")),
+  );
   if (!readTextFile(join(ROOT, ".gitignore")).split("\n").includes(".build/")) {
     fail(
-      ".gitignore: missing the .build/ line; a skill script's bundle is never committed (docs/authoring.md > Dependencies)",
+      ".gitignore: missing the .build/ line; a skill script's bundle is never committed (CONTRIBUTING.md > Dependencies)",
     );
   }
   const codexManifests: CodexManifest[] = [];

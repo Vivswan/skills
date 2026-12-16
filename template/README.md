@@ -14,6 +14,8 @@ Copy these files into `skills/<your-skill-name>/` and then replace the placehold
 - `references/author-notes.md`
 - `.mcp.json.example` if the skill may grow MCP support later
 
+Not `template/scripts/self-build.mts`: it is the block a script that loads a package pastes above its program ([Dependencies](https://github.com/Vivswan/skills/blob/main/CONTRIBUTING.md#dependencies)), never a file a skill ships.
+
 Then delete the `internal: true` line from the copied `SKILL.md` metadata: it keeps `template/` out of `npx skills` listings, and the validator rejects it on a published skill (the CLI would silently drop the skill from installs).
 
 ## Compatibility Target
