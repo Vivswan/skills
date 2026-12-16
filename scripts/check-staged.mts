@@ -2,7 +2,8 @@
 // The targeted gate the pre-commit hook runs: the fast static checks always, then only the test
 // files a staged file can reach (by import, by its skill's test folder, by its file name in the
 // test's text, or by a glob the test's `// reaches:` line declares). The full suite is CI's
-// (checks.yml runs `bun run check` on every push and PR), so a commit here stays seconds long.
+// (checks.yml runs check:static and one test shard per test directory on every pull request and
+// push to main), so a commit here stays seconds long.
 //   check-staged.mts               staged paths read from the index, deletions included (a deleted
 //                                  script's test still runs, and fails, which is the point)
 //   check-staged.mts <paths...>    the hook passes them, read before it scrubs GIT_INDEX_FILE

@@ -19,10 +19,11 @@ permissions:
   contents: read
 
 jobs:
-  # The job's steps are the "check" script in package.json. uv is set up for
+  # The "check" script in package.json, split in two: this job is its static
+  # half (check:static), the test job below its test half. uv is set up for
   # lint:json, which runs through uvx. YAML lint is the managed ci.yml's, not
   # repeated here.
-  check:
+  static:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,7 +32,51 @@ jobs:
           bun-version-file: .bun-version
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: bun install --frozen-lockfile
-      - run: bun run check
+      - run: bun run check:static
+
+  # The test matrix, read from the tests tree by scripts/test-shards.mts: one
+  # shard per directory that owns test files, so a new skill's tests get a
+  # job with no edit here, and a test file outside every shard fails this job
+  # instead of silently never running. No install step: scripts/lib.mts is
+  # dependency-free.
+  shards:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      # An assignment, then the echo: `echo "list=$(...)"` would exit 0 on the
+      # script's failure and hand the matrix an empty value.
+      - id: list
+        run: |
+          list="$(bun scripts/test-shards.mts)"
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
+  # One job per shard, in parallel, so the slowest shard bounds the run
+  # instead of the sum of all. scripts/run-tests.mts refuses a zero-test run,
+  # so a shard that matches nothing is red, never green. No uv here: no test
+  # shells out to uvx.
+  test:
+    name: test (${{ matrix.shard.name }})
+    needs: shards
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.shards.outputs.list) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - run: bun run test "$SHARD"
+        env:
+          SHARD: ${{ matrix.shard.path }}
 
   # End-to-end: the real `npx skills` CLI must discover and group the skills
   # exactly as consumers see them. Needs network; no install step because
