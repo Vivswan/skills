@@ -48,6 +48,12 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/working-text -
 
 The scripts bundle their dependencies (the mdast readers, `@babel/parser`) into the skill's `.build` folder on first run, so they need bun and, that once, the network. They run from the installed skill folder, never from a copy; a gate a repository runs itself is a published package or its own code ([`references/architecture-page.md`](./references/architecture-page.md), step 5).
 
+## Vale rule
+
+One rule ships as a [Vale](https://vale.sh) style in this skill's `vale/` folder, named `skills.working-text.vale.UnitLength`. The catalog README's [Vale styles](https://github.com/Vivswan/skills/blob/main/README.md#vale-styles) section shows the wiring.
+
+- **UnitLength:** a paragraph or list item over 70 words
+
 ## Exit Codes
 
 | Exit | Meaning                                                                                                                             |

@@ -18,11 +18,12 @@ import { basename, dirname, join, relative } from "node:path";
 import type { Cell, Claimed, Io } from "../../core/cells.mts";
 import type { Note } from "../say.mts";
 
-// --- Self-build: run as source, bundle into <skill>/.build/ and run the bundle; run as the bundle, do nothing.
-// docs/authoring.md > Dependencies owns this block; the smoke test keeps every copy identical.
+// --- Self-build: as source, bundle into <skill>/.build/ and run it; as the bundle, do nothing.
+// template/scripts/self-build.mts owns this block; the smoke test keeps every copy identical.
 
 function buildPaths(source: string) {
-  // An entry may sit below scripts/: the skill root is the parent of the scripts/ with the manifest beside it.
+  // An entry may sit below scripts/: the skill root is the parent of the scripts/ with the
+  // manifest beside it.
   let scripts = dirname(source);
   while (basename(scripts) !== "scripts" || !existsSync(join(dirname(scripts), "package.json"))) {
     if (dirname(scripts) === scripts) {
@@ -40,7 +41,8 @@ function buildPaths(source: string) {
 
 function buildIsStale(scripts: string, skill: string, built: string): boolean {
   if (!existsSync(built)) return true;
-  // An entry imports its siblings, and a pin bump changes the bundle, so every script and the manifest count.
+  // An entry imports its siblings, and a pin bump changes the bundle, so every script and the
+  // manifest count.
   const inputs = readdirSync(scripts, { recursive: true, encoding: "utf8" })
     .filter((name) => name.endsWith(".mts"))
     .map((name) => join(scripts, name));
@@ -56,8 +58,9 @@ function runBun(args: string[]): boolean {
 }
 
 function build(source: string, scripts: string, skill: string, built: string): boolean {
-  // bun build resolves installed packages only, from a node_modules beside the entry, and two first runs at
-  // once must never share one: each build gets its own scratch under .build/ and publishes by one rename.
+  // bun build resolves installed packages only, from a node_modules beside the entry, and two
+  // first runs at once must never share one: each build gets its own scratch under .build/ and
+  // publishes by one rename.
   mkdirSync(join(skill, ".build"), { recursive: true });
   const scratch = mkdtempSync(join(skill, ".build", "scratch-"));
   try {
@@ -81,8 +84,9 @@ function ensureBuilt(source: string): Promise<boolean> {
   if (!source.endsWith(".mts")) return Promise.resolve(false);
   const { scripts, skill, built } = buildPaths(source);
   if (buildIsStale(scripts, skill, built) && !build(source, scripts, skill, built)) process.exit(2);
-  // The bundle runs on this process's stdio, and a signal to this process goes on to it; this process then ends as
-  // the bundle did, by its status, or by the same signal once the forwarding is off and the signal's default is back.
+  // The bundle runs on this process's stdio, and a signal to this process goes on to it; this
+  // process then ends as the bundle did, by its status, or by the same signal once the forwarding
+  // is off and the signal's default is back.
   const run = spawn("bun", [built, ...process.argv.slice(2)], { stdio: "inherit" });
   const signals = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
   const forward = (signal: NodeJS.Signals) => {
@@ -100,7 +104,8 @@ function ensureBuilt(source: string): Promise<boolean> {
       resolve(true);
     };
     run.on("exit", settle);
-    // A bundle that never started (no bun on PATH) emits error and no exit: that is the run's failure.
+    // A bundle that never started (no bun on PATH) emits error and no exit: that is the run's
+    // failure.
     run.on("error", (error) => {
       console.error(String(error));
       settle(1, null);

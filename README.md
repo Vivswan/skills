@@ -33,7 +33,7 @@ Or as a Claude Code plugin. The root [`.claude-plugin/marketplace.json`](./.clau
 /plugin install vivswan-skills@vivswan-skills
 ```
 
-Skills come first on Claude Code, Codex, and GitHub Copilot alike: each `SKILL.md` is the whole workflow, and the plugin manifests are optional ([the rules](./docs/authoring.md#compatibility-rules)).
+Skills come first on Claude Code, Codex, and GitHub Copilot alike: each `SKILL.md` is the whole workflow, and the plugin manifests are optional ([the rules](./CONTRIBUTING.md#creating-a-skill)).
 
 ## Available Skills
 
@@ -185,6 +185,28 @@ graph LR
   click dtf "https://github.com/Leonxlnx/taste-skill/tree/HEAD/skills/taste-skill"
   click imp "https://github.com/pbakaus/impeccable/tree/HEAD/.agents/skills/impeccable"
 ```
+
+## Vale styles
+
+Two skills ship their rules as [Vale](https://vale.sh) styles, each inside its own folder under `vale/`: [/natural-writing](./skills/natural-writing/README.md#vale-rules) (six rules) and [/working-text](./skills/working-text/README.md#vale-rule) (one). Vale names each rule `skills.<skill>.vale.<Rule>`.
+
+A consumer pins this repository by sha and points Vale at the checkout root, so a skill and its lint move together. Check it out at the pinned sha, then in `.vale.ini`:
+
+```ini
+StylesPath = .skills
+MinAlertLevel = error
+
+[*.md]
+BasedOnStyles = skills
+```
+
+Vale reads the `*.yml` files under the named folder and ignores everything else there. A page that quotes the tells as examples (a style guide, this repository's own skill pages) is not a page to lint with them. [`tests/repo/vale-styles.test.ts`](./tests/repo/vale-styles.test.ts) holds the existence rules to one owner per token.
+
+## Changing the repository
+
+- **[Contributing](./CONTRIBUTING.md):** what a change goes through, the skill layout, and the steps that add a skill.
+- **[The validate-skills action](./.github/actions/validate-skills/README.md):** the composite action any repository hosting skills can call, and how this one runs it on itself.
+- **[Memories](./memories/README.md):** the standing rules shipped beside the skills, the file contract, and why a rule is a memory rather than a skill.
 
 ## License
 

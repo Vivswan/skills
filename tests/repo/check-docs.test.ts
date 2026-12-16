@@ -23,14 +23,14 @@ const CLEAN = "# T\n\nShort.\n";
 const LONG = `# T\n\n${words(71)}\n`;
 const LONG_FINDING =
   "paragraph of 71 words; the cap is 70. Split it, or turn its facts into bullets, a table, or numbered steps";
-const MISSING_PATH = "# S\n\nRead `docs/gone.md` in your repository.\n";
-const MISSING_PATH_FINDING = "`docs/gone.md` does not exist";
+const MISSING_PATH = "# S\n\nRead `memories/gone.md` in your repository.\n";
+const MISSING_PATH_FINDING = "`memories/gone.md` does not exist";
 
 const TREE: Record<string, string> = {
   // One page per pattern of both sets.
   "README.md": CLEAN,
   "CONTRIBUTING.md": CLEAN,
-  "docs/guide.md": CLEAN,
+  ".github/actions/validate-skills/README.md": CLEAN,
   "skills/README.md": CLEAN,
   "skills/one/README.md": CLEAN,
   "memories/note.md": CLEAN,

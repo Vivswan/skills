@@ -109,7 +109,7 @@ describe("selectTests", () => {
     ],
     [
       "a page selects by the reaches line, never by a glob quoted inside another test",
-      ["docs/authoring.md"],
+      ["CONTRIBUTING.md"],
       [USAGE],
     ],
     ["a root file no test names selects nothing", ["ab.yml", "x.ts"], []],

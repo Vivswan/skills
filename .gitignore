@@ -6,7 +6,7 @@ skills-lock.json
 # Claude Code session state and in-repo worktrees.
 .claude/
 
-# A skill script's bundle, written beside its scripts/ on first run (docs/authoring.md > Dependencies).
+# A skill script's bundle, written beside its scripts/ on first run (CONTRIBUTING.md > Dependencies).
 .build/
 
 # BEGIN REPO-PLATFORM MANAGED

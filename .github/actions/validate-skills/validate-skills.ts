@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-// Dependency-free (Bun + node builtins), so the action needs no install step; docs/validate-skills.md ("What each
-// mode checks") is the user-facing contract. A link can point outside the checkout, so what ships would not be what was
+// Dependency-free (Bun + node builtins), so the action needs no install step; the README.md beside this file
+// ("What each mode checks") is the user-facing contract. A link can point outside the checkout, so what ships would not be what was
 // validated: symlinks are rejected anywhere on a validated path, ancestors included.
 //   the one exception: a marketplace plugin's `source` may resolve through links while its physical path stays inside the repository
 
@@ -560,7 +560,7 @@ export function kebabToTitle(name: string): string {
 /** An exact version, so a CLI release cannot red discovery on a green catalog; bump by hand (`npm view skills version`). */
 export const SKILLS_CLI_VERSION = "1.5.26";
 
-/** Tries of the npx download, which flakes on registry hiccups; docs/validate-skills.md states the count. */
+/** Tries of the npx download, which flakes on registry hiccups; the README.md beside this file states the count. */
 const DISCOVERY_ATTEMPTS = 3;
 
 /** The pause between tries; a registry hiccup clears in seconds. */

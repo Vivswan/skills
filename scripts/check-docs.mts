@@ -14,7 +14,7 @@ export const PAGE_SETS: readonly { flags: readonly string[]; patterns: readonly 
     patterns: [
       "README.md",
       "CONTRIBUTING.md",
-      "docs/*.md",
+      ".github/actions/validate-skills/README.md",
       "skills/README.md",
       "skills/*/README.md",
       "memories/*.md",

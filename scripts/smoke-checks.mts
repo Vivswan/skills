@@ -20,7 +20,7 @@ export function checkDescriptionTriggerForm(displayPath: string, frontmatter: Fr
   if (typeof description !== "string" || !/^Use when \S/.test(description)) {
     fail(
       `${displayPath}: description must be trigger-form, starting with "Use when ..."` +
-        " followed by the actual trigger (see docs/authoring.md)",
+        " followed by the actual trigger (see CONTRIBUTING.md > Adding a skill)",
     );
   }
 }
@@ -93,7 +93,7 @@ export function checkMarketplacePluginVersionBan(
     if ("version" in plugin) {
       fail(
         `${displayPath}: plugin '${String(plugin.name)}' carries a 'version' field -- the single` +
-          " source of truth is marketplace.json metadata.version (see docs/authoring.md > Validation Checklist)",
+          " source of truth is marketplace.json metadata.version (see CONTRIBUTING.md > Adding a skill)",
       );
     }
   }
@@ -103,8 +103,14 @@ export function checkMarketplacePluginVersionBan(
 export const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/;
 
-/** The docs/authoring.md section every dependency message points at; ensureBuiltTemplate reads the same heading. */
-const DEPENDENCIES_DOC = "docs/authoring.md > Dependencies";
+/** The CONTRIBUTING.md section every dependency message points at. */
+const DEPENDENCIES_DOC = "CONTRIBUTING.md > Dependencies";
+
+/** The line of template/scripts/self-build.mts that opens the ensureBuilt block. */
+const BLOCK_BEGIN = /^\/\/ BEGIN self-build block\n/m;
+
+/** The line that closes it; the block is the text between the two. */
+const BLOCK_END = /^\/\/ END self-build block\n/m;
 
 /** The extensions a skill script may carry, in bun's resolution order. */
 export const SCRIPT_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
@@ -177,9 +183,10 @@ function checkDependencyPin(
   }
 }
 
-// Why exact pins and a root pin of the same version: the skill's package.json is the list bun installs before a
-// script's bundle is built (the ensureBuilt block in docs/authoring.md), while tsc resolves the same bare import
-// against the root node_modules; one version in both places keeps the code that runs the code that was checked.
+// Why exact pins and a root pin of the same version: the skill's package.json is the list bun
+// installs before a script's bundle is built (the ensureBuilt block in
+// template/scripts/self-build.mts), while tsc resolves the same bare import against the root
+// node_modules; one version in both places keeps the code that runs the code that was checked.
 export function checkSkillDependencies(
   layout: SkillDependencyLayout,
 ): ReadonlySet<string> | undefined {
@@ -229,7 +236,7 @@ export interface SkillScriptScope {
   /** Package names the skill's package.json declares; undefined when the skill has none. */
   readonly declared: ReadonlySet<string> | undefined;
 
-  /** The ensureBuilt block as docs/authoring.md prints it. */
+  /** The ensureBuilt block as template/scripts/self-build.mts holds it. */
   readonly buildBlock: string;
 }
 
@@ -472,17 +479,21 @@ export function checkSkillScripts(scripts: readonly SkillScript[], scope: SkillS
   for (const script of scripts) checkEnsureBuiltBlock(script, imports, scope);
 }
 
-/** The ensureBuilt block as docs/authoring.md prints it: the first ts fence of the Dependencies section. */
-export function ensureBuiltTemplate(docText: string, displayPath = "docs/authoring.md"): string {
-  const heading = "\n## Dependencies\n";
-  const start = docText.indexOf(heading);
-  if (start === -1) fail(`${displayPath}: missing the '## Dependencies' section`);
-  const section = docText.slice(start + heading.length).split("\n## ")[0] ?? "";
-  const fence = /```ts\n([\s\S]*?)```\n/.exec(section);
-  if (fence?.[1] === undefined || !fence[1].includes("function ensureBuilt(")) {
-    fail(`${displayPath}: the Dependencies section has no ts fence holding function ensureBuilt`);
+/** The ensureBuilt block as template/scripts/self-build.mts holds it: the text between its markers. */
+export function ensureBuiltTemplate(
+  text: string,
+  displayPath = "template/scripts/self-build.mts",
+): string {
+  const begin = BLOCK_BEGIN.exec(text);
+  if (begin === null) fail(`${displayPath}: missing the '// BEGIN self-build block' line`);
+  const rest = text.slice(begin.index + begin[0].length);
+  const end = BLOCK_END.exec(rest);
+  if (end === null) fail(`${displayPath}: missing the '// END self-build block' line after BEGIN`);
+  const block = rest.slice(0, end.index);
+  if (!block.includes("function ensureBuilt(")) {
+    fail(`${displayPath}: the text between the markers holds no function ensureBuilt`);
   }
-  return fence[1];
+  return block;
 }
 
 // Extract a '## <title>' section of the README, with fenced blocks (backtick

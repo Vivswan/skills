@@ -1,4 +1,8 @@
 // reaches: skills/**/*.yml skills/natural-writing/references/words-to-avoid.md
+// One owner per token: no word or phrase is listed by two rules, so a word-level hit is reported
+// once (the assertion below covers the existence rules; PlainWords is a substitution rule). A phrase
+// rule can still overlap a word rule (`pivotal role` in Significance, `pivotal` in AIVocabulary), and
+// then both report, which is right: two different tells.
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";

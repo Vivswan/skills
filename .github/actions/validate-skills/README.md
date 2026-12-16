@@ -81,7 +81,7 @@ Exit codes:
 | `1`  | one `error:` line per finding, then a count |
 | `2`  | unknown mode                                |
 
-The full rule set is the source, [validate-skills.ts](../.github/actions/validate-skills/validate-skills.ts). Its tests are [tests/repo/validate-skills.test.ts](../tests/repo/validate-skills.test.ts).
+The full rule set is the source, [validate-skills.ts](./validate-skills.ts). Its tests are [tests/repo/validate-skills.test.ts](../../../tests/repo/validate-skills.test.ts).
 
 ## How repo-platform calls it
 
@@ -109,7 +109,7 @@ The action sets up bun through the fleet's shared `bun-setup` action, which walk
 - **Discovery:** the same command with `MODE=discovery` (needs network).
 - **Tests:** `bun run test` covers the action's unit tests along with the rest of the suite.
 
-The action is the baseline any repository hosting skills can call. Everything specific to this catalog is `bun run smoke`, [scripts/smoke.mts](../scripts/smoke.mts):
+The action is the baseline any repository hosting skills can call. Everything specific to this catalog is `bun run smoke`, [scripts/smoke.mts](../../../scripts/smoke.mts):
 
 - per-skill README and codex manifest
 - `template/`

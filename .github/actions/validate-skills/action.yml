@@ -1,6 +1,6 @@
 # Vivswan/skills' validator for a repository hosting agent skills. Its callers: this repository's
 # checks.yml on this checkout, and repo-platform's own ci.yml on repo-platform's skills/ directory.
-# Contract: docs/validate-skills.md.
+# Contract: the README.md beside this file.
 
 name: Validate Skills
 description: |
@@ -15,7 +15,7 @@ description: |
   An empty skills catalog passes both modes.
 
   The caller needs no bun step and no install step: the action sets up bun from its own repository's pin. What each
-  mode checks, line by line, is docs/validate-skills.md.
+  mode checks, line by line, is the README.md beside this action.
 
 inputs:
   skills-dir:

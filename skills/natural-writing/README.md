@@ -19,6 +19,22 @@ This skill is explicit-invocation-only: agents load it when you invoke it (e.g. 
 
 This skill is stricter than the source: no dash as punctuation (no em dashes, and no en-dash or spaced-hyphen substitutes), unless the destination's style guide calls for that dash form.
 
+## Vale rules
+
+Six rules ship as [Vale](https://vale.sh) styles in this skill's `vale/` folder, named `skills.natural-writing.vale.<Rule>`. The catalog README's [Vale styles](https://github.com/Vivswan/skills/blob/main/README.md#vale-styles) section shows the wiring.
+
+Two rules derived from the upstream `/unslop` skill's text:
+
+- **AIVocabulary:** unslop rules 7 and 8 (AI vocabulary, fancy ways to say "is")
+- **PlainWords:** unslop rules 23 and 31 (filler phrases, plain words)
+
+Four rules from the lists of [`references/words-to-avoid.md`](references/words-to-avoid.md):
+
+- **Vocabulary:** vocabulary and copula avoidance
+- **Significance:** inflated significance
+- **Formula:** formula endings with weasel attributions and promotional words
+- **TrailingParticiple:** sentence-final participles
+
 ## Install
 
 ```bash

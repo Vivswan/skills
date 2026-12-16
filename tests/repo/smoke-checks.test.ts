@@ -666,52 +666,37 @@ describe("checkSkillScripts", () => {
 });
 
 describe("ensureBuiltTemplate", () => {
-  const fence = "```ts\nfunction ensureBuilt(source: string): boolean {\n  return false;\n}\n```\n";
+  const body = "function ensureBuilt(source: string): boolean {\n  return false;\n}\n";
+  const marked = (inner: string) => `// BEGIN self-build block\n${inner}// END self-build block\n`;
 
-  test("returns the first ts fence of the Dependencies section, not one of another section", () => {
-    const doc = [
-      "# A",
-      "",
-      "## Other",
-      "",
-      "```ts",
-      "function ensureBuilt() {}",
-      "```",
-      "",
-      "## Dependencies",
-      "",
-      "text",
-      "",
-      "```text",
-      "layout",
-      "```",
-      "",
-      fence,
-      "## Next",
-      "",
-    ].join("\n");
-    expect(ensureBuiltTemplate(doc)).toBe(
-      "function ensureBuilt(source: string): boolean {\n  return false;\n}\n",
-    );
+  test("returns the text between the markers, not a function ensureBuilt the header holds", () => {
+    const header = "function ensureBuilt(source: string): boolean {\n  return true;\n}\n";
+    const text = `${header}\nimport { x } from "node:fs";\n\n${marked(body)}`;
+    expect(ensureBuiltTemplate(text)).toBe(body);
   });
 
-  test.each<[reason: string, doc: string, message: RegExp]>([
+  test.each<[reason: string, text: string, message: RegExp]>([
     [
-      "no Dependencies section",
-      `# A\n\n## Other\n\n${fence}`,
-      /^docs\/authoring\.md: missing the '## Dependencies' section/,
+      "no BEGIN line",
+      `${body}// END self-build block\n`,
+      /^template\/scripts\/self-build\.mts: missing the '\/\/ BEGIN self-build block' line/,
     ],
     [
-      "a section without the fence",
-      `# A\n\n## Dependencies\n\ntext\n\n## Next\n\n${fence}`,
-      /^docs\/authoring\.md: the Dependencies section has no ts fence holding function ensureBuilt/,
+      "no END line after BEGIN",
+      `// END self-build block\n// BEGIN self-build block\n${body}`,
+      /^template\/scripts\/self-build\.mts: missing the '\/\/ END self-build block' line after BEGIN/,
     ],
     [
-      "a ts fence holding something else",
-      "# A\n\n## Dependencies\n\n```ts\nconst x = 1;\n```\n",
-      /no ts fence holding function ensureBuilt/,
+      "a BEGIN marker that is not a whole line",
+      `const s = 1; ${marked(body)}`,
+      /missing the '\/\/ BEGIN self-build block' line/,
     ],
-  ])("rejects %s", (_reason, doc, message) => {
-    expectCheckFailure(() => ensureBuiltTemplate(doc), message);
+    [
+      "markers around something else",
+      marked("const x = 1;\n"),
+      /the text between the markers holds no function ensureBuilt/,
+    ],
+  ])("rejects %s", (_reason, text, message) => {
+    expectCheckFailure(() => ensureBuiltTemplate(text), message);
   });
 });
