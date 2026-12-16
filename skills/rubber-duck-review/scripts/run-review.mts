@@ -8,6 +8,7 @@
  *   a reviewer narrates first    -> an empty verdict reads as clean: a tool call must precede it
  *   a reviewer asks to write     -> the review refuses, the adapter ends the turn: the refusal is the failure's reason
  *   predictable prompt path      -> one agent overwrites another's: prepare mints a private dir
+ *   prompt dir outlives launch   -> launched prompt dirs piled up under tmp: the launch removes the one it accepted once read, prepare and a launch sweep minted ones past an hour, never the launch's own
  *   shared tmp dir               -> captures pile up: rubber-duck-* dirs older than 24 h are purged, and past 100 finished reviews the oldest go too
  *   bwrap denied in a container  -> codex's sandbox cannot start: review an unsandboxed snapshot copy
  *   cp -a of the checkout        -> venvs and nested worktrees weigh gigabytes: snapshot HEAD, the refs, the index
@@ -64,6 +65,7 @@ const USAGE = [
   "  except a skill whose frontmatter says disable-model-invocation: true, which rides in only when named;",
   "  --criteria <name>[,<name>] names skills (any installed one that declares the heading), --criteria none appends nothing; the report's criteria lists the names",
   "scratch (rubber-duck-*) lives under the OS tmp dir for 24 hours, finished reviews the newest 100 at most; prepare and a launch purge the rest, and the count never takes a review still running",
+  "a prompt dir prepare minted goes once its launch has read the prompt; one nobody launched goes at the next prepare or launch once it is an hour old, the launch's own excepted",
   "codex whose bubblewrap sandbox cannot start reviews a snapshot copy of the repository inside its scratch dir, where the commands it asks to run are allowed; under a working sandbox only reads and searches are",
   "codex's web search: every launch sets CODEX_CONFIG to web_search = live merged over the caller's own (a JSON object the adapter folds into the session config; unset or blank is none, and not JSON or not an object is a usage error)",
   "--network reviews the snapshot copy by choice, so codex's shell reaches the network (curl, an API read); codex alone, since claude's plan mode has its web tools and copilot cannot reach the network; " +
@@ -234,6 +236,9 @@ const SCRATCH_RETENTION_MS = 24 * 60 * 60 * 1000;
 /** Past this many finished reviews the oldest go too: a busy day outruns the retention. */
 const SCRATCH_KEEP = 100;
 
+/** A minted prompt dir older than this goes at the next prepare or launch too: a launch removes its own once read, so one still standing was never launched. */
+const PROMPT_DIR_RETENTION_MS = 60 * 60 * 1000;
+
 /** How often `--extract --wait` reads the launch record. */
 const WAIT_POLL_MS = 2000;
 
@@ -288,17 +293,25 @@ function usageError(message: string): never {
   throw new SilentExit();
 }
 
+/** A dir `prepare` minted: the prefix, and the marker it left inside. The marker is the proof, so a
+ * prefix-named dir made by hand is never one. */
+function isMintedDir(dir: string): boolean {
+  return basename(dir).startsWith(PROMPT_DIR_PREFIX) && existsSync(join(dir, MINT_MARKER));
+}
+
 /** The tmp dir is shared with other sessions' live reviews, so age decides first and a symlink
- * is never followed: everything past the retention goes. Then the count: past SCRATCH_KEEP
- * finished reviews the oldest go too. A dir whose record carries no exit status yet is a review
- * still running, and a dir with no record is a prompt dir a lead may still relaunch from; the
- * count neither touches nor counts either.
- * A purge that fails is reported and must never fail the review. */
-function purgeStaleScratch(): void {
+ * is never followed: everything past the retention goes. A minted prompt dir goes past its own,
+ * shorter retention. A launch removes the dir it accepted once read, so one still standing was
+ * never launched. The launch's own prompt dir, `except` by real path, is never touched: a prompt
+ * minted over an hour ago still launches. Then the count, purgeFinishedPastCap. A purge that
+ * fails is reported and must never fail the review. */
+function purgeStaleScratch(keep: { except: string | null }): void {
   const now = Date.now();
+  let root: string;
   let entries: Dirent[];
   try {
-    entries = readdirSync(tmpdir(), { withFileTypes: true });
+    root = realpathSync(tmpdir());
+    entries = readdirSync(root, { withFileTypes: true });
   } catch (error) {
     process.stderr.write(`stale scratch purge skipped: ${String(error)}\n`);
     return;
@@ -308,7 +321,9 @@ function purgeStaleScratch(): void {
   const kept: { dir: string; mtimeMs: number }[] = [];
   for (const entry of entries) {
     if (!entry.isDirectory() || !entry.name.startsWith(SCRATCH_PREFIX)) continue;
-    const dir = join(tmpdir(), entry.name);
+    // The entry is a real directory under the real tmp dir, so this is its real path.
+    const dir = join(root, entry.name);
+    if (dir === keep.except) continue;
     let mtimeMs: number;
     try {
       mtimeMs = lstatSync(dir).mtimeMs;
@@ -316,10 +331,22 @@ function purgeStaleScratch(): void {
       process.stderr.write(`stale scratch purge skipped ${dir}: ${String(error)}\n`);
       continue;
     }
-    if (now - mtimeMs > SCRATCH_RETENTION_MS) purge(dir);
+    const age = now - mtimeMs;
+    const stale = age > SCRATCH_RETENTION_MS || (age > PROMPT_DIR_RETENTION_MS && isMintedDir(dir));
+    if (stale) purge(dir);
     else kept.push({ dir, mtimeMs });
   }
-  // No more scratch dirs than the cap means no more finished reviews than it: no record is read.
+  purgeFinishedPastCap(kept, purge);
+}
+
+/** The count: past SCRATCH_KEEP finished reviews the oldest go too. A dir whose record carries no
+ * exit status yet is a review still running, and a dir with no record is a prompt dir a lead may
+ * still launch from; the count neither touches nor counts either. No more scratch dirs than the
+ * cap means no more finished reviews than it: no record is read. */
+function purgeFinishedPastCap(
+  kept: { dir: string; mtimeMs: number }[],
+  purge: (dir: string) => void,
+): void {
   if (kept.length <= SCRATCH_KEEP) return;
 
   kept.sort((a, b) => b.mtimeMs - a.mtimeMs);
@@ -339,14 +366,16 @@ function isFinishedCapture(dir: string): boolean {
   return isRecord(parsed) && "status" in parsed;
 }
 
-/** Mint a private directory for one review's prompt files and print the
+/** Mint a private directory for one review's prompt file and print the
  * section's prompt file path inside it. mkdtemp is atomic, so two callers can
- * never receive the same directory. */
+ * never receive the same directory. The launch removes the directory once it
+ * has read the prompt. One nobody launches goes at the next purge once it is
+ * an hour old. */
 function preparePrompt(section: string): void {
   if (!SECTION_NAME.test(section)) {
     usageError(`prepare: section must match ${SECTION_NAME}, got ${JSON.stringify(section)}`);
   }
-  purgeStaleScratch();
+  purgeStaleScratch({ except: null });
   const dir = mkdtempSync(join(tmpdir(), PROMPT_DIR_PREFIX));
   writeFileSync(join(dir, MINT_MARKER), "");
   process.stdout.write(`${join(dir, `${section}.md`)}\n`);
@@ -355,16 +384,16 @@ function preparePrompt(section: string): void {
 /** A launch accepts only a regular, singly-linked file directly inside a
  * prepare-minted directory (prefix plus marker, and not itself a symlink), so
  * a predictable shared path cannot come back, and no symlink or hard link can
- * alias the launch onto a shared file elsewhere. */
-function requireMintedPrompt(promptFile: string): void {
+ * alias the launch onto a shared file elsewhere. Returns the minted directory,
+ * which the launch removes once it has read the prompt. A refusal here leaves
+ * it, since the caller may still launch the right file from it. */
+function requireMintedPrompt(promptFile: string): string {
   const dir = dirname(promptFile);
   const notMinted = (): never =>
     usageError(
       `prompt file must live in a directory minted by \`run-review.mts prepare <section>\`, got ${promptFile}`,
     );
-  if (!basename(dir).startsWith(PROMPT_DIR_PREFIX) || !existsSync(join(dir, MINT_MARKER))) {
-    notMinted();
-  }
+  if (!isMintedDir(dir)) notMinted();
   let dirStat: ReturnType<typeof lstatSync>;
   let stat: ReturnType<typeof lstatSync>;
   try {
@@ -379,6 +408,7 @@ function requireMintedPrompt(promptFile: string): void {
       `prompt file must be a regular file with a single link in its minted directory, not a symlink or hard link: ${promptFile}`,
     );
   }
+  return dir;
 }
 
 /** --capture is the monitor half of --background: it may consume only the
@@ -587,18 +617,26 @@ function planLaunch(tool: Tool, network: boolean): Launch {
 }
 
 /** A kill of this process reaches the reviewer, so neither it nor its copy
- * outlives the launcher. Installed before the probe and the snapshot: a
- * signal during those synchronous steps is held until they return, by which
- * time the reviewer exists (or its spawn failure is already recorded) and the
- * kill settles it, copy removed and status recorded. Signal listeners do not
- * hold the event loop open, so a finished launcher still exits normally. */
+ * outlives the launcher. Installed first: a signal during the synchronous
+ * steps (the prompt read and the removal of its minted dir, the probe, the
+ * snapshot) is held until they return, by which time the reviewer exists (or
+ * its spawn failure is already recorded) and the kill settles it, copy removed
+ * and status recorded. With no reviewer to forward to (the parent of a
+ * --background launch, a usage error on the way), the launcher ends by the
+ * signal, as it would with no listener. Signal listeners do not hold the event
+ * loop open, so a finished launcher still exits normally. */
 function forwardSignals(): { child: ReturnType<typeof spawn> | null } {
   const holder: { child: ReturnType<typeof spawn> | null } = { child: null };
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
-    process.on(signal, () => {
-      if (holder.child !== null) killTree(holder.child, signal);
-    });
-  }
+  const signals = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
+  const forward = (signal: NodeJS.Signals) => {
+    if (holder.child !== null) {
+      killTree(holder.child, signal);
+      return;
+    }
+    for (const name of signals) process.off(name, forward);
+    process.kill(process.pid, signal);
+  };
+  for (const signal of signals) process.on(signal, forward);
   return holder;
 }
 
@@ -1210,8 +1248,8 @@ function runBackground(
   options: LaunchOptions,
 ): void {
   const scratch = scratchPaths(mkdtempSync(join(tmpdir(), SCRATCH_PREFIX)), tool);
-  // Snapshot the prompt: the caller's file may be edited or deleted before
-  // the detached monitor gets around to reading it.
+  // Snapshot the prompt: the minted file is already gone, so the detached
+  // monitor reads a copy the launch owns.
   const promptSnapshot = join(scratch.dir, "prompt.txt");
   writeFileSync(promptSnapshot, prompt);
   // The launch record is what lets the monitor's --capture prove its
@@ -1484,6 +1522,34 @@ function readPrompt(promptFile: string): string {
   return prompt;
 }
 
+/** The prompt from its minted directory, which goes with the read, however the read ends. Nothing
+ * needs the directory once the text is in memory: a --background monitor reads the snapshot beside
+ * its capture. Nothing else removed it, and launched prompt dirs piled up under the tmp dir. */
+function consumeMintedPrompt(promptFile: string): string {
+  const dir = requireMintedPrompt(promptFile);
+  try {
+    return readPrompt(promptFile);
+  } finally {
+    removeTree(dir, (line) => process.stderr.write(`${line}\n`));
+  }
+}
+
+/** The monitor's prompt: the snapshot beside its launch record, which the capture dir owns and keeps. */
+function snapshotPrompt(tool: Tool, promptFile: string, captureDir: string): string {
+  requireCaptureProvenance(tool, promptFile, captureDir);
+  return readPrompt(promptFile);
+}
+
+/** The real path of the directory holding the prompt this launch was asked to read, which the sweep
+ * spares, or null where that directory cannot be resolved and the launch will fail on the read. */
+function ownPromptDir(promptFile: string): string | null {
+  try {
+    return realpathSync(dirname(promptFile));
+  } catch {
+    return null;
+  }
+}
+
 /** How the CLI reviewer gets its prompt; an ACP reviewer gets it in the request and has no delivery. */
 function deliveryFor(tool: Tool, fullPrompt: string): Delivery | null {
   return tool === "copilot" ? argvDelivery(tool, fullPrompt) : null;
@@ -1523,7 +1589,7 @@ function runInThisProcess(
     options.captureDir ?? mkdtempSync(join(tmpdir(), SCRATCH_PREFIX)),
     tool,
   );
-  // The snapshot lives and dies with the capture; the caller's own prompt file stays theirs.
+  // The snapshot lives and dies with the capture; the minted prompt file is already gone.
   const fullPrompt = reviewPrompt(prompt, launch, rules.criteria);
   const promptSnapshot = join(scratch.dir, "prompt.txt");
   writeFileSync(promptSnapshot, fullPrompt);
@@ -1539,11 +1605,19 @@ function runInThisProcess(
 }
 
 function launchCommand(tool: Tool, args: string[]): void {
+  // Every process forwards its kill to the reviewer it is about to launch,
+  // listening from here so the prompt read, the probe, and the snapshot
+  // below are covered too; with no reviewer yet, the signal ends the launcher.
+  const forwarded = forwardSignals();
   const options = launchOptions(args);
   const { background, captureDir, criteriaSpec, network, promptFile } = options;
-  if (captureDir === null) requireMintedPrompt(promptFile);
-  else requireCaptureProvenance(tool, promptFile, captureDir);
-  const prompt = readPrompt(promptFile);
+  // Swept once the flags parse, ahead of anything that can refuse the launch, so every launch
+  // sweeps whatever it exits with; the dir of the prompt it was asked to read is never swept.
+  purgeStaleScratch({ except: ownPromptDir(promptFile) });
+  const prompt =
+    captureDir === null
+      ? consumeMintedPrompt(promptFile)
+      : snapshotPrompt(tool, promptFile, captureDir);
   // Selected in the parent of a --background launch too, so an unknown name, or a CODEX_CONFIG the adapter would
   // die on, is its usage error.
   const rules: Rules = {
@@ -1552,22 +1626,16 @@ function launchCommand(tool: Tool, args: string[]): void {
     codexConfig: tool === "codex" ? codexConfig() : null,
   };
 
-  // The parent of a --background launch runs no reviewer; every other
-  // process forwards its kill to the one it is about to launch, listening
-  // from here so the probe and the snapshot below are covered too.
-  const forwarded = background ? null : forwardSignals();
   // Settled in every process, parent and monitor alike, so a --background
   // launch outside a repository is the parent's usage error, not a monitor
   // that dies silently with the record left pending.
   const launch = planLaunch(tool, network);
-  if (captureDir === null) purgeStaleScratch();
   if (background) {
     runBackground(tool, launch, prompt, rules, options);
     return;
   }
 
-  const child = runInThisProcess(tool, launch, options, prompt, rules);
-  if (forwarded !== null) forwarded.child = child;
+  forwarded.child = runInThisProcess(tool, launch, options, prompt, rules);
 }
 
 function main(): void {

@@ -75,12 +75,11 @@ git(repo, "commit", "-q", "-m", "init");
 writeFileSync(join(repo, "a.txt"), "two\n");
 git(repo, "add", "a.txt");
 
-const promptFile = harness.mintPrompt("copy-mode", PROMPT);
-
-/** One launch from the fixture repository, the stub playing the tool's turn, with the prompt the stub received. */
+/** One launch from the fixture repository, the stub playing the tool's turn, with the prompt the stub received.
+ * Each launch gets its own minted prompt: the launcher removes the dir it accepted once it has read the prompt. */
 function launch(tool: AcpTool, flags: readonly string[], env: Record<string, string> = {}) {
   const r = harness.launch({
-    args: [tool, promptFile, ...flags],
+    args: [tool, harness.mintPrompt("copy-mode", PROMPT), ...flags],
     env,
     cwd: repo,
     scenario: SCENARIOS[tool],

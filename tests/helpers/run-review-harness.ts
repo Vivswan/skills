@@ -118,7 +118,8 @@ export interface RunReviewHarness {
   /** Removes `dir` after the suite, as the minted prompt dirs are; for a dir a case makes beside them. */
   sweepAfterSuite(dir: string): void;
 
-  /** A prompt file that reaches a launch: `prepare` mints its directory, and `content` is written into it. */
+  /** A prompt file that reaches a launch: `prepare` mints its directory, and `content` is written into it.
+   * One per launch: the launcher removes the minted dir it accepted once it has read the prompt. */
   mintPrompt(section: string, content: string): string;
 
   /** One launch of the script with the stubs on PATH, the stub's off-script lines asserted empty. */
