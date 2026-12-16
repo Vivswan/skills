@@ -12,15 +12,20 @@ Why: an instance fix leaves the failure class alive, so the same toil returns on
 
 How to apply:
 
-- When a failure passes the judgment of the `/never-twice` skill's floor, pause the point fix and ask what mechanism would make the whole class impossible or self-healing. Candidates: a workflow that repairs it automatically, a test or tripwire that fails at the source, a type that forbids the state, a generator that derives the repeated artifact.
-- Prefer the mechanism even when it costs more than the point fix.
-- Still apply the point fix when something is bleeding, but do not stop there.
+- **When a failure passes the judgment of the `/never-twice` skill's floor,** pause the point fix and ask what mechanism would make the whole class impossible or self-healing.
+  - Candidates: a workflow that repairs it automatically, a test or tripwire that fails at the source, a type that forbids the state, a generator that derives the repeated artifact.
+- **Prefer the mechanism** even when it costs more than the point fix.
+- **Still apply the point fix** when something is bleeding, but do not stop there.
 
 ### Guard what passes the floor
 
 The judgment of the `/never-twice` skill's floor, not a second occurrence, decides when this applies. Once a failure passes it:
 
-- **Take the highest reachable rung now, within the task's scope**: a type or structure that makes the state impossible, else a test, tripwire, or pipeline fix, else a written rule, recorded as debt unless the `/never-twice` ladder lands it there by design (its rule of absence). Do not wait for a second occurrence; one is evidence for the judgment, not a trigger.
+- **Take the highest reachable rung now, within the task's scope:**
+  - A type or structure that makes the state impossible.
+  - Else a test, tripwire, or pipeline fix.
+  - Else a written rule, recorded as debt unless the `/never-twice` ladder lands it there by design (its rule of absence).
+  - Do not wait for a second occurrence; one is evidence for the judgment, not a trigger.
 - **Put the guard where the condition lives,** as the `/never-twice` floor's constraint says; its own pipeline or process carries the check.
 
 When the fix is outside your reach (another repository, CI you cannot edit, a process the user owns), propose it concretely. Name the pipeline that needs fixing and how to fix it, rather than silently absorbing the recurrence.
@@ -42,11 +47,15 @@ How to apply:
 
 Canonical case: one page grew THREE independent problem-band renderers across three waves of work (blocking bands, a usage band, an over-budget paint). Each was locally correct, so the page ended with three visibly different answers to "how does an error look". The concept (a severity band) had no single pipeline, so drift was structural rather than accidental.
 
-- When one concept (a presentation vocabulary, a parse, a classification) is implemented by multiple independent sites, consolidate onto one pipeline with the variation as its parameter. GUARD it (a registry test, a compiled-output assertion) so a new variant cannot be minted beside it.
-- The mandatory unification target is the concept's whole pipeline: what must agree, agrees through one pipeline with a guard.
-- Below that level, sharing any given function is a per-function judgment with no mechanical rule. Share when sharing is easy and uncomplicating (or when consistency is itself the point), and duplicate when a shared helper would accrete flags as its callers diverge. Not-DRY sometimes makes growth simpler than DRY.
-- Only unify where divergence is user-visible or correctness-relevant. Incidental duplication that is clearer duplicated stays duplicated, and deliberate test oracles exist precisely to disagree.
-- The unified pipeline itself follows `/no-invalid-states`: a discriminated union over the variants, not a flag soup a caller can set wrong. A "one pipeline" whose inputs can express nonsense states has traded N drift sites for one corruption site.
+- **One pipeline per concept:** when one concept (a presentation vocabulary, a parse, a classification) is implemented by multiple independent sites, consolidate onto one pipeline with the variation as its parameter.
+  - GUARD it (a registry test, a compiled-output assertion) so a new variant cannot be minted beside it.
+- **The mandatory unification target is the concept's whole pipeline:** what must agree, agrees through one pipeline with a guard.
+- **Below that level, sharing any given function is a per-function judgment** with no mechanical rule.
+  - Share when sharing is easy and uncomplicating (or when consistency is itself the point), and duplicate when a shared helper would accrete flags as its callers diverge.
+  - Not-DRY sometimes makes growth simpler than DRY.
+- **Only unify where divergence is user-visible or correctness-relevant.** Incidental duplication that is clearer duplicated stays duplicated, and deliberate test oracles exist precisely to disagree.
+- **The unified pipeline itself follows `/no-invalid-states`:** a discriminated union over the variants, not a flag soup a caller can set wrong.
+  - A "one pipeline" whose inputs can express nonsense states has traded N drift sites for one corruption site.
 
 ## Retry With Exponential Backoff and a Cap
 
@@ -75,16 +84,19 @@ Future maintainability, adaptability, and code quality outweigh effort and diff 
 
 How to apply:
 
-- When two approaches differ in effort but the harder one is cleaner, more reusable, or more maintainable, take the harder one without being asked. Never preserve a workaround to keep a diff small.
-- When a constraint (linter, parser, legacy helper) forces awkward code, treat the constraint as the thing to fix. "Non-blocking" structural review findings get fixed, not filed.
-- Prefer extracting or unifying duplicated logic over adding a parallel copy.
-- Derive vocabularies and registries from existing sources of truth rather than hand-maintained lists.
-- Design pure, dependency-free cores with injectable environments. Use versioned formats for external contracts.
-- Enforce invariants in the type system instead of repeated runtime checks (the `/no-invalid-states` skill: parse, don't validate, and make illegal states unrepresentable).
-- A larger refactor never licenses gratuitous complexity: delete old paths outright rather than keeping shims or dual code paths, and simplify what you touch.
-- A big refactor is always better than a fix done the wrong way. A wrong-shaped fix compounds into tech debt that a later, larger cleanup must pay for.
-- Use assertions to pin invariants the type system cannot carry: asserting an invariant at the boundary removes the downstream edge-case handling for states that can no longer occur.
-- When an action is hard to undo (deletions, published or external actions, architecture lock-ins), stop and consult the user first, even mid-task.
+- **Take the cleaner solution:**
+  - When two approaches differ in effort but the harder one is cleaner, more reusable, or more maintainable, take the harder one without being asked. Never preserve a workaround to keep a diff small.
+  - When a constraint (linter, parser, legacy helper) forces awkward code, treat the constraint as the thing to fix. "Non-blocking" structural review findings get fixed, not filed.
+  - A larger refactor never licenses gratuitous complexity: delete old paths outright rather than keeping shims or dual code paths, and simplify what you touch.
+  - A big refactor is always better than a fix done the wrong way. A wrong-shaped fix compounds into tech debt that a later, larger cleanup must pay for.
+- **Design to absorb change:**
+  - Prefer extracting or unifying duplicated logic over adding a parallel copy.
+  - Derive vocabularies and registries from existing sources of truth rather than hand-maintained lists.
+  - Design pure, dependency-free cores with injectable environments. Use versioned formats for external contracts.
+- **Pin the invariants:**
+  - Enforce invariants in the type system instead of repeated runtime checks (the `/no-invalid-states` skill: parse, don't validate, and make illegal states unrepresentable).
+  - Use assertions to pin invariants the type system cannot carry: asserting an invariant at the boundary removes the downstream edge-case handling for states that can no longer occur.
+- **When an action is hard to undo** (deletions, published or external actions, architecture lock-ins), stop and consult the user first, even mid-task.
 
 ## Prefer a Library Over Hand-Rolling
 
@@ -99,16 +111,26 @@ A good library is maintained (a release or a merged fix within the year), licens
 
 How to apply:
 
-- Before writing a parser, a fetcher, a schema, a format converter, a retry or backoff loop, a lock or serializer, a date or zone helper, a static scanner, or CLI plumbing, search for the package that does it. The search takes minutes and the maintenance it saves lasts years.
-- The search is recorded where the change is described (the brief, then the PR body or the landing report): the library used, or what was searched and why nothing fits.
-- A tool already present in the repository counts as the library: a lint rule engine's restricted-syntax rule in place of a hand-written AST scanner, a linter already in the job in place of a second checker, a framework's built-in search in place of a custom one.
-- Already present means a declared direct dependency or the repository's own code. A transitive dependency is not already there, and a library's private module never is. Specimen: six library findings in one review wave stood on a transitive dependency or a private module, and all six were declined.
-- A skill's scripts are the agent's instruments: they are called at their installed path and are never copied into a repository. A check the repository needs is a published package or the repository's own code. Specimen: a docs probe script and its test, copied from a skill into a repository and wired into its check command, removed.
-- The rule covers code a change adds, moves, touches, reuses, or depends on, not only code it adds. A moved or reused helper is reviewed as if new. A change routed through a hand-rolled loop asks whether the loop should exist.
-- A confirmed library candidate is done in the change or filed as a follow-up task (an issue, ticket, or task list). It is never filed as "recorded, not built". A large library or an unclear fit asks the owner first, next bullet, and the task follows their answer.
-- A large library, or a fit that is unclear (it does most of the job, or it does the job a different way), is a question to the user or repository owner before the work, with the library named. The user or repository owner decides, never an agent. Dependency weight is not a reason to keep hand-rolled code.
-- The one exception: a library that needs a runtime or API the repository has dropped is not a fit, however good. Specimen: a dependency graph tool that requires the TypeScript compiler API is not a fit for a repository pinned to a TypeScript that no longer ships one. The hand-rolled parser walk stays, and the reason is recorded where the walk lives.
-- At review, a reviewer treats hand-rolled code whose whole job a good library does as a finding that names the library. A finding that names no library is a style opinion.
+- **The search:**
+  - Before writing a parser, a fetcher, a schema, a format converter, a retry or backoff loop, a lock or serializer, a date or zone helper, a static scanner, or CLI plumbing, search for the package that does it. The search takes minutes and the maintenance it saves lasts years.
+  - The search is recorded where the change is described (the brief, then the PR body or the landing report): the library used, or what was searched and why nothing fits.
+- **What counts as the library:**
+  - A tool already present in the repository counts as the library: a lint rule engine's restricted-syntax rule in place of a hand-written AST scanner, a linter already in the job in place of a second checker, a framework's built-in search in place of a custom one.
+  - Already present means a declared direct dependency or the repository's own code. A transitive dependency is not already there, and a library's private module never is.
+  - Specimen: six library findings in one review wave stood on a transitive dependency or a private module, and all six were declined.
+  - A skill's scripts are the agent's instruments: they are called at their installed path and are never copied into a repository. A check the repository needs is a published package or the repository's own code.
+  - Specimen: a docs probe script and its test, copied from a skill into a repository and wired into its check command, removed.
+- **What the rule covers:**
+  - The rule covers code a change adds, moves, touches, reuses, or depends on, not only code it adds. A moved or reused helper is reviewed as if new.
+  - A change routed through a hand-rolled loop asks whether the loop should exist.
+- **Deciding on a library candidate:**
+  - A confirmed library candidate is done in the change or filed as a follow-up task (an issue, ticket, or task list). It is never filed as "recorded, not built".
+  - A large library or an unclear fit asks the owner first, next bullet, and the task follows their answer.
+  - A large library, or a fit that is unclear (it does most of the job, or it does the job a different way), is a question to the user or repository owner before the work, with the library named. The user or repository owner decides, never an agent.
+  - Dependency weight is not a reason to keep hand-rolled code.
+  - The one exception: a library that needs a runtime or API the repository has dropped is not a fit, however good.
+  - Specimen: a dependency graph tool that requires the TypeScript compiler API is not a fit for a repository pinned to a TypeScript that no longer ships one. The hand-rolled parser walk stays, and the reason is recorded where the walk lives.
+- **At review:** a reviewer treats hand-rolled code whose whole job a good library does as a finding that names the library. A finding that names no library is a style opinion.
 
 ## Heal at the Boundary, or Refuse There
 

@@ -14,27 +14,36 @@ The reviewer's phrasing that set this rule: _"Please make sure to write few but 
 
 Delete or fold these:
 
-- **`assert result.shape == (3, 4)` and nothing else:** passes for any wrong values of the right shape.
-- **`assert isinstance(x, Foo)` and nothing else:** the constructor already guaranteed that.
-- **`assert grad is not None`:** existence is not correctness; if there is no custom gradient, delete the test.
-- **`assert output.dtype == dtype` as its own test:** assert it inside the test that checks the values.
+- **A partial assertion as the whole test:**
+  - **`assert result.shape == (3, 4)` and nothing else:** passes for any wrong values of the right shape.
+  - **`assert isinstance(x, Foo)` and nothing else:** the constructor already guaranteed that.
+  - **`assert grad is not None`:** existence is not correctness; if there is no custom gradient, delete the test.
+  - **`assert output.dtype == dtype` as its own test:** assert it inside the test that checks the values.
 - **Five tests differing only in an input value:** one parametrized case list.
-- **`expect(job.needs).toEqual(["lint", "test"])` after reading the workflow that says so:** restates the source; it changes in the same commit, so nothing drifts under it.
+- **Tests that restate the source:**
+  - **`expect(job.needs).toEqual(["lint", "test"])` after reading the workflow that says so:** restates the source; it changes in the same commit, so nothing drifts under it.
+  - **`expect(parseToml(shippedCargoToml).lints.clippy).toEqual({ ... })`:** the shipped file is the source; a data file is not external because it is not code.
+  - **`expect(pkg.scripts.lint).toMatch(/biome/)`:** the repository shows which tool it uses by using it; the test restates that.
 - **`expect(DEFAULT_HOME).toBe("~/.local/share/app")`:** the constant is the source of the value; the test restates it and grows with every new constant.
-- **`expect(parseToml(shippedCargoToml).lints.clippy).toEqual({ ... })`:** the shipped file is the source; a data file is not external because it is not code.
-- **A test of what a README, an AGENTS.md, or a skill page says:** a documentation page gets no test; a shape gate stays: a word cap, a link check, a page pinned to the source it mirrors (a catalog to its folder, the README skill list to the skill folders).
-- **`expect(pkg.scripts.lint).toMatch(/biome/)`:** the repository shows which tool it uses by using it; the test restates that.
+- **A test of what a README, an AGENTS.md, or a skill page says:** a documentation page gets no test.
+  - A shape gate stays: a word cap, a link check, a page pinned to the source it mirrors (a catalog to its folder, the README skill list to the skill folders).
 - **`expect(workflow).not.toContain("npm")` to forbid a tool:** a rule of absence has no test: the check names the tool and reads as using it (`/never-twice`).
 
 A shape or dtype claim is not forbidden. It is forbidden _as the whole test_. Move it into the correctness test that also compares values.
 
 ## What strong looks like
 
-- **Assert the whole outcome.** Compare the entire returned dict, the entire frame, the full selection, not one key. A test that ignores a column cannot catch a regression in it.
+- **Assert the whole outcome.**
+  - Compare the entire returned dict, the entire frame, the full selection, not one key.
+  - A test that ignores a column cannot catch a regression in it.
 - **Parametrize the axis that varies.** When hand-written cases differ only along one input axis, one case list replaces five near-identical functions.
-- **Name each case.** Give each case an identifier and, where the reason is not obvious from the values, a reason string in the assertion message. A failure then names the case and the next reader knows why it exists.
+- **Name each case.**
+  - Give each case an identifier and, where the reason is not obvious from the values, a reason string in the assertion message.
+  - A failure then names the case and the next reader knows why it exists.
 - **Reuse the repo's existing harness.** If there is already a comparison helper for the thing being tested, use it rather than hand-rolling the plumbing.
-- **Give a shared outcome shape one helper.** When several tests check the same shape (exit code plus complete output, or error class plus message), a small helper that asserts the whole shape makes strength the default for the next test. A pointwise fix to one test invites the next weak one.
+- **Give a shared outcome shape one helper.**
+  - When several tests check the same shape (exit code plus complete output, or error class plus message), a small helper that asserts the whole shape makes strength the default for the next test.
+  - A pointwise fix to one test invites the next weak one.
 
 Observed: every one of 16 files got the same partial-assertion finding at one landing gate, and three of them independently wrote the same helper.
 
@@ -133,7 +142,9 @@ A fixture is written by hand, never recorded from real data: not from logs, sess
 
 - **Write the values.** Pick round or obviously invented figures that exercise the code paths, and say in the fixture's name or first line that the data is synthetic.
 - **No provenance comment that names real data.** A comment saying the values were measured from the author's real usage is a finding whose fix is a hand-written fixture, not a deleted comment.
-- **A count about the author's own data comes from a synthetic scratch corpus.** A PR body or brief that needs a figure about usage (how much, how often, what share) generates it from data the author wrote, and says so. The deletion census above is different: it counts occurrences in the repository and stays real.
+- **A count about the author's own data comes from a synthetic scratch corpus.**
+  - A PR body or brief that needs a figure about usage (how much, how often, what share) generates it from data the author wrote, and says so.
+  - The deletion census above is different: it counts occurrences in the repository and stays real.
 - **A tool that measures real data writes outside the repository.** It takes an explicit output path, has no default, and refuses a path inside the repository it runs from:
 
 ```ts
@@ -169,12 +180,19 @@ This catches the two ways a control goes vacuous: an assertion that holds regard
 
 Specimens, both caught this way:
 
-- A floor test asserting `harmless >= 40` passed under `Balanced` allocation too, which gives ~100, so it did not discriminate the rule it was written for. The fix was asserting a band (`40 <= harmless <= 60`) that fails under both `Proportional` and `Balanced`.
-- A propagation test asserted that a flag reached a loader, but the test passed the flag in itself. It would have passed with the propagation removed.
+- **A floor test asserting `harmless >= 40`** passed under `Balanced` allocation too, which gives ~100, so it did not discriminate the rule it was written for.
+  - The fix was asserting a band (`40 <= harmless <= 60`) that fails under both `Proportional` and `Balanced`.
+- **A propagation test** asserted that a flag reached a loader, but the test passed the flag in itself. It would have passed with the propagation removed.
 
 ## Boundaries
 
-- **Distinct scenarios are not duplicates.** Five tests that look alike but cover five different short-circuit paths stay five tests, because folding them behind a setup callable hides what each one covers. Fold on _shared shape with a varying value_, not on superficial resemblance.
+- **Distinct scenarios are not duplicates.**
+  - Five tests that look alike but cover five different short-circuit paths stay five tests, because folding them behind a setup callable hides what each one covers.
+  - Fold on _shared shape with a varying value_, not on superficial resemblance.
 - **Parametrized case count is not test count.** The rule targets weak assertions and duplicated functions, not the number of cases a table drives.
-- **Whole outcome means the outcome under test.** Pin the full result the test exists to check, not every incidental detail around it. A snapshot of unrelated fields is brittle, not strong.
-- **Dropped coverage needs a successor or a recorded reason.** If consolidation drops a path, either a remaining test still covers that failure class, or the change says which path was cut and why (the `/never-twice` rule on deleting a guard). Never let the count improve quietly.
+- **Whole outcome means the outcome under test.**
+  - Pin the full result the test exists to check, not every incidental detail around it.
+  - A snapshot of unrelated fields is brittle, not strong.
+- **Dropped coverage needs a successor or a recorded reason.**
+  - If consolidation drops a path, either a remaining test still covers that failure class, or the change says which path was cut and why (the `/never-twice` rule on deleting a guard).
+  - Never let the count improve quietly.

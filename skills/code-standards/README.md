@@ -2,22 +2,25 @@
 
 `/code-standards` packages standards for maintainable code and the artifacts around it, each with a concrete specimen:
 
-- systemic fixes over instance patches
-- guard tests for recurring problems
-- a minimum strength standard every test clears
-- general-purpose over special-case
-- retry with exponential backoff and a cap, never a fixed wait
-- maintainability over effort
-- a library over hand-rolling, the reviewer naming the library
-- comments that carry only what the code cannot show: tell first, then show
-- heal what the tool owns at the boundary when one repair exists, refuse there otherwise
-- code that reads beautifully, top to bottom: constants first, define before use, one concept per function, with the lint floor per language
-- no barrel files or pass-through functions
-- no planning references in code
-- lean AGENTS.md files
-- content-only commit messages
-- hooks that check and fail, or check, write the fix, and fail; nothing else
-- no text blobs (the shape rules live in `/working-text`)
+- **Design:**
+  - systemic fixes over instance patches
+  - guard tests for recurring problems
+  - general-purpose over special-case
+  - retry with exponential backoff and a cap, never a fixed wait
+  - maintainability over effort
+  - a library over hand-rolling, the reviewer naming the library
+  - heal what the tool owns at the boundary when one repair exists, refuse there otherwise
+- **Tests:** a minimum strength standard every test clears
+- **Comments:**
+  - comments that carry only what the code cannot show: tell first, then show
+  - no planning references in code
+- **Shape:** code that reads beautifully, top to bottom: constants first, define before use, one concept per function, with the lint floor per language
+- **Structure:** no barrel files or pass-through functions
+- **Artifacts:**
+  - lean AGENTS.md files
+  - content-only commit messages
+  - hooks that check and fail, or check, write the fix, and fail; nothing else
+- **Text:** no text blobs (the shape rules live in `/working-text`)
 
 It doubles as a review-criteria companion: when installed alongside [`/rubber-duck-review`](../rubber-duck-review/), its `## Review Criteria` section is folded into the reviewer prompt automatically.
 

@@ -19,13 +19,25 @@ Never a comment: what the code does, its types, its control flow, its history, t
 ## Tell first, then show
 
 - **The tell.** One or two sentences say what the code cannot show. That is the whole comment when nothing more is needed.
-- **One fact per sentence, one sentence per line** (a long sentence wraps). A reason rides with its fact once (`X, so Y`, `Y because X`). A second link, another `so`, a `because` after it, or a semicolon, is a chain: split it into lines, or cut it. Unsure whether to split or cut: cut.
-- **The show.** A block follows only when it shows the fact faster: an arrow flow for a sequence (`re-derive -> read credentials -> re-derive again -> must match`), aligned rows for facts that share a shape (`input  -> outcome`). Nothing else is mandated.
-- **Combine as the spot needs.** A blank comment line separates groups when there are more than a tell and its block. One carrier per point: rows followed by prose re-explaining them mean the rows failed.
-- **Uniform shape is the wall.** A paragraph fails, and so does every fact as its own line with nothing shown, however true each line is. The tell is one or two sentences, and past that a fact is shown or cut.
+- **One fact per sentence, one sentence per line** (a long sentence wraps).
+  - A reason rides with its fact once (`X, so Y`, `Y because X`).
+  - A second link, another `so`, a `because` after it, or a semicolon, is a chain: split it into lines, or cut it.
+  - Unsure whether to split or cut: cut.
+- **The show.** A block follows only when it shows the fact faster.
+  - An arrow flow for a sequence (`re-derive -> read credentials -> re-derive again -> must match`).
+  - Aligned rows for facts that share a shape (`input  -> outcome`).
+  - Nothing else is mandated.
+- **Combine as the spot needs.**
+  - A blank comment line separates groups when there are more than a tell and its block.
+  - One carrier per point: rows followed by prose re-explaining them mean the rows failed.
+- **Uniform shape is the wall.**
+  - A paragraph fails, and so does every fact as its own line with nothing shown, however true each line is.
+  - The tell is one or two sentences, and past that a fact is shown or cut.
 - **A paragraph that has grown** holds narration (delete it) or a workaround defense (fix the code, not the comment).
 - **No limits here:** length and width caps, where a repository has them, belong to its own lint or file-size check, not to this rule.
-- **Never pack prose to fit a cap.** A wall under the cap is worse than the original, and a marker on a packed block is the worst of both. Cut honestly, and a block still over the cap after that is reported to the user, or to the lead agent when one briefed you.
+- **Never pack prose to fit a cap.**
+  - A wall under the cap is worse than the original, and a marker on a packed block is the worst of both.
+  - Cut honestly, and a block still over the cap after that is reported to the user, or to the lead agent when one briefed you.
 
 ## On a variable, field, or constant
 
@@ -87,12 +99,16 @@ The same file's constants block had a five-line comment over three constants, a 
 
 ## Combinations
 
-The carrier follows the fact at that spot. Real-shaped examples, tell first in each:
+The carrier follows the fact at that spot. Real-shaped examples, tell first in each.
+
+**A quoted literal with an arrow note,** when the comment explains a log line or wire format the code matches.
 
 ```ts
 // The report is built before any request fails, so the last line is the one still waiting.
 //   Fetching from:: "https://<host>/v1/model/info"    <- last line, no answer yet
 ```
+
+**A value example,** for a transformation or a threshold change.
 
 ```ts
 // Servers send the model list in three spellings.
@@ -100,10 +116,14 @@ The carrier follows the fact at that spot. Real-shaped examples, tell first in e
 //   "GPT-4o", "gpt_4o", "gpt-4o " -> "gpt-4o"
 ```
 
+**A pointer,** for a cross-file invariant. The other file holds the detail, so nothing is restated.
+
 ```ts
 // template/scripts/self-build.mts owns this block.
 // scripts/smoke-checks.mts holds every skill script's copy equal to it.
 ```
+
+**Inputs with outcomes,** for a guard with several motivating inputs.
 
 ```ts
 // Registration replies arrived in all of these shapes in one week, so the guard names each.
@@ -112,9 +132,13 @@ The carrier follows the fact at that spot. Real-shaped examples, tell first in e
 //   {models: []}  -> empty on purpose, clear the list
 ```
 
+**The tell alone,** when one sentence is the whole comment.
+
 ```ts
 // Lowercase before comparing: GitHub returns SUCCESS, the fixtures use success.
 ```
+
+**A flow with a closing sentence,** when a guarantee holds after the sequence.
 
 ```ts
 // The editor's definition may be stale, so credentials attach only to a freshly derived one.
@@ -122,20 +146,14 @@ The carrier follows the fact at that spot. Real-shaped examples, tell first in e
 // Guaranteed after that: same label, same endpoint, same origin.
 ```
 
+**A `SAFETY:` tell on an unsafe block:** the invariant the operation depends on and the line that established it. The safe-API rule for the block itself is the `/no-invalid-states` skill's Rust reference.
+
 ```rust
 let slot = self.ptr.wrapping_add(self.len);
 // SAFETY: the grow above leaves len < cap, so slot is inside the buffer this
 // struct owns and no value is stored there yet.
 unsafe { slot.write(value) };
 ```
-
-- A quoted literal with an arrow note, when the comment explains a log line or wire format the code matches.
-- A value example, for a transformation or a threshold change.
-- A pointer, for a cross-file invariant. The other file holds the detail, so nothing is restated.
-- Inputs with outcomes, for a guard with several motivating inputs.
-- The tell alone, when one sentence is the whole comment.
-- A flow with a closing sentence, when a guarantee holds after the sequence.
-- A `SAFETY:` tell on an unsafe block: the invariant the operation depends on and the line that established it. The safe-API rule for the block itself is the `/no-invalid-states` skill's Rust reference.
 
 ## The test
 
@@ -262,11 +280,14 @@ Comments describe purpose and constraints, not where the code came from. Commit 
 
 ## How to apply
 
-- **Run the two-question test** before writing a comment and before keeping one you meet.
-- **Shape every comment you keep:** tell, one fact per sentence, then show only when a block is faster.
-- **On a variable, field, or constant:** one line above it, and the record or block commented throughout or not at all.
-- **Between entries (list items, fields, cases):** a comment gets a blank line before it, so it opens the entry below instead of trailing the one above. First ask whether the comment is needed at all.
-- **Redesign around a defended hack.** Treat any multi-line comment defending a hack, special case, or fragile assumption as a signal to redesign that code until the comment becomes unnecessary.
+- **Writing or keeping a comment:**
+  - **Run the two-question test** before writing a comment and before keeping one you meet.
+  - **Shape every comment you keep:** tell, one fact per sentence, then show only when a block is faster.
+  - **On a variable, field, or constant:** one line above it, and the record or block commented throughout or not at all.
+  - **Between entries (list items, fields, cases):** a comment gets a blank line before it, so it opens the entry below instead of trailing the one above. First ask whether the comment is needed at all.
+  - **Redesign around a defended hack.** Treat any multi-line comment defending a hack, special case, or fragile assumption as a signal to redesign that code until the comment becomes unnecessary.
 - **Run these checks explicitly** in every pre-commit review pass (see the `/rubber-duck-review` skill).
-- **Hand a subagent that writes or sweeps comments this file** and the SKILL.md section by path, and tell it to read both first. Never a paraphrase: a briefing agent's paraphrase is where the rule inverts. One such paraphrase read "prefer one dense paragraph over bullets", and six agents produced packed walls of text with markers on top.
+- **Hand a subagent that writes or sweeps comments this file** and the SKILL.md section by path, and tell it to read both first.
+  - Never a paraphrase: a briefing agent's paraphrase is where the rule inverts.
+  - One such paraphrase read "prefer one dense paragraph over bullets", and six agents produced packed walls of text with markers on top.
 - **When sweeping a whole repo,** skip generated files and symlinked files.
