@@ -10,11 +10,20 @@ metadata:
 
 Codex only. The desktop app bundles a Chrome plugin that drives any Chromium browser through the ChatGPT extension. Two things break it, and the vendor skill covers neither:
 
-| Symptom                                                                                                         | Cause                                                                                                                                             | Fix                                                                               |
-| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `Codex auth token is unavailable` after the extension was discovered                                            | `config.toml` sets a custom `model_provider`; the browser helper launches `codex app-server` and inherits it, so the ChatGPT sign-in is invisible | Preflight installs a launcher that overrides the provider for that one subprocess |
-| Extension found yesterday, missing or erroring today                                                            | The desktop app updated; `~/.codex/plugins/cache/openai-bundled/chrome` still points at the old bundle                                            | Preflight re-syncs the cache and the trust hashes to the installed app            |
-| User asked for a Chromium browser other than Chrome or Edge (Brave, Vivaldi, Opera) and the agent picked Chrome | The vendor skill only names `chrome` and `edge`; other families need a `list()` match                                                             | Select by `family` (below)                                                        |
+`Codex auth token is unavailable` after the extension was discovered:
+
+- **Cause:** `config.toml` sets a custom `model_provider`. The browser helper launches `codex app-server` and inherits it, so the ChatGPT sign-in is invisible.
+- **Fix:** the preflight installs a launcher that overrides the provider for that one subprocess.
+
+Extension found yesterday, missing or erroring today:
+
+- **Cause:** the desktop app updated. `~/.codex/plugins/cache/openai-bundled/chrome` still points at the old bundle.
+- **Fix:** the preflight re-syncs the cache and the trust hashes to the installed app.
+
+User asked for a Chromium browser other than Chrome or Edge (Brave, Vivaldi, Opera) and the agent picked Chrome:
+
+- **Cause:** the vendor skill only names `chrome` and `edge`. Other families need a `list()` match.
+- **Fix:** select by `family` (below).
 
 The installed Chrome plugin's own skill (`skills/control-chrome/SKILL.md` inside the app bundle) stays the authority for browser APIs. This skill owns local setup, recovery, and browser-family selection.
 
@@ -50,10 +59,14 @@ A failure names the missing file or stale setting and exits 1. A missing `config
 
 What it changes, and nothing else (`<home>` is the codex home):
 
-- `<home>/plugins/cache/openai-bundled/chrome`: every existing pinned version entry, the current version's entry, and the `latest` link follow the installed app bundle. `<home>/plugins/cache/openai-bundled/browser`: the current version's companion copy and its `latest` link only. Replaced stale copies move to `<home>/plugin-rollbacks/`.
-- `<home>/config.toml`, under `[mcp_servers.node_repl.env]`: `CODEX_CLI_PATH`, the app version, and the trusted code paths. Under `[shell_environment_policy.set]`: the `browser-client.mjs` hash. Each value must already be assigned there. The edit is parse-verified to change nothing else.
-- `<home>/scripts/browser-codex`: a generated launcher. Only its `app-server` subcommand gets `-c 'model_provider="openai"'`. Every other subcommand passes through unchanged. The main provider, `CODEX_HOME`, and credentials are untouched.
-- Each `<home>/hosts/<host>/`: its own `plugins/cache/openai-bundled/browser` companion cache, and, where it has a `config.toml`, the same config edits plus its own `scripts/browser-codex`. The Chrome cache is global only.
+- **`<home>/plugins/cache/openai-bundled/chrome`:** every existing pinned version entry, the current version's entry, and the `latest` link follow the installed app bundle.
+- **`<home>/plugins/cache/openai-bundled/browser`:** the current version's companion copy and its `latest` link only.
+- **`<home>/plugin-rollbacks/`:** where replaced stale copies move.
+- **`<home>/config.toml`, under `[mcp_servers.node_repl.env]`:** `CODEX_CLI_PATH`, the app version, and the trusted code paths.
+- **`<home>/config.toml`, under `[shell_environment_policy.set]`:** the `browser-client.mjs` hash.
+- **Both config edits:** each value must already be assigned there. The edit is parse-verified to change nothing else.
+- **`<home>/scripts/browser-codex`:** a generated launcher whose `app-server` subcommand alone gets `-c 'model_provider="openai"'`, and every other subcommand passes through unchanged. The main provider, `CODEX_HOME`, and credentials are untouched.
+- **Each `<home>/hosts/<host>/`:** its own `plugins/cache/openai-bundled/browser` companion cache, and, where it has a `config.toml`, the same config edits plus its own `scripts/browser-codex`. The Chrome cache is global only.
 
 ### 2. Bootstrap the vendor way
 
@@ -64,7 +77,7 @@ Follow the installed `control-chrome` skill through its `node_repl` JavaScript t
 Chrome and Edge have vendor selectors: `agent.browsers.get("chrome")` and `agent.browsers.get("edge")`. Every other Chromium family is matched from the list:
 
 ```js
-// Declared once per session; call it again with a profile name after asking.
+// Declared once per session. Call it again with a profile name after asking.
 async function selectExtension(family, profileName) {
   const label = (c) => c.profileName ?? c.name; // the name shown when asking
   const candidates = (await agent.browsers.list()).filter(
@@ -80,11 +93,13 @@ async function selectExtension(family, profileName) {
   }
   return agent.browsers.get(candidates[0].id);
 }
-let browser = await selectExtension("<family>", undefined); // the family the user asked for; ("<family>", "Work") once the profile is known
+// The family the user asked for, or ("<family>", "Work") once the profile is known.
+let browser = await selectExtension("<family>", undefined);
 nodeRepl.write(await browser.documentation());
 ```
 
-- No candidate: report the browser as unavailable in the user's words (the extension is missing or disconnected). Several: ask which profile, then call `selectExtension` again with that name and reassign `browser`. Never guess.
+- **No candidate:** report the browser as unavailable in the user's words (the extension is missing or disconnected).
+- **Several candidates:** ask which profile, then call `selectExtension` again with that name and reassign `browser`. Never guess.
 - Family names follow the plugin's `scripts/extension-ids.json`: `brave`, `chrome`, `edge`, `opera`, `vivaldi`.
 - An explicit browser request is a hard constraint. Never substitute Google Chrome because the plugin is named Chrome, and never fall back to Computer Use or a fresh browser.
 - After selection, read the complete `documentation()` output as the vendor skill requires, name the session, then claim the exact tab object from `browser.user.openTabs()` that matches the task.
@@ -116,5 +131,8 @@ Live browser work resumes only in a desktop Codex session with the Chrome plugin
 
 - `references/recovery.md`: the auth incident specimen, what the preflight synchronizes, and the extension-versus-tab failure split
 - `scripts/browser-plugin-preflight.mts`: the sole setup implementation (sync and `--check`)
-- `scripts/browser-auth-launcher.mts`: the launcher generator, unit-tested upstream (https://github.com/Vivswan/skills, tests/skills/codex-browser-fix/browser-auth-launcher.test.ts)
-- `scripts/codex-config-toml.mts`: the `config.toml` edit, unit-tested upstream (https://github.com/Vivswan/skills, tests/skills/codex-browser-fix/codex-config-toml.test.ts)
+- `scripts/browser-auth-launcher.mts`: the launcher generator, unit-tested upstream in [`browser-auth-launcher.test.ts`][launcher-test]
+- `scripts/codex-config-toml.mts`: the `config.toml` edit, unit-tested upstream in [`codex-config-toml.test.ts`][toml-test]
+
+[launcher-test]: https://github.com/Vivswan/skills/blob/main/tests/skills/codex-browser-fix/browser-auth-launcher.test.ts
+[toml-test]: https://github.com/Vivswan/skills/blob/main/tests/skills/codex-browser-fix/codex-config-toml.test.ts
