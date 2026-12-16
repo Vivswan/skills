@@ -51,14 +51,21 @@ A failure names the missing file or stale setting and exits 1. A missing `config
 
 What it changes, and nothing else (`<home>` is the codex home, `$CODEX_HOME`, else `~/.codex`):
 
-- **`<home>/plugins/cache/openai-bundled/chrome`:** every existing pinned version entry, the current version's entry, and the `latest` link follow the installed app bundle.
-- **`<home>/plugins/cache/openai-bundled/browser`:** the current version's companion copy (`browser-client.mjs`, `browser-service.mjs`) and its `latest` link only.
-- **`<home>/plugin-rollbacks/`:** saved copies of replaced entries. Once a pinned entry's rollback copy exists, the preflight overwrites the stale entry without saving it again.
-- **`<home>/config.toml`, under `[mcp_servers.node_repl.env]`:** `CODEX_CLI_PATH`, the app version, and the trusted code paths.
-- **`<home>/config.toml`, under `[shell_environment_policy.set]`:** the `browser-client.mjs` hash.
-- **Both config edits:** each value must already be assigned there. The edit is parse-verified: when changing the addressed value would alter any other setting, the preflight refuses.
-- **`<home>/scripts/browser-codex`:** a generated launcher whose `app-server` subcommand alone gets `-c 'model_provider="openai"'`, and every other subcommand passes through unchanged. The main provider, `CODEX_HOME`, and credentials are untouched.
-- **Each `<home>/hosts/<host>/`:** its own `plugins/cache/openai-bundled/browser` companion cache, and, where it has a `config.toml`, the same config edits plus its own `scripts/browser-codex`. The Chrome cache is global only.
+- **The plugin caches and their rollback copies:**
+  - `<home>/plugins/cache/openai-bundled/chrome`: every existing pinned version entry, the current version's entry, and the `latest` link follow the installed app bundle.
+  - `<home>/plugins/cache/openai-bundled/browser`: the current version's companion copy (`browser-client.mjs`, `browser-service.mjs`) and its `latest` link only.
+  - `<home>/plugin-rollbacks/`: saved copies of replaced entries. Once a pinned entry's rollback copy exists, the preflight overwrites the stale entry without saving it again.
+- **`<home>/config.toml`:**
+  - Under `[mcp_servers.node_repl.env]`: `CODEX_CLI_PATH`, the app version, and the trusted code paths.
+  - Under `[shell_environment_policy.set]`: the `browser-client.mjs` hash.
+  - Both config edits: each value must already be assigned there. The edit is parse-verified: when changing the addressed value would alter any other setting, the preflight refuses.
+- **`<home>/scripts/browser-codex`:** a generated launcher.
+  - Its `app-server` subcommand alone gets `-c 'model_provider="openai"'`, and every other subcommand passes through unchanged.
+  - The main provider, `CODEX_HOME`, and credentials are untouched.
+- **Each `<home>/hosts/<host>/`:**
+  - Its own `plugins/cache/openai-bundled/browser` companion cache.
+  - Where it has a `config.toml`, the same config edits plus its own `scripts/browser-codex`.
+  - The Chrome cache is global only.
 
 ### 2. Bootstrap the vendor way
 
@@ -92,24 +99,31 @@ nodeRepl.write(await browser.documentation());
 
 - **No candidate:** report the browser as unavailable in the user's words (the extension is missing or disconnected).
 - **Several candidates:** ask which profile, then call `selectExtension` again with that name and reassign `browser`. Never guess.
-- Family names follow the plugin's `scripts/extension-ids.json`: `brave`, `chrome`, `edge`, `opera`, `vivaldi`.
-- An explicit browser request is a hard constraint. Never substitute Google Chrome because the plugin is named Chrome, and never fall back to Computer Use or a fresh browser.
-- After selection, read the complete `documentation()` output as the vendor skill requires, name the session, then claim the exact tab object from `browser.user.openTabs()` that matches the task.
-- A stale or closed tab gets a fresh tab from the existing browser binding. To tell a dead tab from a dead browser, see [extension or tab failures](references/recovery.md#extension-or-tab-failures). Re-select a browser only after an explicit disconnection or a user-requested switch.
+- **Family names** follow the plugin's `scripts/extension-ids.json`: `brave`, `chrome`, `edge`, `opera`, `vivaldi`.
+- **An explicit browser request is a hard constraint.** Never substitute Google Chrome because the plugin is named Chrome, and never fall back to Computer Use or a fresh browser.
+- **After selection,** read the complete `documentation()` output as the vendor skill requires, name the session, then claim the exact tab object from `browser.user.openTabs()` that matches the task.
+- **A stale or closed tab** gets a fresh tab from the existing browser binding.
+  - To tell a dead tab from a dead browser, see [extension or tab failures](references/recovery.md#extension-or-tab-failures).
+  - Re-select a browser only after an explicit disconnection or a user-requested switch.
 
 ### 4. Work and hand off
 
-- Inspect the page before acting. Re-check state after each meaningful action. A completed click or upload is not a saved result: verify the fields, media, and saved state on the page before reporting success.
-- Read the vendor upload instructions before photo or document uploads.
-- Preserve tabs per the vendor's handoff rules. Never clear browser storage, since it holds local drafts and signed-in state.
-- Connection setup authorizes nothing else. Applications, messages, purchases, and publications still follow the current request and project approval rules.
+- **Check the page at every step:**
+  - Inspect the page before acting.
+  - Re-check state after each meaningful action.
+  - A completed click or upload is not a saved result: verify the fields, media, and saved state on the page before reporting success.
+- **Read the vendor upload instructions** before photo or document uploads.
+- **Preserve tabs** per the vendor's handoff rules. Never clear browser storage, since it holds local drafts and signed-in state.
+- **Connection setup authorizes nothing else.** Applications, messages, purchases, and publications still follow the current request and project approval rules.
 
 ## Recovery
 
-- `Codex auth token is unavailable`, empty discovery, cache or trust failures: run the preflight, then read [recovery](references/recovery.md).
-- Discovery or selection fails after a good bootstrap: `await agent.documentation.get("bootstrap-troubleshooting")`.
-- Extension install or communication fails: `await agent.documentation.get("chrome-troubleshooting")`.
-- A running browser helper keeps the environment it started with. A new launcher setting takes effect when that helper next starts. Do not kill a working connection to apply it.
+- **`Codex auth token is unavailable`, empty discovery, cache or trust failures:** run the preflight, then read [recovery](references/recovery.md).
+- **Discovery or selection fails after a good bootstrap:** `await agent.documentation.get("bootstrap-troubleshooting")`.
+- **Extension install or communication fails:** `await agent.documentation.get("chrome-troubleshooting")`.
+- **A running browser helper** keeps the environment it started with.
+  - A new launcher setting takes effect when that helper next starts.
+  - Do not kill a working connection to apply it.
 
 Never: switch the main `model_provider` off and back on, copy tokens, patch app binaries, or reinstall components speculatively. Report a real sign-in requirement as the user's action.
 
