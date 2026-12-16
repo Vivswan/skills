@@ -111,6 +111,8 @@ Write the step-3 prompt to a tmp file and pass the reviewer name plus that file.
 
 - `prepare <section>` creates a private directory with `mkdtemp` (atomic, so two callers can never receive the same one), leaves its marker there, and prints the section's prompt file inside it.
 - A launch refuses any prompt file outside such a directory, and any symlink or hard link inside one. The marker is the proof, not the location, so the two shells need not share `TMPDIR`.
+- The launch removes the directory once it has read the prompt. A relaunch starts from `prepare` again.
+- `prepare` and each launch, once its flags parse, sweep minted ones older than an hour, the launch's own prompt directory excepted, so a prompt nobody launched does not pile up.
 
 Where the harness sandbox refuses a Bash heredoc whose text contains git commands (some agent-worktree setups do, unable to verify the command stays inside the worktree), write the prompt file with the harness's file-writing tool:
 
@@ -225,7 +227,7 @@ bun "<skill-dir>/scripts/run-review.mts" codex "$prompt_file"  # codex|claude|co
 - Every run that reached the reviewer keeps its scratch dir for up to 24 hours (under the OS tmp dir, never the working tree): the directory holding the `capture` path in the report, or the `output kept at` path in the failure. The script snapshots your prompt into that dir, so everything the launcher writes travels and cleans up together.
   - The reviewer's own transcript is codex's, kept in its home, in every launch mode.
   - `prepare` and each launch first remove sibling `rubber-duck-*` directories older than 24 hours, then the oldest finished reviews past 100. A review still running (no exit status in its record yet) and a minted prompt directory (no record) are never removed by count. A symlink is never followed, and a purge that fails is reported on stderr and never fails the review.
-  - To clear your own two directories sooner, remove exactly those two, never a glob over the shared temp dir. A sweep of `rubber-duck-*` there kills other sessions' in-flight reviews.
+  - To clear your own capture directory sooner, remove exactly that one, never a glob over the shared temp dir. A sweep of `rubber-duck-*` there kills other sessions' in-flight reviews.
   - A session that wants a sweepable space sets its own `TMPDIR` to a directory it created before launching. `prepare` and the launch both honor it.
   - A foreground launch whose reviewer binary is missing (exit 2) captured nothing and leaves nothing behind. A `--background` one keeps its dir so `--extract` can report the missing binary, so remove it after that.
 
