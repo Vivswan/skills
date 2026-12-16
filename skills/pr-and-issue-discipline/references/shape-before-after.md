@@ -61,6 +61,8 @@ Delete this section when there is no such detail. -->
 
 ---
 
+Above the rule is the template. Its rules are the comments, read raw or in the PR edit box.
+
 When neither the capture nor the flow moved (a pure refactor), the opening is one section, `## What this changes`, with the block that shows it, and the two state sections go.
 
 Filled, from a sweep script whose probe killed agents mid-build:
