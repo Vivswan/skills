@@ -41,19 +41,36 @@ The record (where it was seen, what was observed) goes in the PR body, report, o
 
 Worked examples of the judgment, not an exhaustive list:
 
-- A release step depends on someone editing a version file by hand first. Skipping the edit reproduces the failure, every release runs the step, and deriving the version costs one line, so the step derives it.
-- A merge race is understood from the code, and its window opens whenever two pushes land within a minute. Nothing reproduces it at the desk, but normal operation opens that window often, so a lock of a few lines in the merge step, where the race lives, serializes them, with no fabricated fixture.
-- A check fails only on the CI runner's image after its nightly rebuild, never locally. The cause is concrete, the rebuild is nightly, and a one-step probe of the image in the pipeline is cheap, so the guard lives where the condition does: a CI-side tripwire.
-- The forge was down for ten minutes and a push failed. Normal operation rarely produces an outage, so the push is retried and the event recorded, and the user is asked if a fix still seems right.
-- A review launcher's scratch directory vanished once mid-run. No reproduction and no cause, so the run was relaunched and the event recorded, and no guard was built.
-- An owner ruled twice that no page names how secrets are kept: the repository is agnostic of it. The words were swept, and an unasked CI regex failed pages naming them. The owner: checking for a thing says the repository uses it. The test went, the step that supplies a secret stays (no rung 1), and one AGENTS.md line is the rule, rung 3 by design.
+- **A release step** depends on someone editing a version file by hand first.
+  - Skipping the edit reproduces the failure, every release runs the step, and deriving the version costs one line.
+  - So the step derives it.
+- **A merge race** is understood from the code, and its window opens whenever two pushes land within a minute.
+  - Nothing reproduces it at the desk, but normal operation opens that window often.
+  - So a lock of a few lines in the merge step, where the race lives, serializes them, with no fabricated fixture.
+- **A check fails only on the CI runner's image** after its nightly rebuild, never locally.
+  - The cause is concrete, the rebuild is nightly, and a one-step probe of the image in the pipeline is cheap.
+  - So the guard lives where the condition does: a CI-side tripwire.
+- **The forge was down** for ten minutes and a push failed.
+  - Normal operation rarely produces an outage.
+  - So the push is retried and the event recorded, and the user is asked if a fix still seems right.
+- **A review launcher's scratch directory** vanished once mid-run.
+  - No reproduction and no cause.
+  - So the run was relaunched and the event recorded, and no guard was built.
+- **An owner ruled twice** that no page names how secrets are kept: the repository is agnostic of it.
+  - The words were swept, and an unasked CI regex failed pages naming them.
+  - The owner: checking for a thing says the repository uses it.
+  - The test went, the step that supplies a secret stays (no rung 1), and one AGENTS.md line is the rule, rung 3 by design.
 
 ## Workflow
 
 1. **Name the class** in one sentence: "any new Event member can ship without a roster entry." If you cannot, it is not a class yet: fix the instance and move on.
 2. **Find the substrate** that admits new members: two artifacts synced by convention, a string where a closed set belongs, state kept in prose, a hand-typed ritual.
-3. **Climb** as close to rung 1 as the task allows: the most durable rung within its scope and authority. A rung-1 or rung-2 response of a kind the task did not ask for (a CI check inside a docs sweep) is a scope change: name it to the owner in one line, built only on their word. A correction is the owner's word for its written rule (rung 3).
-4. **Ship it.** A lower-rung fallback ships only with the gap to the more durable rung named in your report and tracked as its own task where you have the authority to create one. Never park it as a note: a note is state kept in prose, the substrate that admitted the class. A rule of absence at rung 3 has no gap: the report says it landed by design.
+3. **Climb** as close to rung 1 as the task allows: the most durable rung within its scope and authority.
+   - A rung-1 or rung-2 response of a kind the task did not ask for (a CI check inside a docs sweep) is a scope change: name it to the owner in one line, built only on their word.
+   - A correction is the owner's word for its written rule (rung 3).
+4. **Ship it.** A lower-rung fallback ships only with the gap to the more durable rung named in your report and tracked as its own task where you have the authority to create one.
+   - Never park it as a note: a note is state kept in prose, the substrate that admitted the class.
+   - A rule of absence at rung 3 has no gap: the report says it landed by design.
 
 Test whatever ships:
 
@@ -143,12 +160,17 @@ The pairing is the point: aggressive rewrites stay allowed BECAUSE deletions are
 
 Skills that run code reviews (such as `/rubber-duck-review`) expand this section into their reviewer prompt when this skill is installed. Ask the reviewer to flag:
 
-- fixes that repeat an earlier fix of the same failure class. Cite the evidence (the prior commit, doc line, or correction), not a hunch
-- for each, name the rung the fix sits on, propose a concrete more durable rung, and say why it is reachable within this change's scope (or why it is not)
-- apply the test to whatever ships: if a new member of the class appears tomorrow, is it impossible to build, stopped in CI, caught by a loaded rule, or silent?
-- deletions of rules, guards, or checks that map to neither a successor covering their class nor a deliberate cut with its reason recorded in the change (Deleting a Guard, above)
-- a guard the floor's judgment does not support (the floor, above): an unreproduced incident with unknown cause, guarded at all; an unreproduced rare trigger, or an unclear call, guarded without the user's confirmation; a fixture that does not reproduce an observed failure
-- a guard that names what it bans where the rule is that the repository is agnostic of X: a finding whose fix is removal. Its absence is no finding while rung 1 holds (what needed X is gone) or a loaded rule holds the class at rung 3; a sweep with neither is the next bullet's instance repair
-- an instance repair with no guard where the floor's judgment supports one (a concrete cause, a trigger normal operation produces often, a guard worth its cost): the fix climbs the ladder
+- **Repeated fixes:** fixes that repeat an earlier fix of the same failure class. Cite the evidence (the prior commit, doc line, or correction), not a hunch
+  - for each, name the rung the fix sits on, propose a concrete more durable rung, and say why it is reachable within this change's scope (or why it is not)
+- **The test on whatever ships:** if a new member of the class appears tomorrow, is it impossible to build, stopped in CI, caught by a loaded rule, or silent?
+- **Unmapped deletions:** deletions of rules, guards, or checks that map to neither a successor covering their class nor a deliberate cut with its reason recorded in the change (Deleting a Guard, above)
+- **A guard the floor's judgment does not support** (the floor, above):
+  - an unreproduced incident with unknown cause, guarded at all
+  - an unreproduced rare trigger, or an unclear call, guarded without the user's confirmation
+  - a fixture that does not reproduce an observed failure
+- **A guard that names what it bans** where the rule is that the repository is agnostic of X: a finding whose fix is removal
+  - Its absence is no finding while rung 1 holds (what needed X is gone) or a loaded rule holds the class at rung 3
+  - A sweep with neither is the next bullet's instance repair
+- **An instance repair with no guard** where the floor's judgment supports one (a concrete cause, a trigger normal operation produces often, a guard worth its cost): the fix climbs the ladder
 
 Triage the resulting findings with the workflow above.
