@@ -116,6 +116,8 @@ A credential prompt would hang the loop, so `GIT_TERMINAL_PROMPT=0` makes git fa
 
 Branch the bottom link off the DESIGNATED mainline explicitly: the interviewed one, not the repo default branch, which is wrong for a session targeting develop/release. Take its CURRENT remote tip, not a possibly stale local branch (the same FETCH_HEAD rule as the post-merge fetch below). Then one layer per track, in dependency order, each off its dependency's branch.
 
+`<base-remote>` is the remote the PR merges into: origin in a plain clone, the canonical remote (not the writable fork remote) in a fork checkout. The layer branches are pushed there too, since a stacked PR's base branch must exist in the base repository (item 1 above).
+
 ```bash
 git fetch <base-remote> <mainline>
 git checkout -b track-1 FETCH_HEAD
@@ -156,7 +158,7 @@ A failed check is a STOP: reconcile, and never continue to publish. A boundary r
 Push each layer branch, then open one draft PR per link with the base set EXPLICITLY (gh defaults `--base` to the repo default branch): the dependency's branch for a stacked link, the mainline for an independent track. The opener authors each title and body directly, per the repo's title convention and the PR-body shape (`/pr-and-issue-discipline`), so the PR is born prepared.
 
 ```bash
-git push -u origin track-1 track-2 track-3
+git push -u <base-remote> track-1 track-2 track-3
 gh pr create --draft --head track-1 --base <mainline> \
   --title "<repo-convention title>" --body-file <file>
 gh pr create --draft --head track-2 --base track-1 \
@@ -188,7 +190,7 @@ After the lower link merges, the restack CASCADES bottom-up, one link at a time,
 
 Transplant only the delta: a squash merge rewrites history, so the dependency's commits are not ancestors of the squash commit, and a whole-branch rebase would replay the dependency's changes.
 
-The fetch names the remote the PR MERGES INTO: origin in a plain clone, the canonical remote (not the writable fork remote) in a fork checkout. A fork's mainline can lag the base repository's and would fail every ancestry gate below. The squash landed on the REMOTE mainline, so fetch first, or the transplant targets a stale pre-merge tip.
+The fetch names `<base-remote>`, the remote the PR merges into (defined at the chain setup). A fork's mainline can lag the base repository's, and a restack onto its stale tip passes the ancestry gates below with the merged commit missing. The squash landed on the REMOTE mainline, so fetch first, or the transplant targets a stale pre-merge tip.
 
 ```bash
 git fetch <base-remote> <mainline>
@@ -217,7 +219,7 @@ The postcondition (merged mainline commit an ancestor of the immediate successor
 Every rewritten link goes in ONE transactional push, each leased against its captured pre-rewrite tip. An unpushed restack leaves a stale PR whose CI never covered what will actually merge, and the shared re-gate rule (item 3 above) applies to every content-changed link.
 
 ```bash
-git push --atomic origin \
+git push --atomic <base-remote> \
   --force-with-lease=refs/heads/track-2:"$exp2" \
   --force-with-lease=refs/heads/track-3:"$exp3" \
   track-2 track-3
