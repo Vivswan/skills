@@ -40,9 +40,11 @@ flowchart LR
   check -->|the same document, plans and diffs only, exit 1 on drift| apply
 ```
 
-Each rung is safe to run before the next, and moving a file up the ladder changes nothing about the file.
+Each rung is safe to run before the next, and moving a file up the ladder changes nothing
+about the file.
 
-- Apply executes the plan. Under the default `on-missing-permission: fail`, a read-only preflight over the active sections runs first and refuses to write anything when one is denied.
+- Apply executes the plan. Under the default `on-missing-permission: fail`, a read-only preflight
+  over the active sections runs first and refuses to write anything when one is denied.
 
 Demonstrated by: [test/engine/check-purity.test.ts](https://github.com/Vivswan/github-settings-as-code/blob/main/test/engine/check-purity.test.ts), [test/engine/layers.test.ts](https://github.com/Vivswan/github-settings-as-code/blob/main/test/engine/layers.test.ts).
 ````
@@ -62,21 +64,49 @@ Run the commands from the repository root: `--root` defaults to the current dire
 ### 1. Declare the layers, then make the lint pass
 
 - Write `architecture.yml`: `layers` (name to paths, a trailing slash marking a directory), `exclude` (test fragments, fixtures), `edges` (from-layer to the layers it may import).
-- Type-only imports count as edges. So does any `require(...)` call, including one bound locally as `createRequire(import.meta.url)`, which does load modules. Imports inside one layer are not edges.
+- **What counts as an edge:**
+  - Type-only imports count as edges.
+  - So does any `require(...)` call, including one bound locally as `createRequire(import.meta.url)`, which does load modules.
+  - Imports inside one layer are not edges.
 - `exclude` removes a file as a source only. An import into an excluded file is still an edge.
 - Only relative specifiers are read. A path alias is invisible to the lint, so declare the tree, not the alias.
 - Run the lint and fix until it prints the match line:
 
 ```bash
-bun <skill-dir>/scripts/architecture/lint.mts --root .            # exit 0: arch-lint: imports under src match architecture.yml
+bun <skill-dir>/scripts/architecture/lint.mts --root .
 ```
 
-| Message                                                                          | What to do                                                                       |
-| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `forbidden import a -> b: src/a/x.ts -> src/b/y.ts; move it or declare the edge` | Move the import, or add `b` under `edges.a` when the dependency is right         |
-| `stale allowance a -> b: no file draws it; remove it from architecture.yml`      | Delete `b` from `edges.a`. The declaration lists only edges the code draws       |
-| `src/z.ts belongs to no layer in architecture.yml`                               | Add the file to a layer or to `exclude`. Nothing is silently dropped             |
-| `src/a/x.ts:12 loads a module through a computed specifier ...` (exit 2)         | Rewrite `import(name)` with a string literal. The graph cannot follow a variable |
+The match line, on exit 0:
+
+```text
+arch-lint: imports under src match architecture.yml
+```
+
+The lint's messages, the last cut short, each followed by what to do:
+
+```text
+forbidden import a -> b: src/a/x.ts -> src/b/y.ts; move it or declare the edge
+```
+
+Move the import, or add `b` under `edges.a` when the dependency is right.
+
+```text
+stale allowance a -> b: no file draws it; remove it from architecture.yml
+```
+
+Delete `b` from `edges.a`. The declaration lists only edges the code draws.
+
+```text
+src/z.ts belongs to no layer in architecture.yml
+```
+
+Add the file to a layer or to `exclude`. Nothing is silently dropped.
+
+```text
+src/a/x.ts:12 loads a module through a computed specifier ...
+```
+
+Rewrite `import(name)` with a string literal. The graph cannot follow a variable. This message exits 2.
 
 ### 2. Give the page a generated region and render the map
 
@@ -85,29 +115,35 @@ Put this under the page's last heading. The markers stay, the body is the script
 ```markdown
 ## The module map
 
-Each node is one layer, labelled with the paths it owns; an arrow means the layer imports the other. Rendered from `architecture.yml`; the lint keeps that declaration equal to the import graph.
+Each node is one layer, labelled with the paths it owns; an arrow means the layer imports the
+other. Rendered from `architecture.yml`; the lint keeps that declaration equal to the import
+graph.
 
 <!-- BEGIN GENERATED: architecture-map (bun render-map.mts; derived from architecture.yml) -->
 <!-- END GENERATED: architecture-map -->
 ```
 
 ```bash
-bun <skill-dir>/scripts/architecture/render-map.mts --page <docs>/architecture.md          # writes the fence
-bun <skill-dir>/scripts/architecture/render-map.mts --page <docs>/architecture.md --check  # exit 1 on drift, before a change lands
+bun <skill-dir>/scripts/architecture/render-map.mts --page <docs>/architecture.md
+bun <skill-dir>/scripts/architecture/render-map.mts --page <docs>/architecture.md --check
 ```
+
+The first command writes the fence. The second, with `--check`, exits 1 on drift, before a change lands.
 
 ### 3. Author the concept diagrams, box by box, against real symbols
 
 One hand-authored mermaid flowchart per concept, above the module map. Rules per box and per diagram:
 
-- A box that names a file lists the exported symbols it means: `src/engine/layers.ts<br>stripNulls() mergeLayers()`. Open the file and copy the names, never write one from memory.
-- The exported name counts, so `export { oldName as newName }` exports `newName`, a default export is `default()`, and `export * from` carries the target's names.
-- An edge label that carries brackets or parentheses (`run()`) is quoted or in the `|...|` form: `-- "run()" -->` or `-->|run()|`.
-- A caption-only box is allowed (`mode`, `the live repository`). A box that mixes prose after a path is read as symbols and fails.
-- Quote every label. The check cannot read an unquoted one and says so.
-- Under a diagram, only what it cannot show (the reason, the invariant, the consequence), in whatever form carries it. A diagram that says everything gets nothing.
-- A bullet that restates an arrow is deleted. It fails the test `/code-standards` applies to comments: what does this say that the picture does not?
-- Close with `Demonstrated by:` and links to the test or e2e scenario that covers the concept, as repository URLs or paths relative to the page.
+- **Per box:**
+  - A box that names a file lists the exported symbols it means: `src/engine/layers.ts<br>stripNulls() mergeLayers()`. Open the file and copy the names, never write one from memory.
+  - The exported name counts, so `export { oldName as newName }` exports `newName`, a default export is `default()`, and `export * from` carries the target's names.
+  - A caption-only box is allowed (`mode`, `the live repository`). A box that mixes prose after a path is read as symbols and fails.
+  - Quote every label. The check cannot read an unquoted one and says so.
+- **Per diagram:**
+  - An edge label that carries brackets or parentheses (`run()`) is quoted or in the `|...|` form: `-- "run()" -->` or `-->|run()|`.
+  - Under a diagram, only what it cannot show (the reason, the invariant, the consequence), in whatever form carries it. A diagram that says everything gets nothing.
+  - A bullet that restates an arrow is deleted. It fails the test `/code-standards` applies to comments: what does this say that the picture does not?
+  - Close with `Demonstrated by:` and links to the test or e2e scenario that covers the concept, as repository URLs or paths relative to the page.
 
 ### 4. Add the page test
 
@@ -116,16 +152,45 @@ Run the check with the diagram count pinned, where `<n>` is the number of concep
 ```bash
 bun <skill-dir>/scripts/architecture/check-page.mts --page <docs>/architecture.md \
   --repo-url https://github.com/<owner>/<repo>/blob/main/ --expect-diagrams <n>
-# exit 0: check-architecture-page: <docs>/architecture.md names real code (concept diagrams: <n>)
 ```
 
-| Message                                                                       | What to do                                                                          |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `"<label>": src/engine/nowhere.ts does not exist`                             | The file moved or the path is mistyped. Fix the box                                 |
-| `"<label>": src/engine/layers.ts exports no foldAll`                          | The symbol was renamed or never exported. Fix the box, not the file                 |
-| `"<label>": "srcc/engine/x.ts" looks like code but reads as a caption`        | The first path segment is not a top-level directory. Fix the typo                   |
-| `line 41: the diagram has no "Demonstrated by:" line before the next heading` | Add the line with a link to the covering test                                       |
-| `expected <n> concept diagrams, found <n-1>`                                  | A diagram vanished, or you added one: update `--expect-diagrams` in the same change |
+The match line, on exit 0:
+
+```text
+check-architecture-page: <docs>/architecture.md names real code (concept diagrams: <n>)
+```
+
+The check's messages, two cut short, each followed by what to do:
+
+```text
+"<label>": src/engine/nowhere.ts does not exist
+```
+
+The file moved or the path is mistyped. Fix the box.
+
+```text
+"<label>": src/engine/layers.ts exports no foldAll
+```
+
+The symbol was renamed or never exported. Fix the box, not the file.
+
+```text
+"<label>": "srcc/engine/x.ts" looks like code but reads as a caption ...
+```
+
+The first path segment is not a top-level directory. Fix the typo.
+
+```text
+line 41: the diagram has no "Demonstrated by:" line before the next heading
+```
+
+Add the line with a link to the covering test.
+
+```text
+expected <n> concept diagrams, found <n-1> ...
+```
+
+A diagram vanished, or you added one: update `--expect-diagrams` in the same change.
 
 ### 5. Wire the gates
 
@@ -135,10 +200,10 @@ A gate the repository runs in its own check command is a published package or th
 
 ## Maintaining the page after a change
 
-- Code moved across layers: run the lint, which names the edge to declare or the import to move. Then re-render the map and commit both.
-- A symbol renamed: the page check names the box. Fix the box in the same change as the rename.
-- A concept added: a new H2, its diagram, its demonstration line, and `--expect-diagrams` plus one.
-- Never edit between the GENERATED markers. The drift check rejects it and the next render overwrites it.
+- **Code moved across layers:** run the lint, which names the edge to declare or the import to move. Then re-render the map and commit both.
+- **A symbol renamed:** the page check names the box. Fix the box in the same change as the rename.
+- **A concept added:** a new H2, its diagram, its demonstration line, and `--expect-diagrams` plus one.
+- **Never edit between the GENERATED markers.** The drift check rejects it and the next render overwrites it.
 
 ## What a review checks
 
