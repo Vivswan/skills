@@ -1,12 +1,17 @@
 #!/usr/bin/env bun
-// Retire a landed branch as one program: fetch, prove the landing, judge the
-// worktree, remove it, delete the ref pinned to the judged sha. Every
-// destructive call is unreachable from a failed gate.
+// One gated removal in two forms. --branch retires a landed branch: fetch, prove
+// the landing, judge the worktree, remove it, delete the ref pinned to the judged
+// sha. --worktree removes one tree by path, landed or not, and deletes no ref.
+// Every destructive call is unreachable from a failed gate.
 
+import { isAbsolute, sep } from "node:path";
+import { parseArgs } from "node:util";
 import {
+  cleanVerdict,
+  containment,
   type Gates,
   judgeWorktree,
-  pathIsWithin,
+  type Removal,
   refuse,
   requireLanded,
   reverifyLanding,
@@ -15,50 +20,68 @@ import {
 import {
   armTeardown,
   broken,
+  COMMIT_ID,
   type Exit,
   emit,
   exitWith,
   FETCH_TIMEOUT_MS,
   fetchMainline,
   git,
+  holdsBranch,
   isShallow,
   listWorktrees,
+  type Mainline,
+  NOT_UTF8,
   type Options,
+  PRUNE_POINTER,
+  physicalPath,
+  REMOVE_SAFETY,
+  refsContaining,
   resolveCommit,
   resolveRef,
+  resolveRevisionCommit,
   runTeardown,
   short,
   stashesOnBranch,
+  type Target,
   type Worktree,
+  ZERO_HEAD,
 } from "./retire/read.mts";
 
 const EXIT_USAGE = 2;
 
 const USAGE = [
-  "usage: retire-branch.mts --branch <name> [options]",
+  "usage: retire-branch.mts --branch <name> [options]    retire a LANDED branch: worktree, then ref",
+  "       retire-branch.mts --worktree <path> [options]  remove one worktree; its branch stays",
   "",
-  "  --branch <name>       the branch to retire (required)",
+  "  --branch <name>       the landed branch to retire",
+  "  --worktree <path>     the worktree to remove, on an unlanded branch or detached",
   "  --repo-root <path>    repository to operate in (default: cwd)",
+  "  --no-writer-check     skip the lsof live-writer probe (hosts without a usable lsof)",
+  "  --execute             actually remove the worktree and, under --branch, delete the ref",
+  "  --branch only:",
   "  --remote <name>       remote to fetch the mainline from (default: origin)",
   "  --mainline <name>     branch the work must have landed on (default: main)",
   "  --original-tip <sha>  pre-rebase tip to also prove landed",
-  "  --no-writer-check     skip the lsof live-writer probe (hosts without a usable lsof)",
-  "  --execute             actually remove the worktree and delete the branch",
   "",
   "prints: one [gate] line per step; without --execute the destructive steps read 'would ... (add --execute)' and",
-  "        the run ends 'REHEARSED: every gate passed for <branch>; nothing was destroyed'",
+  "        the run ends 'REHEARSED: every gate passed for <branch or path>; nothing was destroyed'",
   "exits: 0 every requested step passed; 1 a gate refused on the evidence;",
   "       2 usage error; 3 broken measurement (the question was never answered)",
 ].join("\n");
 
 const usage: Exit = (message) => exitWith(EXIT_USAGE, `${message}\n\n${USAGE}`);
 
-const VALUED_FLAGS = {
-  "--branch": "branch",
-  "--repo-root": "repoRoot",
-  "--remote": "remote",
-  "--mainline": "mainline",
-  "--original-tip": "originalTip",
+const OPTIONS = {
+  branch: { type: "string" },
+  worktree: { type: "string" },
+  "repo-root": { type: "string" },
+  remote: { type: "string" },
+  mainline: { type: "string" },
+  "original-tip": { type: "string" },
+  "no-writer-check": { type: "boolean" },
+  execute: { type: "boolean" },
+  help: { type: "boolean", short: "h" },
 } as const;
 
 interface Holding {
@@ -66,43 +89,95 @@ interface Holding {
   readonly survivor: string;
 }
 
-function readFlags(argv: string[]): Options {
-  const options: Options = {
-    branch: "",
-    repoRoot: process.cwd(),
-    remote: "origin",
-    mainline: "main",
-    originalTip: null,
-    wantWriterCheck: true,
-    execute: false,
-  };
-  for (let i = 0; i < argv.length; i += 1) {
-    const flag = argv[i] ?? "";
-    if (flag in VALUED_FLAGS) {
-      const value = argv[++i];
-      // A refname or path never begins with "-": this is the NEXT flag swallowed.
-      if (value === undefined || value.startsWith("-")) usage(`${flag} needs a value`);
-      options[VALUED_FLAGS[flag as keyof typeof VALUED_FLAGS]] = value;
-    } else if (flag === "--no-writer-check") options.wantWriterCheck = false;
-    else if (flag === "--execute") options.execute = true;
-    else usage(`unknown option: ${flag}`);
+// Strict: an unknown option, a missing value, a value that is itself an option,
+// and a positional are parseArgs's own usage errors.
+function parsed(argv: string[]) {
+  try {
+    return parseArgs({
+      args: argv,
+      options: OPTIONS,
+      strict: true,
+      allowPositionals: false,
+      tokens: true,
+    });
+  } catch (error) {
+    // parseArgs's own words: the usage contract is its grammar.
+    return usage(error instanceof Error ? error.message : String(error));
   }
-  return options;
+}
+
+type Values = ReturnType<typeof parsed>["values"];
+
+// The runtime hands this process its arguments and its cwd as strings, each byte it
+// could not decode replaced by U+FFFD. A name holding that character is ambiguous
+// between the name as spelled and a lossy reading of another, and a physical match or
+// a ref lookup would then select the other, so every value is refused at the boundary.
+function spellable(value: string, what: string): string {
+  if (value.includes("\uFFFD"))
+    usage(
+      `${what} holds U+FFFD, which also stands for bytes the runtime could not decode, so it is ambiguous; give a spelling without it (a directory through a symbolic link with a plain name)`,
+    );
+  return value;
+}
+
+// The one place a form is chosen: exactly one of --branch and --worktree, and
+// the mainline flags only under --branch, so no later step asks which form it is in.
+function parseTarget(values: Values): Target {
+  if (values.branch !== undefined && values.worktree !== undefined)
+    usage("--branch and --worktree are two forms of one command; pass one of them");
+  if (values.worktree !== undefined) {
+    const branchOnly = {
+      "--remote": values.remote,
+      "--mainline": values.mainline,
+      "--original-tip": values["original-tip"],
+    };
+    const stray = Object.entries(branchOnly).find(([, value]) => value !== undefined)?.[0];
+    if (stray !== undefined) usage(`${stray} applies to the --branch form only`);
+    return { kind: "worktree", path: values.worktree };
+  }
+  if (values.branch === undefined) usage("--branch or --worktree is required");
+  const mainline: Mainline = {
+    remote: values.remote ?? "origin",
+    branch: values.mainline ?? "main",
+  };
+  if (values.branch === mainline.branch)
+    usage(
+      `--branch and --mainline are both '${values.branch}'; that would judge the mainline against itself and then delete it`,
+    );
+  return {
+    kind: "branch",
+    name: values.branch,
+    originalTip: values["original-tip"] ?? null,
+    mainline,
+  };
 }
 
 function parseOptions(argv: string[]): Options {
+  // Help as the first argument answers whatever follows it, as the page promises.
   if (argv[0] === "--help" || argv[0] === "-h") {
     emit(1, USAGE);
     process.exit(0);
   }
-
-  const options = readFlags(argv);
-  if (options.branch === "") usage("--branch is required");
-  if (options.branch === options.mainline)
-    usage(
-      `--branch and --mainline are both '${options.branch}'; that would judge the mainline against itself and then delete it`,
-    );
-  return options;
+  const { values, tokens } = parsed(argv);
+  if (values.help === true) {
+    emit(1, USAGE);
+    process.exit(0);
+  }
+  // parseArgs takes "" as a value, and a later occurrence hides an earlier one; an unset
+  // shell variable would name the cwd as the target.
+  for (const token of tokens) {
+    if (token.kind !== "option" || typeof token.value !== "string") continue;
+    if (token.value === "") usage(`--${token.name} needs a value`);
+    spellable(token.value, `--${token.name}`);
+  }
+  return {
+    target: parseTarget(values),
+    repoRoot:
+      values["repo-root"] ??
+      spellable(process.cwd(), "the current directory (the default --repo-root)"),
+    wantWriterCheck: values["no-writer-check"] !== true,
+    execute: values.execute === true,
+  };
 }
 
 function requireWorkTree(root: string): void {
@@ -113,43 +188,124 @@ function requireWorkTree(root: string): void {
     broken(`${root} is a bare repository; a working tree is needed`);
 }
 
+// `root` honours --repo-root for every gate; the survivor is a directory this run
+// can never remove, used only for the commands that outlive the removal.
+function survivorFor(root: string, tree: Worktree | undefined, worktrees: Worktree[]): string {
+  const mainWorktree = worktrees[0];
+  if (mainWorktree === undefined) broken(`git worktree list reported no worktrees for ${root}`);
+  // Physical: a root spelled through the tree (`<tree>/..`) stops resolving once the
+  // tree is gone, and the survivor outlives the removal. A root this process cannot
+  // resolve (a link to a directory whose name is not UTF-8) is no survivor: the
+  // commands after the removal would run nowhere, so nothing is judged.
+  const physical = physicalPath(root);
+  if (physical.kind === "unresolved")
+    broken(
+      `${root} cannot be resolved to a physical path (${physical.reason}); the commands after the removal would run there, so nothing is judged`,
+    );
+  const survivor = physical.path;
+  // A tree whose path does not resolve (gone, pruned) contains nothing, root included.
+  if (tree === undefined || tree.isMain || containment(root, tree.path).kind !== "within")
+    return survivor;
+  step(
+    "anchor",
+    `--repo-root is inside the worktree being removed; the removal and the steps after it run from ${mainWorktree.path}`,
+  );
+  return mainWorktree.path;
+}
+
 function findHolder(root: string, branchRef: string): Holding {
   // ALL holders: forced checkouts defeat git's one-branch-one-worktree guard.
   const worktrees = listWorktrees(root);
-  const mainWorktree = worktrees[0];
-  if (mainWorktree === undefined) broken(`git worktree list reported no worktrees for ${root}`);
-  const holders = worktrees.filter((tree) => tree.branch === branchRef);
+  const holders = worktrees.filter((tree) => holdsBranch(tree, branchRef));
   if (holders.length > 1)
     refuse(
       `${branchRef} is checked out in ${holders.length} worktrees at once; release all but one first`,
     );
   const holder = holders[0];
-  // `root` honours --repo-root for every gate; `survivor` is a directory this run
-  // can never remove, used only for the commands that outlive the removal.
-  let survivor = root;
-  if (holder !== undefined && !holder.isMain && pathIsWithin(root, holder.path)) {
-    survivor = mainWorktree.path;
-    step(
-      "anchor",
-      `--repo-root is inside the worktree being retired; the removal and the deletion run from ${survivor}`,
-    );
-  }
-  return { holder, survivor };
+  return { holder, survivor: survivorFor(root, holder, worktrees) };
 }
 
-function trackingNote(options: Options, trackingBefore: string | null, reference: string): string {
+// The root as the filesystem spells it; requireWorkTree already proved it a checkout.
+function physicalRoot(root: string): string {
+  const at = physicalPath(root);
+  if (at.kind !== "resolved") broken(`${root} cannot be resolved (${at.reason})`);
+  return at.path;
+}
+
+// Relative to --repo-root like a path after `git -C`, joined without normalising,
+// then matched PHYSICALLY: a lexical `..` through a symlink or a missing directory
+// would name another tree.
+function findTree(root: string, path: string): { tree: Worktree; survivor: string } {
+  const given = isAbsolute(path) ? path : `${root}${sep}${path}`;
+  const physical = physicalPath(given);
+  if (physical.kind === "unresolved" && physical.reason === NOT_UTF8)
+    broken(
+      `${given} resolves to a path that is not valid UTF-8; this process cannot name it, so nothing is judged`,
+    );
+  // Only a path that is not there is "missing": one this process cannot reach (EACCES)
+  // may well exist, and git's prune dry run lists such a tree as missing too.
+  if (
+    physical.kind === "unresolved" &&
+    physical.reason !== "ENOENT" &&
+    physical.reason !== "ENOTDIR"
+  )
+    broken(
+      `${given} cannot be resolved (${physical.reason}); whether it exists is unknown, so nothing is judged and nothing should be pruned`,
+    );
+  // The registration first: a path git does not list is a mistake to refuse, not a
+  // tree to prune. A path that resolves is matched physically; one that is missing
+  // is matched as spelled (never collapsed: `..` through a missing directory names nothing).
+  const worktrees = listWorktrees(root);
+  // git lists registrations absolute, so a relative root is resolved before the
+  // untouched target is appended for the as-spelled comparison.
+  const spelled = isAbsolute(path) ? path : `${physicalRoot(root)}${sep}${path}`;
+  const tree = worktrees.find((candidate) => {
+    if (physical.kind !== "resolved") return candidate.path === spelled;
+    const candidatePath = physicalPath(candidate.path);
+    return candidatePath.kind === "resolved" && candidatePath.path === physical.path;
+  });
+  if (tree === undefined)
+    refuse(
+      `${given} is not a registered worktree of ${root}; git worktree list names: ${worktrees.map((candidate) => candidate.path).join(", ")}`,
+    );
+  if (physical.kind === "unresolved")
+    broken(
+      `${given} does not resolve to an existing directory (${physical.reason}); ${PRUNE_POINTER}`,
+    );
+  return { tree, survivor: survivorFor(root, tree, worktrees) };
+}
+
+function requireHead(tree: Worktree): string {
+  const head = tree.head;
+  if (head === null || !COMMIT_ID.test(head))
+    broken(`git worktree list reported no HEAD for ${tree.path} (${head ?? "none"})`);
+  if (ZERO_HEAD.test(head))
+    broken(
+      `${tree.path} has an unborn HEAD (${tree.branch ?? "detached"} holds no commit yet); the gates have nothing to judge`,
+    );
+  return head;
+}
+
+const named = (refs: readonly string[]): string =>
+  refs.slice(0, 3).join(", ") + (refs.length > 3 ? ", ..." : "");
+
+function trackingNote(
+  mainline: Mainline,
+  trackingBefore: string | null,
+  reference: string,
+): string {
   if (trackingBefore === null) return "no remote-tracking ref existed to compare";
   if (trackingBefore === reference) return "the remote-tracking ref was already current";
-  return `the pre-fetch ${options.remote}/${options.mainline} was STALE at ${short(trackingBefore)}`;
+  return `the pre-fetch ${mainline.remote}/${mainline.branch} was STALE at ${short(trackingBefore)}`;
 }
 
 // A remote-tracking ref is a CACHE: after a non-fast-forward rewrite it may still
 // contain the branch. Read first only to show the operator; judged never.
-function fetchReference(root: string, options: Options): string {
-  const trackingBefore = resolveCommit(root, `refs/remotes/${options.remote}/${options.mainline}`);
-  const reference = fetchMainline(root, options);
-  const note = trackingNote(options, trackingBefore, reference);
-  step("fetch", `${options.remote}/${options.mainline} -> ${reference} (${note})`);
+function fetchReference(root: string, mainline: Mainline): string {
+  const trackingBefore = resolveCommit(root, `refs/remotes/${mainline.remote}/${mainline.branch}`);
+  const reference = fetchMainline(root, mainline);
+  const note = trackingNote(mainline, trackingBefore, reference);
+  step("fetch", `${mainline.remote}/${mainline.branch} -> ${reference} (${note})`);
   return reference;
 }
 
@@ -172,19 +328,44 @@ function requireBranchTip(root: string, branchRef: string): string {
 
 function landedOriginalTip(
   root: string,
-  options: Options,
+  given: string | null,
   shallow: boolean,
   reference: string,
 ): string | null {
-  if (options.originalTip === null) return null;
-  const originalTip = resolveCommit(root, options.originalTip);
-  if (originalTip === null)
-    broken(`--original-tip ${options.originalTip} does not resolve to a commit`);
+  if (given === null) return null;
+  const originalTip = resolveRevisionCommit(root, given);
+  if (originalTip === null) broken(`--original-tip ${given} does not resolve to a commit`);
   step(
     "landed",
     requireLanded({ root, shallow, label: "the pre-rebase tip", subject: originalTip, reference }),
   );
   return originalTip;
+}
+
+function removeTree(survivor: string, path: string): void {
+  // git's own cleanliness check runs under the capture's switches: a file written
+  // between the capture and here must stop it, whatever status.showUntrackedFiles,
+  // core.fsmonitor, or core.ignoreCase would hide from it. It reads case-sensitively
+  // and skips flagged entries: what only the capture sees was measured again as the
+  // last reads before this call, and after them only this check stands.
+  const removed = git(
+    survivor,
+    [...REMOVE_SAFETY, "worktree", "remove", "--", path],
+    FETCH_TIMEOUT_MS,
+  );
+  if (removed.status !== 0) broken(`git worktree remove ${path} failed: ${removed.err}`);
+  // The postcondition, checked rather than inferred from the exit code: the path must
+  // be gone (ENOENT), not merely out of reach.
+  const left = physicalPath(path);
+  if (left.kind === "resolved")
+    broken(`git worktree remove reported success but ${path} still exists`);
+  if (left.reason !== "ENOENT" && left.reason !== "ENOTDIR")
+    broken(
+      `git worktree remove reported success but whether ${path} is gone cannot be confirmed (${left.reason})`,
+    );
+  if (listWorktrees(survivor).some((tree) => tree.path === path))
+    broken(`git worktree remove reported success but ${path} is still registered`);
+  step("worktree", `removed ${path}`);
 }
 
 function deletePinned(gates: Gates, survivor: string): void {
@@ -227,53 +408,66 @@ function deletePinned(gates: Gates, survivor: string): void {
     );
 }
 
-function retire(options: Options): void {
+function retireBranch(options: Options, target: Target & { kind: "branch" }): void {
   const root = options.repoRoot;
-  requireWorkTree(root);
-
-  const branchRef = `refs/heads/${options.branch}`;
+  const { name, mainline } = target;
+  const branchRef = `refs/heads/${name}`;
   const { holder, survivor } = findHolder(root, branchRef);
   const shallow = isShallow(root);
   armTeardown(survivor);
 
-  const reference = fetchReference(root, options);
+  const reference = fetchReference(root, mainline);
   const branchTip = requireBranchTip(root, branchRef);
-  step(
-    "landed",
-    requireLanded({ root, shallow, label: options.branch, subject: branchTip, reference }),
-  );
-  const originalTip = landedOriginalTip(root, options, shallow, reference);
-  const gates: Gates = { root, options, shallow, branchRef, branchTip, originalTip, reference };
+  step("landed", requireLanded({ root, shallow, label: name, subject: branchTip, reference }));
+  const originalTip = landedOriginalTip(root, target.originalTip, shallow, reference);
+  const gates: Gates = {
+    root,
+    branch: name,
+    mainline,
+    shallow,
+    branchRef,
+    branchTip,
+    originalTip,
+    reference,
+  };
+  const removal: Removal | null =
+    holder === undefined
+      ? null
+      : {
+          root,
+          survivor,
+          tree: holder,
+          pin: { kind: "branch", name, ref: branchRef, tip: branchTip },
+          wantWriterCheck: options.wantWriterCheck,
+        };
 
-  if (holder === undefined) {
+  if (removal === null) {
     step("worktree", `no worktree holds ${branchRef}`);
-    const stashes = stashesOnBranch(root, options.branch, branchTip);
+    const stashes = stashesOnBranch(root, name, branchTip);
     if (stashes.length > 0)
-      refuse(`${options.branch} has unfinished stashed work:\n  - ${stashes.join("\n  - ")}`);
+      refuse(`${name} has unfinished stashed work:\n  - ${stashes.join("\n  - ")}`);
   } else {
-    judgeWorktree(gates, holder, "first");
-    step("worktree", `${holder.path} is clean and idle`);
-    if (!options.execute) step("worktree", `would remove ${holder.path} (add --execute)`);
+    judgeWorktree(removal, "first");
+    step("worktree", cleanVerdict(removal.tree.path, options.wantWriterCheck));
+    if (!options.execute) step("worktree", `would remove ${removal.tree.path} (add --execute)`);
   }
 
   if (!options.execute) {
     step("delete", `would delete ${branchRef} at ${branchTip} (add --execute)`);
     runTeardown();
-    emit(1, `REHEARSED: every gate passed for ${options.branch}; nothing was destroyed`);
+    emit(1, `REHEARSED: every gate passed for ${name}; nothing was destroyed`);
     return;
   }
   // Every network read and content gate runs BEFORE the removal; between the
   // removal and the pinned deletion only the holder re-scan and the lease refuse.
   reverifyLanding(gates);
-  if (holder !== undefined) {
-    judgeWorktree(gates, holder, "final");
+  if (removal !== null) {
+    judgeWorktree(removal, "final");
     // Removal BEFORE deletion: `worktree remove` refuses a tree whose branch ref
     // is gone (HEAD stops resolving, every file reads as untracked).
-    const removed = git(survivor, ["worktree", "remove", "--", holder.path], FETCH_TIMEOUT_MS);
-    if (removed.status !== 0) broken(`git worktree remove ${holder.path} failed: ${removed.err}`);
-    step("worktree", `removed ${holder.path}`);
+    removeTree(survivor, removal.tree.path);
   }
-  const holdersNow = listWorktrees(survivor).filter((tree) => tree.branch === branchRef);
+  const holdersNow = listWorktrees(survivor).filter((tree) => holdsBranch(tree, branchRef));
   if (holdersNow.length > 0)
     refuse(
       `${branchRef} acquired a worktree while the gates ran (${holdersNow.map((tree) => tree.path).join(", ")})`,
@@ -281,7 +475,56 @@ function retire(options: Options): void {
   deletePinned(gates, survivor);
   step("delete", `deleted ${branchRef} (was ${branchTip})`);
   runTeardown();
-  emit(1, `LANDED: ${options.branch} retired at ${branchTip}`);
+  emit(1, `LANDED: ${name} retired at ${branchTip}`);
+}
+
+// No fetch sits between this judgement and the removal, so one pass is the final one.
+function removeWorktree(options: Options, path: string): void {
+  const root = options.repoRoot;
+  const { tree, survivor } = findTree(root, path);
+  const head = requireHead(tree);
+  if (tree.branch === null) step("worktree", `${tree.path} is DETACHED at ${head}`);
+  else {
+    // Only a branch is a ref of the shared store; HEAD symbolic to a per-worktree ref dies with it.
+    const stays = tree.branch.startsWith("refs/heads/") ? "; the branch stays" : "";
+    step("worktree", `${tree.path} holds ${tree.branch} at ${head}${stays}`);
+  }
+
+  // Read from the survivor, never from inside the tree: a ref that lives only
+  // there (refs/worktree/*, or a branch symbolic to one) dies with it and anchors nothing.
+  const reachedFrom = refsContaining(survivor, head).map((ref) => ref.name);
+  if (reachedFrom.length > 0)
+    step("head", `${short(head)} is reachable from ${named(reachedFrom)}`);
+  const removal: Removal = {
+    root,
+    survivor,
+    tree,
+    pin: { kind: "head", sha: head },
+    wantWriterCheck: options.wantWriterCheck,
+  };
+  const anchors = judgeWorktree(removal, "first");
+  // The opening read preceded the writer probe; the verdict rests on the judge's anchors.
+  if (anchors.join(",") !== reachedFrom.join(","))
+    step(
+      "head",
+      `${short(head)} is now reachable from ${named(anchors)} (was ${reachedFrom.length > 0 ? named(reachedFrom) : "unanchored"})`,
+    );
+  step("worktree", cleanVerdict(tree.path, options.wantWriterCheck));
+
+  if (!options.execute) {
+    step("worktree", `would remove ${tree.path} (add --execute)`);
+    emit(1, `REHEARSED: every gate passed for ${tree.path}; nothing was destroyed`);
+    return;
+  }
+  removeTree(survivor, tree.path);
+  emit(1, `REMOVED: ${tree.path}; its HEAD ${short(head)} stays reachable from ${named(anchors)}`);
+}
+
+function retire(options: Options): void {
+  requireWorkTree(options.repoRoot);
+  const { target } = options;
+  if (target.kind === "branch") retireBranch(options, target);
+  else removeWorktree(options, target.path);
 }
 
 retire(parseOptions(process.argv.slice(2)));
