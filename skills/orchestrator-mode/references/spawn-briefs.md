@@ -25,6 +25,9 @@ OWNER'S STANDING RULES (verbatim at the top of every brief)
   static gates (typecheck, lint, docs check, smoke, validate) before pushing.
 - Caps: 256 characters per code line, 70 words per Markdown paragraph, 3200 lines per test file.
   Skill scripts are .mts run with bun. No node_modules, nothing generated in git.
+- No backwards compatibility outside the repository's own migrations folder: an old shape, key,
+  flag, or behavior is deleted outright, never kept beside the new one. The repository's
+  AGENTS.md owns the rule, and the /craft-skills-and-memories skill owns it for a skill.
 - The `/pr-landing-discipline` skill's PII script over the diff, the commit message, and the PR
   text with the session's needle file exits 0. Exit 1 is hits to read, each dismissed only as
   that page allows and named in the report. Exit 2 or 3 is a run that read nothing, and neither
@@ -64,7 +67,7 @@ Every brief includes:
 
      A fresh worktree has no installed dependencies. Hooks may fail without them, and some runners resolve the parent checkout's binaries and pass anyway, so the brief's first command after item 14's worktree preflight is the repository's own install (for example `npm ci`, `bun install --frozen-lockfile`, `uv sync`).
 
-   After a lead directive, the builder's re-review prompt states what changed since the last round. When the directive changed the diff's shape, the builder rewrites the amended commit's body to match (the directive can say so explicitly): `--amend --no-edit` left stale bodies twice in one wave.
+   After a lead directive, the builder's re-review prompt states what changed since the last round. When the directive changed the diff's shape, the builder rewrites the amended commit's body to match (the directive can say so explicitly). With `--amend --no-edit`, stale bodies can recur across a wave.
 4. **How to signal completion** (e.g. message the lead) and the handoff contract: commit finished work to the worktree's branch (never push unless the brief says so) and include the branch name, commit subjects, and any escalations in the signal. The final signal is the only permitted stop.
 
    In PR-per-track mode the brief NAMES THE ACTOR: either the builder pushes its branch to the remote the brief names, opens the PR, and signals the URL and head, or it stays no-push and the lead does both. In a fleet the lead's own daemon has the PR, so a builder never runs `watch`. Outside a fleet the default recipe stands.
@@ -72,7 +75,7 @@ Every brief includes:
 
    In Claude Code the harness delivers nothing else for a named (teammate) spawn. An unnamed one-shot spawn's output comes back to the spawner automatically, but a named agent's final text reaches nobody. A teammate that ends its turn with the report as prose has reported to no one.
 
-   Five silent strandings in one production session, and it bit again in a later one whose briefs only said "report to the lead".
+   Silent strandings recurred through one production session, and the trap bit again in a later one whose briefs only said "report to the lead".
 
    Codex hands a named agent's final output to the spawner on its own. The explicit message costs nothing there and keeps one brief shape across harnesses.
 6. **The stop-and-wait ban** (`references/spawn-mechanics.md`, The Stop-and-Wait Ban).
@@ -87,9 +90,9 @@ Every brief includes:
     - The lead's side is `references/reading-the-fleet.md`, Reporting Discipline.
 12. **Scratch files go to /tmp, never the worktree, at a unique per-agent path.** A review prompt or helper script written into the worktree blocks the clean-tree landing criterion and is one `git add -A` away from riding into the commit.
 
-    The /tmp path is a `mktemp -d` taken once or an agent-named directory, never a fixed name like `/tmp/commit-msg.txt`. Three builders in one session wrote their commit messages to that same path, and one track's commit carried another track's message (content unaffected).
+    The /tmp path is a `mktemp -d` taken once or an agent-named directory, never a fixed name like `/tmp/commit-msg.txt`. Builders sharing that path can overwrite each other's messages, leaving one track's commit with another track's message (content unaffected).
 13. **Prompt and scratch files are written with the harness's file-writing tool, one plain command per step.**
-    - Where the harness sandbox refuses heredocs or compound commands mentioning `git` (some Claude Code sandbox setups do, even for `git` inside a quoted prompt, as too complex to verify they stay inside the worktree), each refusal costs the builder a step. Five builders in one wave each rediscovered it.
+    - Where the harness sandbox refuses heredocs or compound commands mentioning `git` (some Claude Code sandbox setups do, even for `git` inside a quoted prompt, as too complex to verify they stay inside the worktree), each refusal costs the builder a step. Builder after builder can rediscover the same refusal in one wave.
 
     So the brief says: write prompt and scratch files with the harness's file-writing tool, or with one plain command where it has none, and restore a mutated source with `cp` from a `/tmp` backup rather than a git command chained into the mutation. The rule costs nothing where the sandbox is lenient.
 14. **Every git command in the brief names the worktree: `git -C <absolute worktree path> ...`**, never `cd <worktree> && git ...`.
@@ -106,7 +109,7 @@ Every brief includes:
 15. **The test rule: red-then-green for BEHAVIOR changes only.**
     - A deletion with no behavior of its own (an unused setting, a dead path) is proved by a census, grep counts before and after, in the PR body or in the landing report with no PR. Never by a test manufactured so that something goes red.
 
-    Every new test says in its name or first line what would drift silently without it, and one that restates the source it reads is deleted, not committed. Where the `/code-standards` skill is installed, its `references/tests.md` owns the rule. Briefs demanding red-then-green for every change produced eleven PRs of yaml-restating workflow tests in one day.
+    Every new test says in its name or first line what would drift silently without it, and one that restates the source it reads is deleted, not committed. Where the `/code-standards` skill is installed, its `references/tests.md` owns the rule. Briefs demanding red-then-green for every change can produce PR after PR of yaml-restating workflow tests in a single day.
 16. **The PII rule, in every builder brief, and applied by the lead to the brief itself.** Nothing the builder publishes (commits, PR title and body, code, test fixtures, docs, review replies, CI comments) tells a reader who the owner is, how they work, or how their machine is set up.
 
     The `/pr-and-issue-discipline` skill's `references/redaction.md` owns the definition, the one substitute per kind, and what stays. The brief points there rather than listing them. A builder treats brief text as safe to copy, so the lead redacts before pasting.
@@ -213,8 +216,8 @@ Every brief includes:
     `--write-tree` needs git 2.38. Plain commands only, since item 13's sandbox refuses `xargs` or `$(...)` around git.
 
     Three times in one session, each costing the lead a discovery cycle:
-    - a builder signaled "nothing pending" with four briefed review threads still open
-    - a relay acknowledged two watch subscriptions the daemon never took (its `status` listed only the old target), so a merge went unseen
+    - a builder signaled "nothing pending" with briefed review threads still open
+    - a relay acknowledged watch subscriptions the daemon never took (its `status` listed only the old target), so a merge went unseen
     - a builder reported threads "replied and resolved" before the API said so
 
     The `/verify-with-controls` skill's rule 4 (the postcondition is the truth) is the general bar, and this item is its brief-side wiring. A claim with no read-back beside it is not a claim, and the lead bounces the signal. Item 9's one line of evidence per directive is a read-back too, never a restatement of the directive.

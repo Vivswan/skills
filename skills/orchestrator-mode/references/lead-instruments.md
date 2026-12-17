@@ -43,7 +43,7 @@ Per-locale content needs per-locale tokens: two locales can share a script and s
 
 The token-boundary guarantee is ASCII-only (word characters are `[A-Za-z0-9_-]`). For CJK or accented content boundaries are NOT enforced, so a short literal embedded in a longer word still matches. Make per-locale tokens distinctive by CONTENT (longer spans, punctuation anchors) rather than relying on word boundaries.
 
-Pin each token to a stable PREFIX of its line, never through the line's terminal punctuation. A sentence extended in place turns its period into a comma, which breaks a through-punctuation token while the content it pinned survives (two production false positives had exactly this shape).
+Pin each token to a stable PREFIX of its line, never through the line's terminal punctuation. A sentence extended in place turns its period into a comma, which breaks a through-punctuation token while the content it pinned survives (production false positives have had exactly this shape).
 
 The judgment that stays with the operator:
 
@@ -51,9 +51,9 @@ The judgment that stays with the operator:
   - The probe attaches per-match evidence (the start line's text and the line range) precisely so you read it before flagging.
   - For a match spanning lines, open the file at the range to see the full text.
 
-  Three textbook alarms in one shift dissolved on printing the actual lines, among them dirty generated files whose generated rows were byte-identical.
+  Even textbook-looking alarms can dissolve one after another in a single shift when you print the actual lines. A generated file can be dirty while its generated rows stay byte-identical.
 - **Availability bias is an instrument defect.**
-  - A freshly-primed hazard becomes the assumed explanation for the next zero, and unlike a bad grep it produces a confident, plausible, well-written WRONG answer (a token read 0 from staleness and was diagnosed as the reflow split primed twenty minutes earlier).
+  - A freshly-primed hazard becomes the assumed explanation for the next zero, and unlike a bad grep it produces a confident, plausible, well-written WRONG answer (a token read 0 from staleness and was diagnosed as the reflow split primed earlier in the shift).
   - Reading the evidence lines is the only cure here too.
 - **Every narrowed variant of a working probe is a NEW probe** and needs its own positive control before its empty is trusted. The rule and its worked example live in `/verify-with-controls`.
 - **Resolve spreads and follow moved definitions by searching, never by pinned path.** A path-pinned check counts 0 and passes silently after the definition moves.
@@ -92,7 +92,7 @@ Two disaster-shaped non-disasters:
 - **HEAD == the measured base ref at 0-ahead/0-behind is the post-landing-swept signature only with a CLEAN tree**, and only when the session's selected mainline IS that measured ref.
   - Pass `--base <mainline>` for sessions targeting a non-default mainline, so the signature reads against the branch the session actually lands on.
 
-  With a dirty tree it is the opposite, a deliberate WIP collapse mid-build (rebase the WIP commits, then reset onto the new base). A 51-file package once read as vanished this way. The discriminators are the dirty count and the reflog, and `parent..HEAD` sizing is meaningless after the reset because HEAD is no longer the track's commit.
+  With a dirty tree it is the opposite, a deliberate WIP collapse mid-build (rebase the WIP commits, then reset onto the new base). A package of dozens of files reads as vanished this way. The discriminators are the dirty count and the reflog, and `parent..HEAD` sizing is meaningless after the reset because HEAD is no longer the track's commit.
 - **A falling insertion count on a removal track is the expected direction, not lost work.** Reconcile it arithmetically against the folded-in rounds instead of flagging.
 
 ## Pinned Copies: baseline.mts
@@ -120,7 +120,7 @@ A failed `pin` leaves the previous baseline in place, so a `check` after it can 
 
   For specific-line claims in shared files that several landings edit, run a `probe tokens` table (schema in Content Claims above) on every post-rebase tree and again on the mainline after each landing, regardless of what the track meant to touch. `"expect": 0` pins a line that must stay deleted.
 
-  Check the number, never mere presence. In a removal wave the hazard inverts: the real failure is a DELETED line coming back, which a presence check cannot see, and three collisions in one production wave all had resurrection as their real hazard.
+  Check the number, never mere presence. In a removal wave the hazard inverts: the real failure is a DELETED line coming back, which a presence check cannot see, and the collisions of one such wave all had resurrection as their real hazard.
 - **A rebase can silently no-op as well as silently drop.**
   - Before an INDEPENDENT behind track (one whose branch does not already contain the sibling's content) rebases across a sibling's landing, run the SIBLING's token table against the un-rebased tree (it must FAIL there) and again after the rebase, where it must pass.
   - The flip proves the replay genuinely happened, independently of the ahead/behind counts.

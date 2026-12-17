@@ -20,13 +20,13 @@ One nuance from production: a notification can occasionally fire while an untrac
 
 **The long-call trap (Claude Code):** a tool call that runs past the harness's foreground limit (about two minutes, or the explicit timeout the call carries, ten minutes at most) is moved to the background, and the turn continues without it. Its completion never wakes a subagent that has gone idle.
 
-Three builders idled after a single long `--wait` and were resumed by hand. The bounded form is below.
+A single long `--wait` past that limit can leave builders idle until someone resumes them by hand. The bounded form is below.
 
 So every wait inside a subagent is a short foreground call repeated, never one long call: each wait is its own foreground tool call, never a shell loop, which is one long call again.
 
 For a review verdict the call is the `/rubber-duck-review` skill's step 5 subagent block. For a gate queue, it is a slot check with five-second polls. Each call carries an explicit timeout that outlasts it, and a review launched foreground under one is such a call.
 
-**The named-spawn trap (Claude Code):** an Agent-tool spawn WITH a `name` detaches and runs in the background even when the brief said `run_in_background: false`. Only unnamed spawns honor the synchronous flag. This single fact produced five strands across three builders in one production session, and each builder believed its reviewer was synchronous.
+**The named-spawn trap (Claude Code):** an Agent-tool spawn WITH a `name` detaches and runs in the background even when the brief said `run_in_background: false`. Only unnamed spawns honor the synchronous flag. This single fact can strand multiple builders in one session, some repeatedly, each believing its reviewer was synchronous.
 
 Briefs that tell a builder to run reviews synchronously must therefore say: spawn the reviewer UNNAMED, or use a foreground CLI invocation (`codex exec` in a foreground Bash call) that cannot detach.
 
@@ -40,20 +40,20 @@ A watcher or reviewer's entire value is its report. The single most common failu
 
 Better still, remove the seam: spawn one-shot watchers and gate reviewers UNNAMED where the harness delivers a completed agent's output to the spawner automatically (Claude Code does). A named watcher must remember to SendMessage at exactly the seam where agents strand.
 
-Two report-seam strands in one production session were both named spawns whose harness would have delivered the same output for free. Reserve names for agents the lead must address mid-run.
+The report-seam strands of one production session were all named spawns whose harness would have delivered the same output for free. Reserve names for agents the lead must address mid-run.
 
 ## Test Fixtures That Touch Git
 
-Two incident classes from one production session, each observed twice. Every brief for a track whose tests create or run git repositories carries both rules:
+Two incident classes, and each can recur within a single session. Every brief for a track whose tests create or run git repositories carries both rules:
 
 - **Fixture repos live in `mkdtemp` under `os.tmpdir()`, never inside the worktree, and fixture commits never land on the track's branch.**
-  - A test that runs `git init`/`git commit` in (or resolves paths into) the working tree wrote fixture commits onto the real branch and wiped the worktree twice when the fixture's cleanup ran against the enclosing repo.
+  - A test that runs `git init`/`git commit` in (or resolves paths into) the working tree writes fixture commits onto the real branch, and wipes the worktree whenever the fixture's cleanup runs against the enclosing repo.
 - **Hermetic git env belongs in a launcher** that builds it before the test process starts:
   - Scrub `GIT_*`, set `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` to `/dev/null`, set `GIT_CEILING_DIRECTORIES` over the repo root and tmpdir, a fixture identity, cwd outside the repository.
   - **The brief names the repository's launcher,** and the test entry point refuses a run launched any other way (a preload that checks the environment it was born with).
   - **A repository without one gets one as the first task,** since a per-suite scrub cannot reach a child spawned with the default environment.
 
-  Git hooks export `GIT_DIR` and `GIT_INDEX_FILE` to anything they run, so tests run from a hook see the real repository: two corruption incidents in one session. Plus one canary escape that proved per-suite scrubbing cannot cover children spawned with a default env, since they inherit the environ from process birth, which no preload or in-process mutation reaches.
+  Git hooks export `GIT_DIR` and `GIT_INDEX_FILE` to anything they run, so tests run from a hook see the real repository, and every such run can corrupt it. A canary escape shows why per-suite scrubbing cannot cover children spawned with a default env: they inherit the environ from process birth, which no preload or in-process mutation reaches.
 
   Suites that build child envs by hand keep the same hygiene as belt-and-suspenders: scrub GIT_*, pin the /dev/null configs, set identity AFTER the scrub (`GIT_AUTHOR_NAME=fixture`, `GIT_AUTHOR_EMAIL=fixture@example.com`, `GIT_COMMITTER_NAME=fixture`, `GIT_COMMITTER_EMAIL=fixture@example.com`). But the launcher, not suite discipline, is what contains a leaky test.
 
@@ -72,7 +72,7 @@ Two rules follow:
 
 A directive sent to a worker mid-turn lands inside the running turn, at its next tool round, and can go unseen there while the planned round runs on.
 
-The dominant coordination failure this produces: the worker finishes its planned round, signals "done", and the queued directive silently drops. In one production session this cost a full extra round on four different builders, each of which sincerely reported completion while a lead message sat unread in its inbox.
+The dominant coordination failure this produces: the worker finishes its planned round, signals "done", and the queued directive silently drops. This can cost a full extra round for each affected builder, which sincerely reports completion while a lead message sits unread in its inbox.
 
 The rule every brief carries: a FINAL SIGNAL must re-read the full inbox first and enumerate every lead message received since the last signal, with one line of evidence per directive ("fixed at file:line", "declined because X", "already done, see Y").
 

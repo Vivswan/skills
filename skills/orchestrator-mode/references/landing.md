@@ -15,7 +15,7 @@ Review-before-landing and the PR or mainline-tip subscription after every push o
 
 1. **One pending change on the mainline at a time, in plan order.**
    - Wait for the previous landing's CI verdict before pushing the next.
-   - When the mainline's runs share a concurrency group key, GitHub keeps at most one running plus one pending run per key, so a third push cancels the pending run and that SHA never gets a verdict (two landings in one production session needed reruns for exactly this).
+   - By default, when the mainline's runs share a concurrency group key, GitHub keeps at most one running plus one pending run per key, so a third push cancels the pending run and that SHA never gets a verdict (this can force landing after landing through a rerun in one session).
 
    The one-poller rule in `references/under-either-gate.md` keeps the API budget intact: sessions subscribe, and only the daemon polls.
 2. **Take the builder's branch** (named in its completion signal) and prepare it per the repo's conventions: rebase onto the mainline, cherry-pick its commits, or export and apply its diff as a patch.
