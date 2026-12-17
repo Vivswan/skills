@@ -34,7 +34,9 @@ The branch's shas never reach the mainline, so ancestry refuses every landed bra
 - **The tip's own tree, exit 0:** landed. The branch carries nothing the mainline lacks.
 - **Another tree, exit 0:** refused, naming the paths (`git diff --name-only` between the two trees).
 - **A tree, exit 1:** refused, a conflict, naming the conflicted paths (a directory rename split names none).
-- **No tree, or exit >= 2:** exit 3; merge-tree's "not something we can merge" is also a 1. `--write-tree` needs git 2.38; the script's floor is 2.45, for `for-each-ref --include-root-refs` (`rev-parse --show-ref-format` is 2.44, `show-ref --exists` 2.43).
+- **No tree, or exit >= 2:** exit 3; merge-tree's "not something we can merge" is also a 1.
+
+The script's floor is git 2.45, for `for-each-ref --include-root-refs`. Below it, `rev-parse --show-ref-format` needs 2.44, `show-ref --exists` 2.43, and `--write-tree` 2.38.
 
 The per-path diff it replaced compared each path the branch changed against the mainline tip, so a later mainline commit to one of those files refused a landed branch (one sentence another PR changed in a file this one had edited). The merge asks the right question: does the mainline already hold everything the branch adds?
 

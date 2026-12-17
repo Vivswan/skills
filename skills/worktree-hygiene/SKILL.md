@@ -24,9 +24,7 @@ metadata:
 
 Every worktree lives INSIDE the main checkout, under one ignored dot folder. Never outside it: not the OS tmp dir, not a sibling directory, not the home directory.
 
-- **`.worktrees/` first, whatever the harness.**
-  - It is agent-agnostic, so every actor on the repository looks in one place.
-  - `<main>` below is the main checkout's toplevel: `git rev-parse --show-toplevel` run there, never in a linked tree, which prints its own root.
+- **`.worktrees/` first, whatever the harness.** It is agent-agnostic, so every actor on the repository looks in one place.
 - **`.claude/worktrees/` only when `.worktrees/` is not ignored.**
   - The test is the first command below, trailing slash included, which works before the folder exists.
   - Claude Code's own worktree tool uses that fallback folder.
@@ -36,7 +34,7 @@ Every worktree lives INSIDE the main checkout, under one ignored dot folder. Nev
   - The move keeps the branch and the tree's private git dir.
   - It does not create the folder, and it refuses a locked tree until it is unlocked.
 
-The commands, in the order of the bullets:
+`<main>` is the main checkout's toplevel: `git rev-parse --show-toplevel` run there, never in a linked tree, which prints its own root. The commands, in the order of the bullets:
 
 ```bash
 git -C <main> check-ignore -q .worktrees/                                   # the fallback test
@@ -54,9 +52,11 @@ Why the placement is a rule and not a taste:
 
 ## Removing a Worktree
 
-`scripts/retire-branch.mts --worktree` removes one worktree and deletes no branch. It refuses a dirty tree (untracked files included, whatever `status.showUntrackedFiles` says, and edits hidden by `assume-unchanged` or `skip-worktree`), a locked tree, an operation in progress, a live process with its cwd inside the tree, and a HEAD or per-worktree ref holding a commit that no branch, tag, or remote-tracking ref reaches. Rehearse, then remove:
+`scripts/retire-branch.mts --worktree` removes one worktree and deletes no branch. It refuses a dirty tree (untracked files included, whatever `status.showUntrackedFiles` says, and edits hidden by `assume-unchanged` or `skip-worktree`), a locked tree, an operation in progress, a live process with its cwd inside the tree, and a HEAD or per-worktree ref holding a commit that no branch, tag, or remote-tracking ref reaches.
 
 One limit: an unflagged tracked edit that a clean filter strips, or that `core.checkStat=minimal` hides behind an unchanged size and mtime, can escape every status read, and then neither the script nor git's own check refuses it.
+
+Rehearse, then remove:
 
 ```bash
 bun "<skill-dir>/scripts/retire-branch.mts" --worktree /repo/.worktrees/thing
@@ -77,14 +77,14 @@ In this order, with the shared git dir resolved once, `common=$(git rev-parse --
    - A prune sweeps EVERY missing unlocked tree, not just yours, and deletes each swept entry's private HEAD, reflog, and per-worktree refs.
    - `git worktree prune -n -v` names the sweep (`worktree list` omits an entry it cannot read).
    - `git --git-dir="$common"/worktrees/<id> for-each-ref --include-root-refs --format='%(refname) %(objectname) %(*objectname)'` lists an entry's refs, a tag's commit beside it.
-2. **Anchor.**
+2. **Anchor the listed objects.**
    - Put a branch or tag on every listed object nothing else reaches.
    - Trust the listing only if it warns nothing and the ref stores under `$common` and the registration are readable.
 3. **Keep the registration.**
    - A prune deletes each swept `"$common"/worktrees/<id>` wholesale: its index, any operation in flight (a rebase, a notes-merge resolution), its submodule stores.
    - Copy the directory out first (`cp -a`).
    - An unreadable tree lists as missing: confirm each swept path is gone.
-4. **Anchor its objects.**
+4. **Anchor the copied registration's objects.**
    - A copied index or state file points at objects a later `gc` drops.
    - Tag the tree `git --git-dir="$common"/worktrees/<id> write-tree` writes (a failure, an unresolved merge or a stale `index.lock`, stops you: resolve what it reports first) and the commit any autostash file names (`rebase-merge/autostash`, `rebase-apply/autostash`, `sequencer/autostash`).
 5. **Prune.**
@@ -152,7 +152,7 @@ What each exit means and what to do:
 
 `--original-tip` is for a branch rebased before it landed: the OLD tip must prove landed too. `--no-writer-check` is for a host where lsof cannot answer, and the run says so out loud.
 
-A squash or rebase merge leaves the branch's shas off the mainline, so ancestry refuses. The script merges the branch into the tip (`git merge-tree --write-tree`; the script needs git 2.45 or newer): the tip's tree back means the branch carries nothing the mainline lacks, a later mainline edit of the same file included.
+A squash or rebase merge leaves the branch's shas off the mainline, so ancestry refuses. A three-way merge settles those: the [retire-branch reference](references/retire-branch.md#a-three-way-merge-settles-squash-and-rebase-merges) owns how `git merge-tree --write-tree` proves the branch landed. The script needs git 2.45 or newer.
 
 It prints which gate cleared it: `[landed] by ancestry` or `[landed] by three-way merge`. Why each gate exists: [the retire-branch reference](references/retire-branch.md).
 
