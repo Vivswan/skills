@@ -186,7 +186,7 @@ A verdict whose trajectory shows a single `git diff` and no reads of the changed
   - Specimen: three builders reported "converged" against a rubric the owner had superseded while their rounds ran; nothing in their reports showed it. One line per report would have.
 - **A gate is judged by its yield.**
   - Keep a count per gate (a reviewer, a criteria page, a standing question) of what it found across rounds; a finding two gates both ask for counts for both.
-  - One that found nothing across a day of rounds is retired, the count in the report, under the `/never-twice` skill's Deleting a Guard.
+  - One that found nothing across a day of rounds is retired, the count in the report, under the `/never-twice` skill's Deleting a Guard. A retired reviewer in an audit or a document panel is replaced, so the three models and the one judge per role stay.
 
 ### 8. If these instructions don't work, fix the skill
 
