@@ -54,14 +54,14 @@ Biome has no rule for function order (`noInvalidUseBeforeDeclaration` lets a hoi
   "rules": {
     "no-use-before-define": "off",
     "@typescript-eslint/no-use-before-define": [
-      "error",
+      "warn",
       { "functions": true, "classes": true, "variables": true, "enums": true }
     ]
   }
 }
 ```
 
-Without ESLint the reviewer reads it. A finding is a place to look, not a verdict: the author who answers one with what reads better keeps the code and says so in a line.
+The rule warns, never errors: the order is a default, not a law, so ESLint reports a finding and exits 0 unless the repository caps warnings with `--max-warnings`. Without ESLint the reviewer reads it. A finding is a place to look, not a verdict: the author who answers one with what reads better keeps the code and says so in a line.
 
 ## Module layout
 

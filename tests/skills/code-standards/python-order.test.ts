@@ -3,31 +3,19 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
-import { checkFiles, pythonFiles } from "../../../skills/code-standards/scripts/python-order.mts";
+import {
+  checkFiles,
+  escapeProperty,
+  pythonFiles,
+} from "../../../skills/code-standards/scripts/python-order.mts";
 import { tempDirs } from "../../helpers/temp-dirs";
 
 const CHECK = join(ROOT, "skills", "code-standards", "scripts", "python-order.mts");
 const temp = tempDirs();
 
-function tree(files: Record<string, string | Buffer>): string {
-  const root = temp.dir("python-order-");
-  for (const [path, content] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), content);
-  }
-  return root;
-}
-
-function runCheck(cwd: string, ...args: string[]) {
-  const proc = spawnSync("bun", [CHECK, ...args], { cwd, encoding: "utf8" });
-  return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
-}
-
-const messages = (root: string, ...files: string[]) =>
-  checkFiles(files.map((f) => join(root, f))).findings.map((f) => `${f.line}: ${f.message}`);
-
 const LATE = "is assigned below the first def; module constants sit in one block after the imports";
 const FORWARD = "defined below it; a function sits above its callers";
+const REMINDER = /^python-order: [^\n]+\n$/;
 
 const IN_ORDER = `"""Transcribe a video."""
 import json
@@ -60,6 +48,28 @@ def transcribe(video: Path, model: str = DEFAULT_MODEL) -> list[str]:
 if __name__ == "__main__":
     transcribe(Path("a.mp4"))
 `;
+
+function tree(files: Record<string, string | Buffer>): string {
+  const root = temp.dir("python-order-");
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+  return root;
+}
+
+/** CI sets GITHUB_ACTIONS, so only a case that asks passes it to the child. */
+function runCheck(cwd: string, args: readonly string[], inActions = false) {
+  const env = { ...process.env };
+  delete env.GITHUB_ACTIONS;
+  if (inActions) env.GITHUB_ACTIONS = "true";
+
+  const proc = spawnSync("bun", [CHECK, ...args], { cwd, encoding: "utf8", env });
+  return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
+}
+
+const messages = (root: string, ...files: string[]) =>
+  checkFiles(files.map((f) => join(root, f))).findings.map((f) => `${f.line}: ${f.message}`);
 
 describe("the two orderings Python reads for the reviewer", () => {
   // One axis varies: the module. Each row is a shape the analysis once read wrongly, or a scope rule Python owns.
@@ -261,7 +271,7 @@ describe("the two orderings Python reads for the reviewer", () => {
 });
 
 describe("the command", () => {
-  test("walks directories for .py files, skipping the environments, and prints file:line: message with exit 1", () => {
+  test("walks directories for .py files, skipping the environments, and prints file:line: message with exit 0: a finding warns, never fails the run", () => {
     const root = tree({
       "pkg/a.py": "def f() -> None:\n    g()\n\ndef g() -> None:\n    return None\n",
       "pkg/sub/b.py": "X = 1\n",
@@ -277,40 +287,96 @@ describe("the command", () => {
     // Overlapping inputs name a file once, so a finding prints once.
     expect(pythonFiles([join(root, "pkg"), join(root, "pkg", "a.py")])).toHaveLength(2);
 
-    const run = runCheck(root, "pkg");
-    expect(run.status).toBe(1);
+    const run = runCheck(root, ["pkg"]);
+    expect(run.status).toBe(0);
     expect(run.stdout).toBe(`pkg/a.py:1: f uses g, ${FORWARD}\n`);
-    expect(run.stderr).toBe(
-      "python-order: a finding is a place to look; readability and beauty come first, and the order yields where it would read worse\n",
-    );
+    expect(run.stderr).toMatch(REMINDER);
+  });
+
+  test("under GitHub Actions each finding is also a ::warning command on the file's absolute path, so the run shows annotations and stays green; a plain shell gets the plain lines alone", () => {
+    // The runner rewrites an absolute file= under the workspace relative to it, so a step run from a subdirectory annotates the right file.
+    // It splits the properties on commas and unescapes %25, so the path and the message carry the toolkit's escapes.
+    const root = tree({
+      "src,v2/a.py": [
+        "def f() -> None:",
+        "    g()",
+        "",
+        "TOTAL[100 % 7] = 1",
+        "",
+        "def g() -> None:",
+        "    return None",
+        "",
+      ].join("\n"),
+    });
+    const forward = `f uses g, ${FORWARD}`;
+    const late = `TOTAL[100 % 7] ${LATE}`;
+
+    // TMPDIR itself may contain a comma or a percent sign.
+    const file = `${escapeProperty(root)}/src%2Cv2/a.py`;
+
+    const annotated = runCheck(root, ["src,v2"], true);
+    expect([annotated.status, annotated.stdout]).toEqual([
+      0,
+      [
+        `src,v2/a.py:1: ${forward}`,
+        `::warning file=${file},line=1::${forward}`,
+        `src,v2/a.py:4: ${late}`,
+        `::warning file=${file},line=4::TOTAL[100 %25 7] ${LATE}`,
+        "",
+      ].join("\n"),
+    ]);
+
+    const plain = runCheck(root, ["src,v2"]);
+    expect([plain.status, plain.stdout]).toEqual([
+      0,
+      `src,v2/a.py:1: ${forward}\nsrc,v2/a.py:4: ${late}\n`,
+    ]);
+    expect(plain.stderr).toMatch(REMINDER);
+    expect(annotated.stderr).toBe(plain.stderr);
+  });
+
+  test("a file Python cannot parse outranks the findings: one run prints them, annotated under GitHub Actions, and still exits 2, so a broken file never hides behind a green run", () => {
+    const root = tree({
+      "pkg/a.py": "def f() -> None:\n    g()\n\ndef g() -> None:\n    return None\n",
+      "bad/broken.py": "def (:\n",
+    });
+
+    const run = runCheck(root, ["."], true);
+    expect([run.status, run.stdout]).toEqual([
+      2,
+      `pkg/a.py:1: f uses g, ${FORWARD}\n::warning file=${escapeProperty(root)}/pkg/a.py,line=1::f uses g, ${FORWARD}\n`,
+    ]);
+    const diagnostic = "unreadable: bad/broken.py:1: invalid syntax\n";
+    expect(run.stderr.startsWith(diagnostic)).toBe(true);
+    expect(run.stderr.slice(diagnostic.length)).toMatch(REMINDER);
   });
 
   test("a clean tree exits 0 with no output; a file Python cannot parse exits 2 and names the line", () => {
     const root = tree({ "ok.py": IN_ORDER, "bad/broken.py": "def (:\n" });
 
-    const clean = runCheck(root, "ok.py");
+    const clean = runCheck(root, ["ok.py"]);
     expect([clean.status, clean.stdout, clean.stderr]).toEqual([0, "", ""]);
 
-    const broken = runCheck(root, ".");
+    const broken = runCheck(root, ["."]);
     expect(broken.status).toBe(2);
     expect(broken.stderr).toBe("unreadable: bad/broken.py:1: invalid syntax\n");
   });
 
   test("usage errors, a named non-Python file, and a missing interpreter exit 2 with the usage block", () => {
     const root = tree({ "ok.py": IN_ORDER, "notes.txt": "def f(): g()\n" });
-    const noPath = runCheck(root);
+    const noPath = runCheck(root, []);
     expect(noPath.status).toBe(2);
     expect(noPath.stderr).toContain("no path given\n\nusage:");
 
-    const notPython = runCheck(root, "notes.txt");
+    const notPython = runCheck(root, ["notes.txt"]);
     expect(notPython.status).toBe(2);
     expect(notPython.stderr).toContain("notes.txt is not a .py file");
 
-    const badFlag = runCheck(root, "--bogus", "ok.py");
+    const badFlag = runCheck(root, ["--bogus", "ok.py"]);
     expect(badFlag.status).toBe(2);
     expect(badFlag.stderr).toContain("--bogus");
 
-    const noPython = runCheck(root, "--python", "no-such-python-xyz", "ok.py");
+    const noPython = runCheck(root, ["--python", "no-such-python-xyz", "ok.py"]);
     expect(noPython.status).toBe(2);
     expect(noPython.stderr).toContain("no-such-python-xyz failed:");
   });
