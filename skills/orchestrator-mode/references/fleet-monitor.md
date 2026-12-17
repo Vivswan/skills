@@ -184,7 +184,7 @@ sweep 14:20, ledger re-read, needles grep run on every moved head
 
 | worktree    | head         | transition                                  | held since |
 | ----------- | ------------ | ------------------------------------------- | ---------- |
-| feat/parser | 1a2b3c4d5e6f | head moved, PII grep exit 1                 | 14:19      |
+| feat/parser | 1a2b3c4d5e6f | head moved, PII script exit 0               | 14:19      |
 | feat/docs   | 9f8e7d6c5b4a | no worker process, tree still, 2 sweeps     | 14:10      |
 | fix/ci      | 0f1e2d3c4b5a | parked by design per the ledger, no event   |            |
 
