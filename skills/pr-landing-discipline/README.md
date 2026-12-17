@@ -2,7 +2,7 @@
 
 `/pr-landing-discipline` fires once a pull request exists. Its moments: a review round lands, the PR converges or gets new work, someone must decide who merges, or a change is about to land by PR merge or direct push. It carries the change from opened to landed under one discipline:
 
-- **Draft discipline**: open as draft, flip ready the moment the PR converges, flip back to draft the moment new commit-requiring work appears. Converged is defined under [Draft Discipline](SKILL.md#draft-discipline)
+- **Draft discipline**: open as draft, flip ready the moment the PR converges, flip back to draft the moment more work is decided for it. Converged is defined under [Draft Discipline](SKILL.md#draft-discipline)
 - **Babysit to comment convergence**: every review round triaged the same cycle it appears, valid findings fixed in that round, invalid ones replied to and resolved.
   - Bot comments are advisory, filtered as [`references/bot-comments.md`](references/bot-comments.md) says.
   - Thread state is read via GraphQL `isResolved`, and recurring finding classes swept in one pass instead of one instance per round
