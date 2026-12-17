@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // The docs gate behind `bun run check:docs`. Skill pages describe other repositories' files, so
-// their set is word counts only.
+// their set is shape only: the word cap and list nesting, no path check.
 //   check-docs.mts [<root>]    the root defaults to this repository; a test points it at a fixture tree
 
 import { join } from "node:path";

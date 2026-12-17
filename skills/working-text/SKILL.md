@@ -10,7 +10,7 @@ metadata:
 
 This skill governs working text: anything a colleague reads to get work done in a repository, on GitHub, in CI output, in Notion, or in a diagram. A README, a comment, a description or help text, a PR or issue, a review reply, a commit body, an agent brief, a Mermaid chart. It does not govern a paper, an essay, or a book, which a reader studies rather than scans.
 
-> Text the reader scans and gets. Every fact is shown by the device that shows it fastest, and a paragraph carries only what no device shows. Every path, symbol, and check it names is real. A probe makes the two mechanical readings exact.
+> Text the reader scans and gets. Every fact is shown by the device that shows it fastest, and a paragraph carries only what no device shows. Every path, symbol, and check it names is real. A probe makes the three mechanical readings exact.
 
 Working text is scanned to act on, not read to learn. This skill owns how it reads, its shape and its facts, wherever it appears. What each artifact must contain stays with its own skill: a PR body or issue with the `/pr-and-issue-discipline` skill, AGENTS.md with the `/code-standards` skill.
 
@@ -110,7 +110,18 @@ Every reader of these pages skims, then reads one section closely. Both readers 
   - They appear only on a page above about 500 words.
 - **One idea per paragraph,** 1 to 3 sentences, under 70 words.
 - **Short sentences,** one idea each, about 20 words.
-- **No nesting past one level.** A parent bullet with children is wanted structure, and a third level is content asking for a different device: a table, a tree, a subsection, whichever shows it.
+- **The page is read in two views and judged in both:** raw, in an editor or a diff, and rendered, on GitHub.
+  - Raw loses a wide table or a long fence line to sideways scrolling, and a list nested past one level to indentation.
+  - Rendered hides a comment, shows a list inside a fence as code rather than a list, and drops a bare tag-shaped placeholder such as `<n>` (backticks keep it).
+  - A flow on a page is a diagram the renderer shows, Mermaid included. A flow in a PR body follows the `/pr-and-issue-discipline` skill's rule.
+- **Lists nest one level.** A parent with children is structure, and a second level of nesting is content asking for another device: a table, a tree, a subsection, whichever shows it.
+  - A flat run past about six bullets is a wall: group it under parents or sub-headings, judged by the reader at that size.
+  - A bullet past two sentences splits into a lead and at least two children; a child stays whole when the split would need a third level.
+  - A short one-line reference list under its own heading may stay flat.
+  - A parent and its children that a pass flattened into a run go back to the split. The fix is never more flattening.
+- **A fence holds machine text:** a command, its output, code, a diagram's source, a template meant to be copied, never prose that would wrap.
+  - A command fence is wrapped to fit 100 columns, so it needs no sideways scroll.
+  - Prose inside a fence (a prompt template, a quoted message) is never hard-wrapped.
 - **The page reads from beginning to end.**
   - Sections follow the order a reader meets the subject.
   - A fact is introduced before it is used.
@@ -137,6 +148,7 @@ Every reader of these pages skims, then reads one section closely. Both readers 
   - A page restating the file is the duplicate.
   - A page carries what the file cannot say: why a value is set, and what follows from it.
 - **A fact also lives where it is enforced** (a check, a config file, a skill), and a page that restates it is the duplicate. The `/think-long-term` skill asks the same question of code.
+- **A script is called, never quoted.** The page runs it with real flags and points at `--help` for the flags and exit codes. A pasted help text or a hand-run copy of its job goes stale the first time the script changes.
 - **Every internal link works.**
   - The target exists and the anchor names a heading on it.
   - The probe checks the targets, and the anchors are read.
@@ -176,11 +188,12 @@ The artifact-specific facts:
 
 ## The probe
 
-The probe reports the two readings a reviewer otherwise takes by eye. [`scripts/docs-probe.mts`](scripts/docs-probe.mts) ships with this skill and reads a page's prose units, the paragraphs and list items.
+The probe reports the three readings a reviewer otherwise takes by eye. [`scripts/docs-probe.mts`](scripts/docs-probe.mts) ships with this skill and reads a page's prose units, the paragraphs and list items, and its lists.
 
 Front matter, headings, fences, tables, comments, and generated regions are not prose. The probe reports:
 
 - a unit over the cap (`--max-words`, default 70), with the line it starts on
+- a list nested past one level, with the line its first item starts on
 - a repository path the prose names that does not exist: a backticked `<dir>/<file>.<ext>`, `./<file>`, `../<file>`, or `<dir>/`, or a relative link target
 
 Replace the angle-bracket placeholders with the repository's own paths. Run the probe from the repository root: `--root` defaults to the current directory.
@@ -235,7 +248,9 @@ The page kind with the most to rot has its own recipe in [`references/architectu
   - A paragraph or list item over 70 words (run `docs-probe.mts` rather than counting by eye), or a paragraph over three sentences.
   - A heading naming the reader's level or situation instead of the content.
   - Headings that do not outline the page when read in sequence, or headings on a page under about 500 words.
-  - A section whose key point sits after the setup, or a list nested past one level.
+  - A section whose key point sits after the setup.
+  - A list nested past one level (the probe reports it), a flat run past about six bullets left ungrouped (a short one-line reference list under its own heading excepted), or a bullet past two sentences left whole where a split needs no third level.
+  - A page that reads well in only one view: a table row that scrolls sideways in the raw file, a bare `<n>` that GitHub ate as HTML.
   - A page whose top layer (headings, figures, diagrams, captured blocks, the shape of tables, first sentences, emphasized text) does not carry the story on its own.
 - **Words:** a mechanism named by a coined metaphor instead of what it does, a term used before its one-line gloss, or a word the reader rejected left standing on another page.
 - **Facts:**
@@ -243,6 +258,7 @@ The page kind with the most to rot has its own recipe in [`references/architectu
   - A fact on a page its reader does not open: code-visible detail on a decisions page, a README that is not the project's ideal picture.
   - An assumption, a supplied claim, a risk, a recommendation, or an unverified reading presented as a confirmed fact.
   - A shortened page that dropped a definition, a reason, a limitation, or a next step the reader needed.
+  - A page that quotes a script's `--help` output, or hand-copies the script's job, instead of calling the script and pointing at `--help`.
 - **Links, paths, and reshaping:**
   - An internal link whose target or anchor does not resolve.
   - A links or navigation section on a page that is not an index.

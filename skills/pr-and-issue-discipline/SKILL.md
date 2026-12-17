@@ -164,7 +164,7 @@ For every form:
   - **Under one opening section** (`## What this adds`, `## What this specifies`) a `before:` and an `after:` line share one block, ahead of the capture or contract block.
   - **Each block is there only when the change moved it:** a flow change with an unchanged capture shows the flow alone, a changed capture with no flow change shows the capture alone.
   - **Never a block or a sentence saying nothing changed,** and no `## Pipeline` section of its own.
-  - **The flow is plain ASCII in a text block, never mermaid:** arrows between steps, a branch on its own indented line. GitHub renders Mermaid poorly in PR descriptions, and ASCII reads the same raw and rendered.
+  - **The flow is plain ASCII in a text block, never mermaid:** arrows between steps, a branch on its own indented line (a flow on a page is the `/working-text` skill's rule). GitHub renders Mermaid poorly in PR descriptions, and ASCII reads the same raw and rendered.
   - **The After flow is the flow as the code runs it now,** held to the same truth as the After capture.
 - **`## How` and `## Reasoning`:**
   - **`## How` is 3 to 6 bullets by default,** more when the mechanism has more moving parts.

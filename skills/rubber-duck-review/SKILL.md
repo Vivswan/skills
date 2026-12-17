@@ -60,7 +60,7 @@ Two roles, each with a judge, a context, a scale, and a bar:
   - **Bar:** the weakest realistic judge (below).
 - **The gatekeeper**
   - **Judge:** a second judge, same or another model, no shared context.
-  - **Context:** the artifact and its acceptance criteria, nothing else.
+  - **Context:** the artifact and its acceptance criteria, nothing else. For a page, the acceptance criteria are the `/working-text` skill's Review Criteria, named, never pasted.
   - **Scale:** stated in the prompt: pass or fail per criterion.
   - **Bar:** the weakest realistic judge (below).
 
