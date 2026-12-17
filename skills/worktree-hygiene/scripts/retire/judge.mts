@@ -2,9 +2,9 @@
 // merge, which worktree holds the branch and whether it may go, and the
 // re-checks before the destructive phase. Every reading comes from read.mts.
 
-import { realpathSync } from "node:fs";
 import { sep } from "node:path";
 import {
+  type Anchor,
   broken,
   COMMIT_ID,
   captureWorktree,
@@ -14,16 +14,27 @@ import {
   fetchMainline,
   git,
   gitOrBroken,
+  holdsBranch,
   isContainedIn,
+  listRefs,
   listWorktrees,
   liveWriters,
+  type Mainline,
   mergeInto,
   NAME_ONLY_DIFF,
-  nulSplit,
-  type Options,
+  operationFiles,
+  type PrivateRef,
+  physicalPath,
+  type RefListing,
+  refsContaining,
   resolveRef,
+  STATUS,
   short,
+  splitBytes,
   stashesOnBranch,
+  tagObjectAnchors,
+  unmeasurable,
+  unterminated,
   type Worktree,
 } from "./read.mts";
 
@@ -31,11 +42,6 @@ const EXIT_REFUSED = 1;
 
 export const refuse: Exit = (message) => exitWith(EXIT_REFUSED, `REFUSED: ${message}`);
 export const step = (label: string, message: string): void => emit(1, `[${label}] ${message}`);
-
-// Single-quote for a POSIX shell: the hints this program prints are pasted.
-function quote(value: string): string {
-  return `'${value.replaceAll("'", `'\\''`)}'`;
-}
 
 // --- the landing gate ----------------------------------------------------------
 
@@ -70,12 +76,9 @@ export function requireLanded(check: Landing): string {
     broken(`${label} looks unlanded, but this is a SHALLOW repository: fetch --unshallow first`);
   const notContained = `${label} (${short(subject)}) is NOT contained in the mainline tip (${short(reference)})`;
   const couldNotRun = `${notContained}, and the merge check could not run:`;
-  const mainline = gitOrBroken(root, [
-    "rev-parse",
-    "--verify",
-    "--end-of-options",
-    `${reference}^{tree}`,
-  ]).trim();
+  const mainline = unterminated(
+    gitOrBroken(root, ["rev-parse", "--verify", "--end-of-options", `${reference}^{tree}`]),
+  );
   if (!COMMIT_ID.test(mainline))
     broken(`${couldNotRun} rev-parse ${short(reference)}^{tree} printed ${mainline}`);
   const merged = mergeInto(root, reference, subject, couldNotRun);
@@ -97,7 +100,7 @@ export function requireLanded(check: Landing): string {
     ]);
     if (listing.status !== 0)
       broken(`${couldNotRun} git diff ${short(mainline)} ${short(merged.tree)}: ${listing.err}`);
-    const changed = nulSplit(listing.out);
+    const changed = splitBytes(listing.out);
     if (changed.length === 0)
       broken(
         `${couldNotRun} the merged tree ${short(merged.tree)} differs from ${short(mainline)} on no listed path`,
@@ -111,21 +114,32 @@ export function requireLanded(check: Landing): string {
 
 // --- the worktree gate ---------------------------------------------------------
 
-export function pathIsWithin(inner: string, outer: string): boolean {
-  let a = inner;
-  let b = outer;
-  try {
-    a = realpathSync(inner);
-    b = realpathSync(outer);
-  } catch {
-    // Compared as given; the anchored choice is the safe one either way.
-  }
-  return a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);
+export type Containment =
+  | { readonly kind: "within" }
+  | { readonly kind: "outside" }
+  | { readonly kind: "unresolved"; readonly reason: string };
+
+// Physical on both sides: a `..` after a symlink puts a path somewhere else than
+// its text says.
+export function containment(inner: string, outer: string): Containment {
+  const a = physicalPath(inner);
+  const b = physicalPath(outer);
+  if (a.kind === "unresolved") return { kind: "unresolved", reason: a.reason };
+  if (b.kind === "unresolved") return { kind: "unresolved", reason: b.reason };
+  const within =
+    a.path === b.path || a.path.startsWith(b.path.endsWith(sep) ? b.path : b.path + sep);
+  return { kind: within ? "within" : "outside" };
+}
+
+export function cleanVerdict(path: string, wantWriterCheck: boolean): string {
+  if (wantWriterCheck) return `${path} is clean and idle`;
+  return `${path} is clean; idle is unproven (live-writer probe skipped)`;
 }
 
 export interface Gates {
   readonly root: string;
-  readonly options: Options;
+  readonly branch: string;
+  readonly mainline: Mainline;
   readonly shallow: boolean;
   readonly branchRef: string;
   readonly branchTip: string;
@@ -133,20 +147,43 @@ export interface Gates {
   readonly reference: string;
 }
 
+interface BranchPin {
+  readonly kind: "branch";
+  readonly name: string;
+  readonly ref: string;
+  readonly tip: string;
+}
+
+// What a judged tree is pinned to, re-read last: the retired branch's verified
+// tip, or the HEAD of a tree removed by path with the refs that reach it, read
+// from outside the tree.
+export type Pin = BranchPin | { readonly kind: "head"; readonly sha: string };
+
+// `survivor` is a directory this run never removes: where the anchors are read
+// and the removal runs.
+export interface Removal {
+  readonly root: string;
+  readonly survivor: string;
+  readonly tree: Worktree;
+  readonly pin: Pin;
+  readonly wantWriterCheck: boolean;
+}
+
 type Phase = "first" | "final";
 
 // Re-fetched as late as it usefully can be: a mainline rewritten while the gates
 // ran recreates the stale-reference false-allow.
 export function reverifyLanding(gates: Gates): void {
-  const { root, options, shallow, branchTip, originalTip, reference } = gates;
-  const currentTip = fetchMainline(root, options);
+  const { root, branch, mainline, shallow, branchTip, originalTip, reference } = gates;
+  const currentTip = fetchMainline(root, mainline);
+  const name = `${mainline.remote}/${mainline.branch}`;
   if (currentTip === reference) {
-    step("recheck", `${options.remote}/${options.mainline} did not move; the gates still hold`);
+    step("recheck", `${name} did not move; the gates still hold`);
     return;
   }
-  const moved = `${options.remote}/${options.mainline} moved ${short(reference)} -> ${short(currentTip)} while the gates ran`;
+  const moved = `${name} moved ${short(reference)} -> ${short(currentTip)} while the gates ran`;
   step("recheck", moved);
-  const label = `${options.branch} (re-checked: ${moved})`;
+  const label = `${branch} (re-checked: ${moved})`;
   step(
     "recheck",
     requireLanded({ root, shallow, label, subject: branchTip, reference: currentTip }),
@@ -166,20 +203,134 @@ export function reverifyLanding(gates: Gates): void {
   }
 }
 
-function requireSoleHolder(gates: Gates, holder: Worktree, late: string): Worktree {
-  const { root, branchRef, branchTip } = gates;
-  const holders = listWorktrees(root).filter((tree) => tree.branch === branchRef);
+function requireSoleHolder(root: string, holder: Worktree, pin: BranchPin, late: string): Worktree {
+  const holders = listWorktrees(root).filter((tree) => holdsBranch(tree, pin.ref));
   const held = holders[0];
   if (holders.length !== 1 || held === undefined || held.path !== holder.path) {
     const now = holders.map((tree) => tree.path).join(", ") || "nobody";
-    refuse(`${holder.path} no longer holds ${branchRef} on its own (now held by: ${now})`);
+    refuse(`${holder.path} no longer holds ${pin.ref} on its own (now held by: ${now})`);
   }
-  if (held.head !== null && held.head !== branchTip) {
+  // The removal is authorized for a checkout of the branch at the verified tip and
+  // nothing else: a tree holding it through an operation record alone has another
+  // HEAD (detached, or parked on another branch), which would die with the tree.
+  if (held.branch !== pin.ref) {
+    const headNow = held.branch ?? "detached";
+    const records = operationFiles(held.adminDir).join(", ") || "its record";
     refuse(
-      `${holder.path} committed${late} (${branchRef} is now at ${short(held.head)}, verified at ${short(branchTip)})`,
+      `${holder.path} holds ${pin.ref} through an operation in progress (${records}) while its HEAD is ${headNow}; finish or abort the operation first`,
+    );
+  }
+  if (held.head !== null && held.head !== pin.tip) {
+    refuse(
+      `${holder.path} committed${late} (${pin.ref} is now at ${short(held.head)}, verified at ${short(pin.tip)})`,
     );
   }
   return held;
+}
+
+// Git cannot remove the main worktree, and under --branch its branch would still
+// be deleted: `update-ref -d` ignores the checked-out guard `branch -d` has.
+function mainWorktreeRefusal(tree: Worktree, pin: Pin): string[] {
+  if (!tree.isMain) return [];
+  if (pin.kind === "branch")
+    return [`${pin.ref} is checked out in the MAIN worktree; switch it to another branch first`];
+  return [`${tree.path} is the MAIN worktree, which cannot be removed`];
+}
+
+// What each form alone can lose. Deleting the branch orphans a stash that belongs
+// to it, unfinished work a plain removal leaves in the shared refs/stash. Removing
+// the tree deletes its private HEAD, which may be the last reference to its commits.
+function formRefusals(root: string, survivor: string, pin: Pin): string[] {
+  if (pin.kind === "branch") {
+    return stashesOnBranch(root, pin.name, pin.tip).map(
+      (entry) => `a stash belongs to this branch: ${entry}`,
+    );
+  }
+  // Read now, from the survivor: the opening read preceded the writer probe.
+  if (refsContaining(survivor, pin.sha).length > 0) return [];
+  return [
+    `no branch, tag, or remote-tracking ref outside this tree reaches HEAD ${short(pin.sha)}; the removal would delete its only reference. Put a branch or tag on it first.`,
+  ];
+}
+
+// A fresh listing, read after the writer probe: the tree's own lock, and every
+// registered worktree nested under it. Removing a tree deletes every directory under
+// it, a registered worktree nested there included, with that tree's work, whatever
+// its own lock or status says. A registration this process cannot resolve while git
+// still can (a path git lists without `prunable`: EACCES, ELOOP) is never skipped as
+// outside. One that is not there at all (ENOENT, ENOTDIR) holds nothing the removal
+// could reach: a locked tree on unmounted media is listed without `prunable`, by design.
+function listingRefusals(root: string, held: Worktree): string[] {
+  const refusals: string[] = [];
+  const holding = physicalPath(held.path);
+  if (holding.kind === "unresolved")
+    broken(
+      `${held.path} cannot be resolved (${holding.reason}), so nothing can be judged against it`,
+    );
+  for (const tree of listWorktrees(root)) {
+    if (tree.path === held.path) {
+      if (tree.locked !== null) refusals.push(`the worktree is locked: ${tree.locked}`);
+      continue;
+    }
+    const where = containment(tree.path, held.path);
+    if (where.kind === "within")
+      refusals.push(`another worktree lies inside this tree: ${tree.path} (remove it first)`);
+    if (where.kind === "unresolved" && where.reason !== "ENOENT" && where.reason !== "ENOTDIR")
+      broken(
+        `the registered worktree ${tree.path} cannot be resolved (${where.reason}), so it cannot be judged against ${held.path}`,
+      );
+  }
+  return refusals;
+}
+
+// Git drops the private refs of a removed tree (refs/worktree, refs/rewritten,
+// refs/bisect). One that holds a commit no branch, tag, or remote-tracking ref
+// reaches is that commit's last reference; one that holds no commit at all is
+// state nothing else keeps.
+// `except` is the branch the same run deletes: it anchors nothing.
+// An anchor and what it keeps reachable, for the closing comparison.
+interface Keeper {
+  readonly anchor: Anchor;
+
+  readonly keeps: string;
+}
+
+// Returns the refusals, and the anchors each surviving private ref rests on.
+function privateRefRefusals(
+  survivor: string,
+  refs: PrivateRef[],
+  except: string | null,
+): { refusals: string[]; keepers: Keeper[] } {
+  const refusals: string[] = [];
+  const keepers: Keeper[] = [];
+  const nobody = except === null ? "" : " (the retiring branch does not count)";
+  for (const ref of refs) {
+    if (ref.type === "tag") {
+      // The annotation is the tag object: only a ref pointing at that object keeps it.
+      const at = tagObjectAnchors(survivor, ref.sha);
+      if (at.length === 0)
+        refusals.push(
+          `${ref.name} holds the annotated tag ${short(ref.sha)} (${ref.peeled?.type ?? "unknown"} ${short(ref.peeled?.sha ?? "")}), which no ref outside the tree points at; the tag object dies with the tree`,
+        );
+      const keeps = `the tag object ${short(ref.sha)} of ${ref.name}`;
+      keepers.push(...at.map((anchor) => ({ anchor, keeps })));
+      continue;
+    }
+    if (ref.type !== "commit") {
+      refusals.push(
+        `${ref.name} holds a ${ref.type} (${short(ref.sha)}), not a commit; the ref dies with the tree`,
+      );
+      continue;
+    }
+    const reaching = refsContaining(survivor, ref.sha, except);
+    if (reaching.length === 0)
+      refusals.push(
+        `${ref.name} holds ${short(ref.sha)}, which no branch, tag, or remote-tracking ref reaches${nobody}; the ref dies with the tree`,
+      );
+    const keeps = `${ref.name} (${short(ref.sha)})`;
+    keepers.push(...reaching.map((anchor) => ({ anchor, keeps })));
+  }
+  return { refusals, keepers };
 }
 
 function writerRefusals(holder: Worktree, phase: Phase, late: string): string[] {
@@ -198,42 +349,153 @@ function writerRefusals(holder: Worktree, phase: Phase, late: string): string[] 
   return refusals;
 }
 
-// Run once before the destructive phase and again immediately before the removal:
-// a tree can switch branches, commit, or acquire work or a stranger in between.
-export function judgeWorktree(gates: Gates, holder: Worktree, phase: Phase): void {
-  const { root, options, branchRef, branchTip } = gates;
-  const late = phase === "final" ? " while the gates ran" : "";
-  const held = requireSoleHolder(gates, holder, late);
-  const capture = captureWorktree(held);
-  const refusals = capture.refusals;
-  for (const entry of stashesOnBranch(root, options.branch, branchTip)) {
-    refusals.push(`a stash belongs to this branch: ${entry}`);
-  }
-  // `update-ref -d` deletes a checked-out branch (the `branch -d` guard does not
-  // apply), and the main worktree cannot be removed.
-  if (holder.isMain)
-    refusals.push(
-      `${branchRef} is checked out in the MAIN worktree; switch it to another branch first`,
+// The pin again, late: the probes above are several subprocesses. A tree removed by
+// path is pinned to its HEAD, to a direct ref reaching it, and to the anchors of its
+// private refs, all re-read together. Returns the anchors that still reach HEAD.
+function requireAnchoredHead(removal: Removal, sha: string): Anchor[] {
+  const { survivor, tree } = removal;
+  const headNow = resolveRef(tree.path, "HEAD");
+  if (headNow.kind !== "resolved")
+    broken(`the HEAD of ${tree.path} could not be re-read before the removal`);
+  if (headNow.sha !== sha)
+    refuse(
+      `${tree.path} committed while the checks ran (HEAD is now at ${short(headNow.sha)}, judged at ${short(sha)})`,
     );
-  if (options.wantWriterCheck) {
-    refusals.push(...writerRefusals(holder, phase, late));
-  } else if (phase === "first") {
-    step("worktree", "live-writer probe SKIPPED (--no-writer-check): no evidence either way");
+  const anchors = refsContaining(survivor, sha);
+  if (anchors.length === 0)
+    refuse(
+      `no direct ref reaches HEAD ${short(sha)} any more; the removal would delete its only reference`,
+    );
+  return anchors;
+}
+
+// The same refs at the same objects, in a listing's order.
+function sameListing(a: readonly PrivateRef[], b: readonly PrivateRef[]): boolean {
+  return (
+    a.length === b.length && a.every((ref, i) => ref.name === b[i]?.name && ref.sha === b[i]?.sha)
+  );
+}
+
+// The closing listing is the LAST read before the removal, compared whole: HEAD as
+// it saw it against the pin, its private refs against the listing just judged, and
+// every anchor (HEAD's and the private refs') at the object its read saw. A commit,
+// a ref, or a deletion made during any read before it refuses here, not after the tree.
+function requireClosingListing(
+  tree: Worktree,
+  pin: Pin,
+  judged: readonly PrivateRef[],
+  keepers: readonly Keeper[],
+  closing: RefListing,
+): void {
+  if (closing.head === null) broken(`the closing listing of ${tree.path} did not report HEAD`);
+  if (pin.kind === "head" && closing.head.sha !== pin.sha)
+    refuse(
+      `${tree.path} committed while the final checks ran (HEAD is now at ${short(closing.head.sha)}, judged at ${short(pin.sha)})`,
+    );
+  if (pin.kind === "branch" && (closing.head.symref !== pin.ref || closing.head.sha !== pin.tip))
+    refuse(
+      `${tree.path} no longer has ${pin.ref} checked out at the verified ${short(pin.tip)} while the final checks ran (HEAD is now ${closing.head.symref || "detached"} at ${short(closing.head.sha)})`,
+    );
+  if (!sameListing(judged, closing.privateRefs))
+    refuse(`the private refs of ${tree.path} changed while the final checks ran`);
+  for (const { anchor, keeps } of keepers) {
+    const now = closing.direct.get(anchor.name);
+    if (now === anchor.sha) continue;
+    const fate = now === undefined ? "vanished" : `moved to ${short(now)}`;
+    refuse(`${anchor.name} ${fate} while the final checks ran; ${keeps} was reachable from it`);
   }
-  if (capture.ignoredCount > 0) {
-    const list = `git -C ${quote(holder.path)} status --porcelain -uall --ignored`;
+}
+
+function requireUnmoved(removal: Removal, late: string): string[] {
+  const { root, survivor, tree, pin } = removal;
+  let anchors: Anchor[] = [];
+  const keepers: Keeper[] = [];
+  if (pin.kind === "branch") {
+    const tipNow = resolveRef(root, pin.ref);
+    if (tipNow.kind !== "resolved") broken(`${pin.ref} could not be re-read before the removal`);
+    if (tipNow.sha !== pin.tip)
+      refuse(
+        `${pin.ref} moved to ${short(tipNow.sha)} while the final checks ran (verified at ${short(pin.tip)})`,
+      );
+    // The holder again, late: the probes above are several subprocesses, and the tree
+    // can detach and commit between the first listing and here.
+    requireSoleHolder(root, tree, pin, late);
+  } else {
+    anchors = requireAnchoredHead(removal, pin.sha);
+    const keeps = `HEAD ${short(pin.sha)}`;
+    keepers.push(...anchors.map((anchor) => ({ anchor, keeps })));
+  }
+  const except = pin.kind === "branch" ? pin.ref : null;
+  const holdsWork = (reasons: string[]): never =>
+    refuse(
+      `the worktree ${tree.path} holds work while the final checks ran:\n  - ${reasons.join("\n  - ")}`,
+    );
+  // The private refs, then their anchors (several reads from the survivor).
+  const judged = listRefs(tree);
+  const privately = privateRefRefusals(survivor, judged.privateRefs, except);
+  if (privately.refusals.length > 0) holdsWork(privately.refusals);
+  keepers.push(...privately.keepers);
+  // Every working-tree measurement AGAIN, as the last reads before the removal: the
+  // fresh listing's lock and nested registrations, then the capture (status in both
+  // readings, flagged entries by their bytes, submodule directories, operation markers),
+  // which ends in the ref listing the closing comparison reads. A write since the first
+  // capture refuses here; git's own check sees only tracked and untracked files after this.
+  const lateFound = listingRefusals(root, tree);
+  const closing = captureWorktree(tree, false);
+  lateFound.push(...closing.refusals);
+  if (lateFound.length > 0) holdsWork(lateFound);
+  requireClosingListing(tree, pin, judged.privateRefs, keepers, closing.listing);
+  return anchors.map((anchor) => anchor.name);
+}
+
+// The refusals of a tree that can be measured, every probe run against its path.
+function measuredRefusals(
+  removal: Removal,
+  held: Worktree,
+  phase: Phase,
+  late: string,
+): { refusals: string[]; ignoredCount: number } {
+  const { root, survivor, pin, wantWriterCheck } = removal;
+  const except = pin.kind === "branch" ? pin.ref : null;
+  // The writer probe FIRST: it is the slow, external read, and every measurement
+  // below follows it, so a write made while it runs is read, not raced.
+  const writers = wantWriterCheck ? writerRefusals(held, phase, late) : [];
+  if (!wantWriterCheck && phase === "first")
+    step("worktree", "live-writer probe SKIPPED (--no-writer-check): no evidence either way");
+  const capture = captureWorktree(held);
+  const refusals = [
+    ...capture.refusals,
+    ...mainWorktreeRefusal(held, pin),
+    ...formRefusals(root, survivor, pin),
+    ...(held.isMain ? [] : listingRefusals(root, held)),
+    ...privateRefRefusals(survivor, capture.listing.privateRefs, except).refusals,
+    ...writers,
+  ];
+  return { refusals, ignoredCount: capture.ignoredCount };
+}
+
+// ONE place where a tree's state becomes a verdict, for both forms, every reason
+// in one message. The branch form runs it before the destructive phase and again
+// immediately before the removal: a tree can switch branches, commit, or acquire
+// work or a stranger in between. Returns the direct refs that reach a path-pinned HEAD.
+export function judgeWorktree(removal: Removal, phase: Phase): string[] {
+  const { root, tree, pin } = removal;
+  const late = phase === "final" ? " while the gates ran" : "";
+  const held = pin.kind === "branch" ? requireSoleHolder(root, tree, pin, late) : tree;
+  const holdsWork = (reasons: string[]): never =>
+    refuse(`the worktree ${held.path} holds work${late}:\n  - ${reasons.join("\n  - ")}`);
+  const gone = unmeasurable(held);
+  if (gone !== null) holdsWork([gone, ...formRefusals(root, removal.survivor, pin)]);
+  const { refusals, ignoredCount } = measuredRefusals(removal, held, phase, late);
+  if (ignoredCount > 0) {
+    // Quoted for a POSIX shell by git itself: the hint is pasted.
+    const quoted = gitOrBroken(root, ["rev-parse", "--sq-quote", held.path]).trim();
+    const list = `git -C ${quoted} ${STATUS.join(" ")} --ignored`;
     step(
       "worktree",
-      `${capture.ignoredCount} ignored file(s) will be destroyed with the tree (list them with: ${list})`,
+      `${ignoredCount} ignored entry(ies) will be destroyed with the tree, a nested repository counting once (list them with: ${list})`,
     );
   }
-  if (refusals.length > 0)
-    refuse(`the worktree ${holder.path} holds work${late}:\n  - ${refusals.join("\n  - ")}`);
-  // The tip again, LAST: the probes above are several subprocesses.
-  const tipNow = resolveRef(root, branchRef);
-  if (tipNow.kind !== "resolved") broken(`${branchRef} could not be re-read before the removal`);
-  if (tipNow.sha !== branchTip)
-    refuse(
-      `${branchRef} moved to ${short(tipNow.sha)} while the final checks ran (verified at ${short(branchTip)})`,
-    );
+  if (refusals.length > 0) holdsWork(refusals);
+  return requireUnmoved(removal, late);
 }
