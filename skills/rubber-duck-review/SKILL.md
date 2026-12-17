@@ -29,31 +29,9 @@ Use this skill when someone asks for:
 - **If no dedicated tool exists,** fall back to a read-only CLI invocation through this skill's `scripts/run-review.mts` (step 4). Pick the reviewer by which model _you_ are:
   - If you are currently using **Claude** -> `codex`, fallback `copilot`.
   - If you are currently using **Codex or GitHub Copilot** -> `claude`, fallback `copilot`.
-- **Never** let the reviewer write files, edit code, or run unrestricted shell commands outside the snapshot copy (step 4).
+- **Never** let the reviewer write files, edit code, or run unrestricted shell commands outside the snapshot copy (`references/codex.md`).
 
-#### The script enforces read-only, per reviewer
-
-- **codex:** an ACP session in its `read-only` mode, its live web search asked for.
-  - A read, a search (the web search included), or a command its sandbox can run goes unasked.
-  - A file edit, or a command the sandbox refuses (a write, shell network), asks and is refused; the trajectory shows the refusal, and the review fails naming it when codex ends the turn on it.
-- **claude:** an ACP session in Claude Code's `plan` mode. Its read-only tools run unasked, and whatever asks (a write, a plan approval, a web tool its settings gate) is refused; the review fails naming it when claude ends the turn on it.
-- **copilot:** a read-only tool allow-list.
-- **Read-only still lets the reviewer self-check:** it can run read-only commands (grep, `git diff`, typecheck) but writes are blocked.
-  - copilot can only read and grep files.
-  - That self-checking makes findings concrete.
-- **Note:** a read-only sandbox can block temp-dir creation, so the reviewer may skip tests that need to write.
-- **Where codex's bubblewrap sandbox cannot start** (step 4's probe), or `--network` asks for it, the script reviews a snapshot copy instead (step 4), allowing the commands codex asks to run there and a network-only sandbox grant. Nothing confines a command inside the copy: the copy keeps a write it forbade out of the checkout by path alone, and a file edit through codex's own tool is refused under both.
-
-#### The reviewer reaches the internet
-
-The fact behind a change often lives on a provider's page, not in the diff (step 3's platform-claims rule), so every reviewer gets the web it can have:
-
-- **codex:** the launch asks for its live web search (`CODEX_CONFIG` carries `web_search = live` over the caller's own; a managed install that caps the modes still wins), and where its provider offers hosted search it searches and opens pages under `read-only`. Shell network stays refused there; `--network` (step 4) opens it by the snapshot copy.
-- That search exists only where codex's model and provider serve it; step 4 says which setups get none and what the reviewer does then.
-- **claude:** plan mode's web search and fetch tools, where its settings let them run unasked.
-  - One that asks is refused like any other request.
-  - The trajectory shows the denial, and the review fails only when claude ends the turn on it.
-- **copilot:** no web at all, so it reports every platform claim as unverified.
+The fact behind a change often lives on a provider's page, not in the diff (the platform-claims rule in `references/reviewer-prompt.md`), so every reviewer gets the web it can have. Step 4's The reviewer argument says which web each has and how the script holds each read-only.
 
 ### 2. Large change sets: fan out one review per section
 
@@ -66,6 +44,8 @@ The fact behind a change often lives on a provider's page, not in the diff (step
   - A stalled batch gets smaller, never larger.
 - **A silent reviewer is killed by the launcher.**
   - Every launch carries `--stall <seconds>` (default 900): a stream with no byte for that long gets its reviewer killed, process group included, and the review fails as `stalled: no stream event for 900 s`.
+  - Every byte on stdout or stderr resets it, so a slow review that keeps talking is never a stall.
+  - Raise it for a reviewer that prints nothing until the end (copilot) on a very large change.
   - Relaunch that one review once.
   - Specimen: a codex round sat three hours behind a stuck browser-extension host it had spawned, silent, while a 3600 s wait ran.
 
@@ -111,78 +91,15 @@ A result is keyed by the artifact's commit once committed, and for a staged draf
 - If the user has already declined or reverted something in this thread, add a short `Already decided / out of scope` section so the reviewer does not keep re-raising it.
 - On a re-review, state which fixes were already applied so it focuses on what remains.
 
-For a reusable prompt template, see `references/reviewer-prompt.md`.
-
-#### Ask the reviewer to look for
-
-- **Correctness issues**
-- **Demonstrable defects:** a correctness finding earns work when it names a concrete input or state and the wrong output, crash, or data loss it produces in the change under review. A maintainability finding earns work when it points at something concrete in this change, per the next bullet.
-- **Naming or design choices that are already awkward in this change:** a name that misleads about what the code does today, or duplication and structure introduced here
-- **Workarounds propped up by long justification comments:** if it takes a paragraph-long comment to argue the workaround is OK, the code is wrong. Flag both the comment and the code for fixing.
-- **The standing library question, verbatim:** "Does any code this change adds, moves, touches, reuses, or depends on do what a good library or a tool already in the repository does? Name it and what it covers."
-  - A moved or reused helper is reviewed as if new.
-  - A confirmed one is a `blocking` finding (the `/code-standards` skill's rule).
-  - A large library or an unclear fit is a `blocking` entry whose claim begins `Ask the owner:` and names the library or the system that owns the semantics; the driver puts it to the user and builds nothing until they answer.
-  - A library that needs a runtime or API the repository has dropped is not a fit, and not a finding.
-- **The standing test question:** for each NEW test in the change, the fact it pins that the source does not already say. The reviewer never asks for a test without naming that fact.
-  - A test that restates the source it reads is a finding whose fix is deletion: a workflow test asserting `needs` equals the list in the yaml, a constant pinned to its own literal, a config file the repository ships parsed and asserted back.
-  - The template carries the wording. The `/code-standards` skill's tests reference owns the rule, its three valid answers, and where a constant's value is pinned instead.
-- **PII in anything the change publishes:** anything that tells a reader who the author is, how they work, or how their machine is set up, including values measured or copied from the author's real environment.
-  - Every fixture is hand-authored.
-  - A provenance comment naming real data is a finding.
-  - The template carries the wording. The `/pr-and-issue-discipline` skill owns the rule and its substitutes.
-  - Paste the PR title, body, and comments into the prompt, since a sandboxed reviewer may not reach GitHub.
-- **Platform claims, in the template's words:** "Verify every claim about a platform (AWS, Cloudflare, GitHub, Tailscale, NixOS, a provider) against its current online documentation and cite the page; a claim you could not verify is reported as unverified, never as a finding and never as settled."
-  - The reviewer has the web (step 1); the template says which instrument.
-  - Specimen: a WAF rule compared `http.request.headers.names` to `Authorization`, and review rounds passed it. The provider's page says the field keeps the case received and HTTP/2 lowercases header names, so the comparison never sees the header an HTTP/2 client sends as `authorization`. The fact lived on the page, not in the diff.
-- **The web is for doubt too:** the template tells the reviewer to look up anything it is unsure of, or that may have moved since it learned it (a library's current API, a default, a version), before deciding, and to name the page.
-- **Fill the template's `External facts this change relies on` slot** with the platform claims you know the change leans on, each with its page when you know it. The reviewer verifies each against the current page all the same; the slot saves the search and names what you lean on.
-- **Speculative hardening** (hostile callers that cannot reach the code, races in single-user tools, deadlines already bounded by an outer timeout, defensive checks for inputs the code never receives) is listed under a `Recorded, not built` heading, never as a finding.
-  - It stays unbuilt unless the user asks for it.
-  - In a repository with outside users or a hostile-input surface (a published package, a public service), or when the user asks, it is instead surfaced to the user and built only after they confirm (step 6).
-  - A small, obvious hardening that rides along in the change under review (an exit-code check beside a version check) is fine to keep. The reviewer must not propose a wider one to replace it.
-
-#### Companion skills' criteria ride in by the script, never from memory
-
-A launch through `scripts/run-review.mts` appends a `## Companion review criteria` section naming the page of every installed skill of this collection that declares `## Review Criteria`, one line each with its real path, and tells the reviewer to read and apply each. Triage the resulting findings with that skill's own workflow.
-
-- **The collection is what the installer recorded:** in every record naming this skill (each `skills-lock.json` above the skills directory, and the global `.skill-lock.json`), the skills under the same source as this skill's.
-  - A checkout of the repository counts what its plugin manifest lists.
-  - Another collection's skill never rides in by default, even when it declares the heading.
-  - No record at all is said on stderr, never silent.
-- **A review through a dedicated tool (step 1) never passes the launcher,** so its prompt gets the same block pasted from `bun "<skill-dir>/scripts/run-review.mts" criteria`.
-- **A skill marked user-invoke-only** (`disable-model-invocation: true` in its frontmatter) is never appended by default, since automatic folding is a model invocation; it rides in only when `--criteria` names it.
-- **Specimen:** a lead's fifteen briefs pointed builders at the prompt template and never said "expand code-standards"; about thirty rounds in one day passed closure factories and paragraph comments the house rules forbid.
-- **There is no registry:** the installer's record and the top-level heading decide.
-  - A context-specific `## <Context> Review Criteria` is not picked up: that skill folds its own criteria into the reviews it launches itself.
-  - The pages are named, never pasted, so the prompt stays short and the reviewer reads each skill's own words.
-- **`--criteria <name>[,<name>]` names the given skills alone,** any installed one that declares the heading, and `--criteria none` appends nothing.
-  - Two cases leave the default: someone else's PR, where the `/reply-and-review-discipline` skill's lens choice names them, and a document judge (step 2b), which gets none.
-  - A name that declares no section is a usage error naming the ones that do.
-- **The report's `criteria` field** lists the names that went in, so a converged report can cite its rubric (step 7).
+`references/reviewer-prompt.md` owns the template, what each of its bullets asks the reviewer to look for, and the `## Companion review criteria` section the launcher appends. A review through a dedicated tool (step 1) never passes the launcher, so its prompt gets the same block pasted from `bun "<skill-dir>/scripts/run-review.mts" criteria`.
 
 ### 4. Run the reviewer
 
-This skill ships `scripts/run-review.mts` (the path is relative to the installed skill folder, not the repo under review). It encapsulates the launch pitfalls:
-
-- spawns the reviewer from an argv array with no shell in between (backticks and `$(...)` in the prompt stay literal)
-- closes copilot's stdin (an open pipe blocks a CLI reviewer forever); the ACP adapters' stdin carries the protocol
-- captures the full stream to a scratch file under the OS tmp dir (never the working tree)
-- passes copilot its read-only tool allow-list, and codex and claude the session mode the review needs
-- **extracts the verdict and refuses one with no tool call before it.**
-  - codex narrates before it reads, so a turn that ends at "I will review now" is a verdict-shaped answer with no review behind it.
-  - The missing reads are what expose it
-- refuses a verdict with web searches, fetches, or MCP tool calls alone before it: only a file read, a local search, or a shell command is a read of the change
-- prints one JSON report: the verdict, the tool-call count, the path of the kept capture, and a compact trajectory (one row per reviewer step) so you can see what the reviewer did without opening the stream
+This skill ships `scripts/run-review.mts` (the path is relative to the installed skill folder, not the repo under review). It encapsulates the launch pitfalls (`references/report.md` lists them under What the launcher guarantees).
 
 `bun "<skill-dir>/scripts/run-review.mts" --help` lists every form, flag, and exit code.
 
-Write the step-3 prompt to a tmp file and pass the reviewer name plus that file. Several agents (or several sections of one fan-out) review at once on one machine. A predictable name such as `/tmp/rubber-duck-prompt-<section>.md` lets one writer overwrite another's prompt before the script reads it, so the script mints the path:
-
-- `prepare <section>` creates a private directory with `mkdtemp` (atomic, so two callers can never receive the same one), leaves its marker there, and prints the section's prompt file inside it.
-- A launch refuses any prompt file outside such a directory, and any symlink or hard link inside one. The marker is the proof, not the location, so the two shells need not share `TMPDIR`.
-- The launch removes the directory once it has read the prompt. A relaunch starts from `prepare` again.
-- `prepare` and each launch, once its flags parse, sweep minted ones older than an hour, the launch's own prompt directory excepted, so a prompt nobody launched does not pile up.
+Write the step-3 prompt to a tmp file and pass the reviewer name plus that file. Several agents (or several sections of one fan-out) review at once on one machine. A predictable name such as `/tmp/rubber-duck-prompt-<section>.md` lets one writer overwrite another's prompt before the script reads it, so the script mints the path (`references/report.md` says how the minted directory lives and goes, under The scratch dir).
 
 Where the harness sandbox refuses a Bash heredoc whose text contains git commands (some agent-worktree setups do, unable to verify the command stays inside the worktree), write the prompt file with the harness's file-writing tool:
 
@@ -204,171 +121,35 @@ Where the harness sandbox refuses a Bash heredoc whose text contains git command
 
 #### The reviewer argument
 
-- **`codex`:** runs the `codex-acp` adapter on PATH (`npm install -g @agentclientprotocol/codex-acp`) as an ACP session in codex's `read-only` mode. The prompt travels in the request, and every session update and permission request lands in the capture.
-  - A file edit codex asks for is refused. codex ends the turn on a refusal, so the review fails naming it: `the reviewer asked to edit (apply_patch); a review is read-only`.
-  - No schema flag holds codex to the object, so its final message may put a sentence before it; the trailing object of that message is the verdict, and the sentence stays in the trajectory.
-  - Under codex's own sandbox a command that asks is one the sandbox would refuse (a write, the network), so it is refused too; reads and searches are allowed. Inside the snapshot copy (below) commands are allowed, since the copy is what keeps a write out of the checkout.
+- **`codex`:** `references/codex.md` owns its launch: the `codex-acp` adapter and its `read-only` mode, its web search and `CODEX_CONFIG`, the sandbox probe, the snapshot copy, and `--network`.
 - **`claude`:** runs the `claude-agent-acp` adapter on PATH (`npm install -g @agentclientprotocol/claude-agent-acp`) as an ACP session in Claude Code's `plan` mode: its read-only tools run unasked, and a write or a plan approval asks and is refused; claude then ends the turn, and the review fails naming it.
+  - The web it has: plan mode's web search and fetch tools, where its settings let them run unasked.
+  - One that asks is refused like any other request.
+  - The trajectory shows the denial, and the review fails only when claude ends the turn on it.
 - **`copilot`:** runs `copilot -p <prompt> -s --available-tools=view,rg,glob --deny-tool=write --deny-tool=shell --disable-builtin-mcps`. Last-resort fallback, so prefer codex/claude. Its limits:
   - The read-only tool allow-list lets it read and grep files, but it cannot shell out, write, reach MCP servers, or spawn subagents.
   - No shell means no `git diff` and no typecheck, so name the files to read.
   - It does not stream JSON, so there is no liveness signal, no trajectory in the report, and no tool-call check on its verdict. It has no schema flag, so only the prompt asks it for the JSON object.
-
-#### codex's web search
-
-- **Its live web search is asked for whatever the user's `config.toml` says,** though a managed install that caps web search modes still wins: the launch sets `CODEX_CONFIG` to `{"web_search": "live"}` merged over the caller's own `CODEX_CONFIG` (a JSON object the adapter folds into the session config, other keys kept).
-- **A model codex's catalog marks `use_responses_lite`** (its `gpt-6` family and `gpt-5.6`) gets no hosted search tool, only codex's standalone search route.
-  - A custom `model_provider` serves that route only when it opts in (`supports_standalone_web_search = true` and a compatible search endpoint); a Copilot gateway does not, so the reviewer has no web search tool there, whatever `web_search` says.
-  - `gpt-5.5` on the same provider keeps the hosted tool.
-- **With no web search tool,** the reviewer settles a platform claim through the shell where the launcher grants the network it asks for (the snapshot copy, below); under codex's own `read-only` sandbox it has neither, and every platform claim lands under `unverified` for the driver to settle (step 6).
-- **A codex web search, hosted or standalone, arrives as a `search` tool call that never asks,** titled `Web search: ...`, `Open page: ...`, or `Find in page ...`. The adapter reports a local `rg` or `grep` run as kind `search` too (`Search for '...'`), so the kind alone does not identify a web search.
-- **A `CODEX_CONFIG` that is not JSON is refused here,** where the adapter would die on it unnamed.
-  - One that is not an object is refused because the key has nowhere to go.
-  - Both are usage errors; an unset or blank one reads as none.
-
-#### codex's sandbox probe
-
-- **The launch first probes the sandbox** with `codex-acp cli sandbox --permissions-profile :read-only -- true`, under `--network` too: a refusal picks the escalated-run notice, and where the sandbox starts `--network` takes the copy by choice. On Linux codex runs every sandboxed command under bubblewrap (Seatbelt on macOS), and a container whose AppArmor profile denies mount propagation refuses it at start: `bwrap: Failed to make / slave: Permission denied`.
-- **The probe names the review's own profile:** `codex sandbox` otherwise inherits the home's `default_permissions`, and a home set to `:danger-full-access` passes a bare probe with no sandbox at all, so the launch would read a working sandbox where the review's read-only turn dies at bubblewrap.
-- **The probe runs through the adapter's passthrough,** so it tests the codex the review runs (the one `codex-acp` bundles, or `CODEX_PATH`), never a codex on PATH the adapter would not use; an adapter without the passthrough answers at the probe's 15 s timeout, which keeps the sandboxed launch.
-
-#### codex's snapshot copy
-
-- **That refusal, or `--network` when the probe reports none, switches the launch;** the line naming why (`review.err`, and stderr in the foreground) names both when both hold. The script snapshots the repository through git into the review's scratch dir and runs the session from the cwd's twin there (the copy's root when the cwd holds nothing tracked).
-- **The copy is what git has committed or would commit:** HEAD, the refs, the index with its flags, the tracked files as checked out, with the object store shared through an alternates link. Untracked files, ignored trees, and nested worktrees stay behind, and `git diff --cached` or `git diff <base>...HEAD` in the copy show the change the prompt names.
-- **The copy-mode prompt says how to ask, by why the copy was taken:** under `--network` with a sandbox that starts, a network permission request, since codex runs it read-only with network off; where the sandbox cannot start, `--network` or not, a run with escalated permissions outside it, since a sandboxed command dies at bubblewrap, network grant or not.
-- **The copy is removed when the reviewer exits,** its own directory modes repaired first where they refuse (what still refuses is reported as `not removed` in `review.err`), and the report and the launch record carry `sandbox: "copy"`. A line in `review.err`, and on stderr in the foreground, names why the copy was taken and its path.
-- **The adapter reads the user's own codex home,** so no scratch home stands in: a token refresh persists as codex expects, and the session's transcript lands in the user's codex sessions as in any launch.
-- **The adapter trusts the directory the session runs from.**
-  - A codex that persists that trust writes a `[projects."<dir>"]` table into the home's `config.toml`, keyed by the git root of that directory.
-  - However the review ends, the launcher removes the tables for its own snapshot copy, its root and the session's directory, those exact keys alone, the rest of the file byte for byte, and says so in `review.err`.
-- **A review of the real checkout leaves the table codex persisted for it as it was:** the user may have trusted it on purpose. A table the launcher cannot take out byte for byte (one edited by hand) stays too, and `review.err` says so.
-- **Outside a git repository there is nothing to snapshot: exit 2.** Any other probe failure (an adapter without the passthrough, a codex too old for the flag) keeps the sandboxed launch without `--network`; with the flag the copy is taken by choice all the same.
+  - No web at all, so it reports every platform claim as unverified.
+- **Read-only still lets codex and claude self-check:** they can run read-only commands (grep, `git diff`, typecheck) but writes are blocked, while copilot can only read and grep files. That self-checking makes findings concrete.
+- **Note:** a read-only sandbox can block temp-dir creation, so the reviewer may skip tests that need to write.
 
 #### Flags and the run
 
-- **`--criteria <name>[,<name>]` or `--criteria none`:** which installed skills' Review Criteria pages the launcher names in the prompt (step 3). Absent, this collection's declaring skills.
-- **`--network`:** codex reviews the snapshot copy by choice (the copy mode above), so the commands it asks to run are allowed and its shell reaches the network: `curl`, an API read, through the ask the copy-mode prompt names (a network grant, or an escalated command where bubblewrap refuses). Nothing confines them there; the copy keeps a write out of the checkout by path alone.
-  - A sandbox-permission grant codex asks for instead (its `request_permissions` tool) is allowed there too when it asks for network alone, so network access goes through and codex's own edits stay refused.
-  - Under `read-only` it is refused. A refused grant ends no turn: codex goes on without it, and the trajectory shows the denial.
-  - codex alone: claude's plan mode has its web tools, and copilot cannot reach the network. A usage error for either.
-  - Say in the prompt what the shell is for and name the commands you want run (`curl` against which page, which API read).
-  - The hosted web search needs no flag: every launch asks for it (step 1).
-- **`--stall <seconds>`** (default 900): how long the captured stream may stay silent before the launcher kills the reviewer and its process group and fails the review as stalled.
-  - Every byte on stdout or stderr resets it, so a slow review that keeps talking is never a stall.
-  - Raise it for a reviewer that prints nothing until the end (copilot) on a very large change.
-- **Foreground (the default) blocks until the reviewer exits,** so give the tool call a generous explicit timeout. Subagents (worktree builders, spawned workers) run the launch foreground under one, or `--background` and then wait in bounded foreground calls (step 5): a worker that ends its turn waiting for a background reviewer's completion notification never gets one.
-- **`--background` prints exactly two lines,** `output-file: <path>` and `pid: <n>`.
-  - `output-file` is the captured stream. A detached monitor records the reviewer's exit status beside it.
-  - A review the driver waits on blocks the driver, and that wait is the cost.
-  - Leads keep working or talking: they launch with `--background` and collect the verdict with `--extract --wait` (step 5), or delegate the review through a harness that wakes them when it ends.
-  - A subagent uses `--background` for a review that may outlast one foreground call, with step 5's bounded waits.
-  - Killing that PID cancels the review (the signal is forwarded to the reviewer and its process group).
-- **Progress:** a foreground run prints at most two progress lines to stderr, one when the stream first shows life and one when the reviewer exits (a failure then adds its own `review FAILED` line; the codex copy mode adds its notice first).
-  - Silence in between is normal.
-  - A real review can take a while.
+- **Foreground (the default) blocks until the reviewer exits,** so give the tool call a generous explicit timeout. Subagents (worktree builders, spawned workers) run the launch foreground under one, or `--background` and then wait in bounded foreground calls (`references/report.md`): a worker that ends its turn waiting for a background reviewer's completion notification never gets one.
+- **`--background`:** `references/report.md` owns its two printed lines and the wait that follows.
+- **`--network`:** `references/codex.md` owns it.
+- **`--stall <seconds>`:** step 2 owns it.
+- **`--criteria <name>[,<name>]` or `--criteria none`:** the companion criteria in `references/reviewer-prompt.md` own it.
 - **Runtime:** `bun` 1.4.4 or newer (the frontmatter read uses its YAML parser, and the copy's `CODEX_HOME` goes through its native realpath, which an older bun resolves by the text).
-- **Exit codes:** step 5 says what to do on each.
+- **Exit codes:** `references/report.md` says what to do on each.
 - **The shipped script and these citations** (the reviewer invocations, the flags, the failure verdict) are kept in sync upstream. Where they disagree, trust the script and report the drift.
 
 ### 5. Act on the printed verdict
 
-- **Exit 0** from a foreground run or `--extract`: stdout is one JSON report.
-  - A `--background` launch also exits 0, printing only the output path and PID.
-  - Its verdict comes from `--extract`.
-- **Exit 1** (`review FAILED - relaunch`): that is no review at all, never a clean pass. Relaunch it.
-  - It means the reviewer was killed as stalled, the stream was empty, cut mid-turn, truncated on its final line, held a failed turn or an error with no verdict after it, ended in a message that is not the verdict object, ended in a verdict with no tool call before it (a preamble), or the reviewer exited non-zero.
-  - While the captured stream still exists, the failure message names its path.
-  - A verdict with tool calls but no read of the change before it (web searches, fetches, or MCP tool calls alone) exits 1 the same way, as `no read of the change before the final message`: name the files to read and relaunch.
-- **Exit 2**: fix the invocation or install the missing reviewer binary. Nothing was reviewed.
+`references/report.md` owns what the launch printed and left behind: the three exits and what each asks of you, the report's fields, the wait after a `--background` launch (the lead's single wait and the subagent's repeated call), and the scratch dir with its capture.
 
-#### The report's fields
-
-- **`verdict.blocking` and `verdict.non_blocking`:** the findings, each `{where, claim, evidence}`. Triage them per steps 6-7: apply or reject each one.
-- **`verdict.recorded_not_built`:** speculative hardening the reviewer set aside. Step 6 says what happens to it.
-- **`verdict.unverified`:** platform claims the reviewer could not check against current documentation, each with what it searched or opened.
-  - Neither findings nor passes.
-  - Step 6 says how you settle them.
-- **`verdict.summary`:** what was reviewed and how. Treat a plain "the code is correct" as convergence input, not a reason to skip re-review after fixes.
-- **`tool_calls`, `trajectory`:** how many tool calls preceded the verdict (reads, commands, web searches and fetches alike, never a `think`), and a compact row per reviewer step.
-  - A verdict whose trajectory shows a single `git diff` and no reads of the changed files is a weak review. Sharpen the prompt (name the files) and relaunch.
-  - The read gate is separate from that count: only a file read, a local search, or a shell command counts as a read of the change, so a verdict with web searches, fetches, and MCP tool calls alone before it is refused.
-- **`capture`:** the full reviewer stream, kept for 24 hours, among the newest 100 finished reviews. Read it when a finding or the summary looks off and you want the exact reviewer message.
-- **`criteria`:** the skills whose Review Criteria pages the launcher named, `[]` under `--criteria none`. The prompt snapshot beside the capture holds the text as sent.
-
-#### The wait after a background launch
-
-After a `--background` launch, the wait for the verdict has two shapes, one per actor. They differ for one reason: a subagent that goes idle after one long call is never woken, while the lead's session is re-invoked when a background command ends.
-
-**The lead** (a session the harness re-invokes) waits in one background shell, so the harness delivers the completion. Never poll `review.status` or the output path by hand:
-
-```bash
-out=<the path from the output-file: line>
-bun "<skill-dir>/scripts/run-review.mts" <reviewer> --extract --wait "$out" --timeout 3600 \
-  > "${out%/*}/verdict.out" 2>&1
-```
-
-**A subagent** (a worktree builder, a spawned worker) launches with `--background` once, then repeats this call, each run its own foreground tool call with the Bash timeout parameter at 300000 ms, until a verdict, a failure line, or the stall line:
-
-```bash
-out=<the path from the output-file: line>; record="${out%/*}/review.status"
-! grep -q '"status"' "$record" && find "$record" -mmin +60 | grep -q . && {
-  echo "review stalled: no verdict an hour after the launch; report it to the lead"; exit 3; }
-bun "<skill-dir>/scripts/run-review.mts" <reviewer> --extract --wait "$out" --timeout 240
-```
-
-What the call printed decides the next step, never its exit code alone, since exit 1 covers both a wait that timed out and a review that failed:
-
-**The JSON report on stdout, exit 0**
-
-- **Means:** the verdict.
-- **Do:** act on it, below.
-
-**`review FAILED - relaunch (--wait timed out: ...)` on stderr, exit 1**
-
-- **Means:** no verdict yet.
-- **Do:** run the call again.
-
-**`review FAILED - relaunch (stalled: no stream event for <n> s ...)` on stderr, exit 1**
-
-- **Means:** the launcher killed a reviewer whose stream went silent.
-- **Do:** relaunch it once; a second stall is tooling trouble to report.
-
-**`review FAILED - relaunch (<any other reason>)` on stderr, exit 1**
-
-- **Means:** the review failed.
-- **Do:** relaunch it.
-
-**`review stalled: ...`, exit 3**
-
-- **Means:** the launch record is an hour old and still has no `status`: the block's own cap, not the launcher's.
-- **Do:** report the stall to the lead.
-
-Every wait is a short foreground call repeated, never one long call: each wait is its own foreground tool call, never a shell loop, which is one long call again. The `/orchestrator-mode` skill's `references/spawn-briefs.md`, The Stop-and-Wait Ban, carries the brief's side and points here for the block.
-
-For both shapes:
-
-- `<reviewer>` is the argument the review was launched with.
-- **The lead's verdict lands in `verdict.out` inside that review's capture dir,** so parallel reviews (step 2) never overwrite one another. It travels and is removed with the dir.
-- A subagent's foreground call prints the verdict as the tool result.
-- **The script polls the launch record every 2 s** until the monitor records the exit, a stall included, then prints the same JSON report. When `--timeout <seconds>` (default 3600) passes first, it exits 1 with the reason `--wait timed out` on stderr and prints no report.
-- **The stall clock is the launch's:** a silent reviewer fails at `--stall` seconds whatever the wait's `--timeout`. A shorter `--timeout` still returns first, as a timeout to run again.
-- **It validates the reviewer and output file against what the launch recorded,** so waiting on the wrong reviewer or file, or on a file with no launch record beside it, fails at once with exit 2.
-- **The lead's single wait reads the same lines as the list above,** with one difference: any `review FAILED - relaunch` line, the timeout included, means relaunch.
-
-`bun "<skill-dir>/scripts/run-review.mts" <reviewer> --extract <output-file>` without `--wait` reads a finished run once: it exits 1 (`no exit status recorded`) while the reviewer is still running instead of blocking.
-
-#### The scratch dir
-
-Every run that reached the reviewer keeps its scratch dir for up to 24 hours (under the OS tmp dir, never the working tree): the directory holding the `capture` path in the report, or the `output kept at` path in the failure. The script snapshots your prompt into that dir, so everything the launcher writes travels and cleans up together.
-
-- **The reviewer's own transcript is codex's,** kept in its home, in every launch mode.
-- **`prepare` and each launch first remove sibling `rubber-duck-*` directories older than 24 hours,** then the oldest finished reviews past 100.
-  - A review still running (no exit status in its record yet) and a minted prompt directory (no record) are never removed by count.
-  - A symlink is never followed, and a purge that fails is reported on stderr and never fails the review.
-- **To clear your own capture directory sooner, remove exactly that one,** never a glob over the shared temp dir. A sweep of `rubber-duck-*` there kills other sessions' in-flight reviews.
-- **A session that wants a sweepable space sets its own `TMPDIR`** to a directory it created before launching. `prepare` and the launch both honor it.
-- **A foreground launch whose reviewer binary is missing (exit 2) captured nothing and leaves nothing behind.** A `--background` one keeps its dir so `--extract` can report the missing binary, so remove it after that.
+A verdict whose trajectory shows a single `git diff` and no reads of the changed files is a weak review. Sharpen the prompt (name the files) and relaunch.
 
 ### 6. Apply findings thoughtfully
 
