@@ -49,4 +49,8 @@ Facts about the repository, not the author, stay:
 - a product file name that happens to contain a vendor's word (a PowerShell profile filename, a devcontainer base image)
 - a repository's own `owner/repo` coordinate in its install command
 - a plugin marketplace manifest's owner contact (a publishing contact the marketplace requires)
+- the plugin author's name in `.codex-plugin/plugin.json` (the `author` object's `name`, which the repository's own check holds equal across every skill and the marketplace manifest)
+- the commit author's address `AGENTS.md` fixes (every commit carries it by that rule)
 - the repository's own tooling and gates (the review tool a body's Gates line names, a check's run count)
+- the platform's own name in the places the platform defines for it (a managed check's sticky comment, the sync label, the module file, a managed header, a license marker: the name says which platform manages the repository, not who the author is)
+- a provenance phrase inside the rule that names it (the rule hits its own words, while a fixture's comment saying where its figures came from is the finding itself)
