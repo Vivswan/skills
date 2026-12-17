@@ -19,6 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
+import pRetry from "p-retry";
 import { ROOT } from "../../../scripts/lib.mts";
 import { renderArchitectureMermaid } from "../../../skills/working-text/scripts/architecture/declaration.mts";
 import {
@@ -34,9 +35,16 @@ const ARCH_LINT = join(SCRIPTS, "lint.mts");
 const RENDER = join(SCRIPTS, "render-map.mts");
 const CHECK_PAGE = join(SCRIPTS, "check-page.mts");
 const CLI_TIMEOUT = 60_000;
+
 // Nearly every case spawns a script, and the first spawn of a cold checkout installs and bundles, which
 // passes bun's 5 s default under a loaded machine: the file's default is what the suite gives its CLIs.
 setDefaultTimeout(CLI_TIMEOUT);
+
+// How long a held run waits for the others, or for the test, before its shim exits 97 naming it.
+const HOLD_CAP_S = 120;
+
+// The tests that hold runs allow for the cap and for the installs and builds around it.
+const HOLD_TIMEOUT = (HOLD_CAP_S + 60) * 1000;
 
 // The declaration every lint and render case starts from; a variant rewrites one line of it.
 const CONFIG = `layers:
@@ -729,7 +737,9 @@ describe("self-building scripts", () => {
           "  build)",
           `    if [ -e "${join(root, "node_modules")}" ]; then echo "build shared"; else echo "build own"; fi >> "${log}"`,
           `    rank=1; until mkdir "${gate}/$rank" 2>/dev/null; do rank=$((rank + 1)); [ $rank -le 8 ] || exit 97; done`,
-          `    waited=0; until [ "$(ls "${gate}" | wc -l | tr -d ' ')" -ge 4 ]; do [ $waited -lt 400 ] || exit 97; sleep 0.05; waited=$((waited + 1)); done`,
+          `    waited=0; until [ "$(ls "${gate}" | wc -l | tr -d ' ')" -ge 4 ]; do`,
+          `      [ $waited -lt ${HOLD_CAP_S * 20} ] || { echo "watching-bun: four runs not at their build step within ${HOLD_CAP_S} s" >&2; exit 97; }`,
+          "      sleep 0.05; waited=$((waited + 1)); done",
           "    turn=1; while [ $turn -lt $rank ]; do sleep 0.5; turn=$((turn + 1)); done ;;",
           `  "${join(root, ".build")}"/*) echo "run $(ls -i "$1" | awk '{ print $1 }')" >> "${log}" ;;`,
           "esac",
@@ -777,6 +787,7 @@ describe("self-building scripts", () => {
         ["architecture", ...bundles].sort(),
       );
     },
+    HOLD_TIMEOUT,
   );
 
   /**
@@ -797,7 +808,7 @@ describe("self-building scripts", () => {
         'case "$1" in',
         "  build)",
         `    rank=1; until mkdir "${gate}/$rank" 2>/dev/null; do rank=$((rank + 1)); [ $rank -le 8 ] || exit 97; done`,
-        `    waited=0; until [ -e "${gate}/release-$rank" ]; do [ $waited -lt 400 ] || exit 97; sleep 0.05; waited=$((waited + 1)); done ;;`,
+        `    waited=0; until [ -e "${gate}/release-$rank" ]; do [ $waited -lt ${HOLD_CAP_S * 20} ] || { echo "holding-bun: run $rank not released within ${HOLD_CAP_S} s" >&2; exit 97; }; sleep 0.05; waited=$((waited + 1)); done ;;`,
         `  "${join(root, ".build")}"/*) echo "run $(ls -i "$1" | awk '{ print $1 }')" >> "${log}" ;;`,
         "esac",
         `exec "${process.execPath}" "$@"`,
@@ -814,87 +825,103 @@ describe("self-building scripts", () => {
       stdout: await new Response(proc.stdout).text(),
       stderr: await new Response(proc.stderr).text(),
     });
-    const atBuildStep = async (rank: number): Promise<void> => {
-      const deadline = Date.now() + 20_000;
-      while (!existsSync(join(gate, String(rank)))) {
-        if (Date.now() > deadline) throw new Error(`run ${rank} never reached its build step`);
-        await Bun.sleep(50);
-      }
-    };
+    const atBuildStep = (rank: number): Promise<void> =>
+      pRetry(
+        () => {
+          if (!existsSync(join(gate, String(rank)))) {
+            throw new Error(`run ${rank} not at its build step within ${HOLD_CAP_S} s`);
+          }
+        },
+        {
+          retries: Number.POSITIVE_INFINITY,
+          factor: 1,
+          minTimeout: 50,
+          maxTimeout: 50,
+          maxRetryTime: HOLD_CAP_S * 1000,
+        },
+      );
     const release = (rank: number) => writeFileSync(join(gate, `release-${rank}`), "");
     return { root, entry, log, start, outcome, atBuildStep, release };
   }
 
-  test("an edit between two runs' copies: the first publishes its old build, the second its new one, and the next run uses the new one", async () => {
-    // The first run has copied the old sources when the edit lands, the second copies the new ones, and the
-    // first publishes first. A bundle reused for being newer than the edit would hand the second run, and
-    // every run after it, the old code. The shim holds each run at its build step until released.
-    const { root, entry, log, start, outcome, atBuildStep, release } =
-      heldRuns("edit-between-copies");
+  test(
+    "an edit between two runs' copies: the first publishes its old build, the second its new one, and the next run uses the new one",
+    async () => {
+      // The first run has copied the old sources when the edit lands, the second copies the new ones, and the
+      // first publishes first. A bundle reused for being newer than the edit would hand the second run, and
+      // every run after it, the old code. The shim holds each run at its build step until released.
+      const { root, entry, log, start, outcome, atBuildStep, release } =
+        heldRuns("edit-between-copies");
 
-    const first = start();
-    let second: ReturnType<typeof start> | undefined;
-    try {
-      await atBuildStep(1);
-      writeFileSync(
-        entry,
-        readFileSync(entry, "utf8").replace(
-          "arch-lint: imports under",
-          "arch-lint: v2 imports under",
-        ),
-      );
-      const edited = {
-        ...green,
-        stdout: green.stdout.replace("arch-lint: imports", "arch-lint: v2 imports"),
-      };
-      second = start();
-      await atBuildStep(2);
-      release(1);
-      expect(await outcome(first)).toEqual(green);
-      release(2);
-      expect(await outcome(second)).toEqual(edited);
-      expect(lint(root)).toEqual(edited);
-      const bundles = bundlesOf(root, "architecture/lint");
-      expect(bundles).toHaveLength(2);
-      const handed = readFileSync(log, "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => Number(line.slice(4)));
-      expect(new Set(handed)).toEqual(new Set(bundles.map((bundle) => statSync(bundle).ino)));
-    } finally {
-      // Whatever the assertions did, no held run outlives the test: released, it finishes on its own.
-      release(1);
-      release(2);
-      await Promise.all([first.exited, second?.exited]);
-    }
-  });
+      const first = start();
+      let second: ReturnType<typeof start> | undefined;
+      try {
+        await atBuildStep(1);
+        writeFileSync(
+          entry,
+          readFileSync(entry, "utf8").replace(
+            "arch-lint: imports under",
+            "arch-lint: v2 imports under",
+          ),
+        );
+        const edited = {
+          ...green,
+          stdout: green.stdout.replace("arch-lint: imports", "arch-lint: v2 imports"),
+        };
+        second = start();
+        await atBuildStep(2);
+        release(1);
+        expect(await outcome(first)).toEqual(green);
+        release(2);
+        expect(await outcome(second)).toEqual(edited);
+        expect(lint(root)).toEqual(edited);
+        const bundles = bundlesOf(root, "architecture/lint");
+        expect(bundles).toHaveLength(2);
+        const handed = readFileSync(log, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => Number(line.slice(4)));
+        expect(new Set(handed)).toEqual(new Set(bundles.map((bundle) => statSync(bundle).ino)));
+      } finally {
+        // Whatever the assertions did, no held run outlives the test: released, it finishes on its own.
+        release(1);
+        release(2);
+        await Promise.all([first.exited, second?.exited]);
+      }
+    },
+    HOLD_TIMEOUT,
+  );
 
-  test("a start that reaches an existing bundle through EEXIST touches it, so the next run's prune leaves it", async () => {
-    // A held run found no bundle and copied its sources; another run then publishes the same fingerprint, so
-    // the held run's link fails with EEXIST and it starts the winner's bundle. That start is a use: aged two
-    // hours, the bundle comes out fresh, and the prune an edit's steady run performs leaves it.
-    const held = heldRuns("eexist-touch");
-    const run = held.start();
-    try {
-      await held.atBuildStep(1);
-      expect(lint(held.root)).toEqual(green);
-      const bundle = bundlesOf(held.root, "architecture/lint")[0] as string;
-      const hoursAgo = new Date(Date.now() - 2 * 3_600_000);
-      utimesSync(bundle, hoursAgo, hoursAgo);
-      held.release(1);
-      expect(await held.outcome(run)).toEqual(green);
-      expect(statSync(bundle).mtimeMs).toBeGreaterThan(Date.now() - 60_000);
+  test(
+    "a start that reaches an existing bundle through EEXIST touches it, so the next run's prune leaves it",
+    async () => {
+      // A held run found no bundle and copied its sources; another run then publishes the same fingerprint, so
+      // the held run's link fails with EEXIST and it starts the winner's bundle. That start is a use: aged two
+      // hours, the bundle comes out fresh, and the prune an edit's steady run performs leaves it.
+      const held = heldRuns("eexist-touch");
+      const run = held.start();
+      try {
+        await held.atBuildStep(1);
+        expect(lint(held.root)).toEqual(green);
+        const bundle = bundlesOf(held.root, "architecture/lint")[0] as string;
+        const hoursAgo = new Date(Date.now() - 2 * 3_600_000);
+        utimesSync(bundle, hoursAgo, hoursAgo);
+        held.release(1);
+        expect(await held.outcome(run)).toEqual(green);
+        expect(statSync(bundle).mtimeMs).toBeGreaterThan(Date.now() - 60_000);
 
-      appendFileSync(join(held.root, "scripts", "docs-probe.mts"), "\n// edited\n");
-      expect(lint(held.root)).toEqual(green);
-      expect(lint(held.root)).toEqual(green);
-      expect(bundlesOf(held.root, "architecture/lint")).toHaveLength(2);
-      expect(bundlesOf(held.root, "architecture/lint")).toContain(bundle);
-    } finally {
-      held.release(1);
-      await run.exited;
-    }
-  });
+        appendFileSync(join(held.root, "scripts", "docs-probe.mts"), "\n// edited\n");
+        expect(lint(held.root)).toEqual(green);
+        expect(lint(held.root)).toEqual(green);
+        expect(bundlesOf(held.root, "architecture/lint")).toHaveLength(2);
+        expect(bundlesOf(held.root, "architecture/lint")).toContain(bundle);
+      } finally {
+        held.release(1);
+        await run.exited;
+      }
+    },
+    HOLD_TIMEOUT,
+  );
 });
 
 const PAGE_HEAD = `# Architecture
