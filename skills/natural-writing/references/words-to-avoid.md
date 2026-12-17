@@ -175,4 +175,4 @@ Read by eye, since no grep term fits them: the `+<number>` suffix forms (`Exampl
   - Rule 7 under [step 3](../SKILL.md#3-write-or-edit) owns the rule and its style-guide exception.
   - The source lists em-dash overuse under its historical indicators, dating the sign 2022 to September 2026. The rule here does not depend on the source.
 - Bold-label bullets: [SKILL.md rule 8](../SKILL.md#3-write-or-edit) owns the prohibition, and the [skill page's scope note](../SKILL.md) has the exception for repository documentation.
-- Curly quotes, emoji, Title Case headings, horizontal rules: [catalog section 3](signs-catalog.md#3-style-and-formatting) owns these rules.
+- Curly quotes, emoji, Title Case headings, horizontal rules: [catalog section 3](signs-style-and-markup.md#3-style-and-formatting) owns these rules.

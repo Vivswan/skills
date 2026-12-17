@@ -32,7 +32,7 @@ The catalog of signs changes over time (models change, and the community adds ne
 1. **Live:** fetch the Wikipedia page linked above and the four pages the catalog header lists.
    - Do it when auditing text for AI tells, when the user asks for a thorough pass, or when the bundled snapshot looks stale for the topic at hand.
    - Step 2 of "Maintaining the snapshot" below has the raw wikitext fetch.
-2. **Snapshot:** [references/signs-catalog.md](references/signs-catalog.md) is a distilled copy of the page and the subpages it points at, reorganized as writing rules.
+2. **Snapshot:** [references/signs-catalog.md](references/signs-catalog.md) maps a distilled copy of the page and the subpages it points at, reorganized as writing rules on three pages.
    - Use it as the working checklist for every invocation.
    - It is enough when offline or for routine drafting.
 
@@ -46,7 +46,7 @@ The lists also ship as Vale rules in this skill's `vale/` folder (vocabulary, si
 
 ### 1. Load the rules
 
-Read `references/signs-catalog.md` in full. For audits or thorough requests, also fetch the live page and the four pages the catalog header lists, and note any signs not yet in the snapshot.
+Read `references/signs-catalog.md` and the three pages it maps in full. For audits or thorough requests, also fetch the live page and the four pages the catalog header lists, and note any signs not yet in the snapshot.
 
 ### 2. Pick the mode
 
@@ -56,7 +56,7 @@ Read `references/signs-catalog.md` in full. For audits or thorough requests, als
   - Strip only the tells and do not inject new claims.
 - **Audit:** the user wants an assessment, not edits, so do not edit unless asked.
   - Report which signs appear, where, with brief quotes.
-  - Mind the false-positive caveats in the catalog (section 9): formal prose or perfect grammar alone proves nothing.
+  - Mind the false-positive caveats in [catalog section 9](references/signs-process-history-and-caveats.md#9-do-not-overcorrect-ineffective-indicators): formal prose or perfect grammar alone proves nothing.
 
 ### 3. Write or edit
 
@@ -81,16 +81,16 @@ Apply the full catalog. The highest-value rules:
 7. **No dash as punctuation.**
    - No em dashes (—), and no en dash (–) or spaced hyphen ( - ) standing in for one.
    - Restructure instead: a comma, a colon, parentheses, or two sentences.
-   - [Catalog 3.4](references/signs-catalog.md#34-dashes-as-punctuation) has the allowed uses (compound words, numeric ranges).
+   - [Catalog 3.4](references/signs-style-and-markup.md#34-dashes-as-punctuation) has the allowed uses (compound words, numeric ranges).
 8. **Format like a human.**
    - Prose first, lists only when the content is genuinely enumerable, sentence case headings, bold almost nothing.
    - No bullet lists where every item is a bold label plus a colon.
-   - [Catalog section 3](references/signs-catalog.md#3-style-and-formatting) has the rest: emoji, needless tables, horizontal rules, skipped heading levels.
+   - [Catalog section 3](references/signs-style-and-markup.md#3-style-and-formatting) has the rest: emoji, needless tables, horizontal rules, skipped heading levels.
 9. **No chat artifacts.**
    - No "I hope this helps", and no knowledge-cutoff disclaimers.
    - No advice on how to weigh a source ("should be treated as X rather than Y"), and no speculation dressed as fact ("details are not widely documented, but likely…").
    - No unfilled placeholders like `[Your Name]` or `2025-XX-XX`, and no notes to yourself in comments ("verify before publishing").
-   - [Catalog section 4](references/signs-catalog.md#4-chat-artifacts-leaking-into-deliverables) lists them. The knowledge-cutoff form sits in section 7.
+   - [Catalog section 4](references/signs-style-and-markup.md#4-chat-artifacts-leaking-into-deliverables) lists them. The knowledge-cutoff form sits in [section 7](references/signs-process-history-and-caveats.md#7-historical-tells-still-worth-avoiding).
 10. **Use the target medium's markup**, never Markdown headed for a non-Markdown destination.
     - Never invent citations, links, DOIs, ISBNs, or page numbers.
     - Verify every reference you emit, and strip tool residue (`utm_source=`, `turn0search0`, `oaicite`, `[cite: 1]`).
@@ -125,7 +125,7 @@ Fix a hit by rewriting the sentence, never by thesaurus-swapping the flagged wor
 
 ## Fallback without network
 
-Everything works offline from `references/signs-catalog.md` and `references/words-to-avoid.md`. Only the live-refresh step is skipped.
+Everything works offline from `references/signs-catalog.md`, the three pages it maps, and `references/words-to-avoid.md`. Only the live-refresh step is skipped.
 
 ## Maintaining the snapshot
 
@@ -158,7 +158,7 @@ When asked to update this skill from Wikipedia (or when the snapshot looks stale
 
    Repeat for each page the catalog header lists (the Style and Markup subpages, the comments page, the canned user pages page), and read the "see also" links for any new one.
 
-3. **Compare it section by section** against `references/signs-catalog.md`.
+3. **Compare it section by section** against `references/signs-catalog.md` and the three pages it maps.
    - Fold in new signs, drop removed ones, move the ones the page moved (a sign that went historical goes to section 7), keep every caveat the page attaches, and update `references/words-to-avoid.md` to match.
    - The rules marked as this skill's own (the dash rule, the bold-bullet rule) stay whatever the page does.
 
