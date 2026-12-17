@@ -37,7 +37,7 @@ PR title, body, and review comments (pasted by the driver when the change is a P
 Report format: your final message is one JSON object and nothing else.
 {
   "blocking": [ { "where": "<file:line or symbol>", "claim": "<what is wrong>", "evidence": "<the input or state and the wrong output, crash, or data loss, or the concrete maintainability cost in this change; the documentation page URL when the finding rests on a platform claim>" } ],
-  "non_blocking": [ <same shape> ],
+  "non_blocking": [ { "where": "<file:line or symbol>", "claim": "<what is wrong>", "evidence": "<same shape as a blocking entry>" } ],
   "unverified": [ { "where": "<file:line or symbol>", "claim": "<the platform claim the change relies on>", "evidence": "<what you searched or opened, and why it did not settle the claim>" } ],
   "recorded_not_built": [ "<speculative hardening, one line each; not findings>" ],
   "summary": "<what you reviewed and how you checked it, the pages you opened included; with no findings and nothing unverified, state plainly that the code is correct>"
@@ -47,10 +47,14 @@ Read the change before you answer: a report with no reads behind it is not a rev
 
 ## How the report is enforced
 
-- No reviewer is held to the object by a schema flag: the block above is what asks for it. `scripts/run-review.mts` reads the final message (the trailing object after a sentence for codex and claude over ACP, the whole text for copilot, a ```json fence either way) and fails the review when it is not exactly this shape.
-- `unverified` is part of the shape: a report without the key fails, so a platform claim the reviewer could not check is never lost in the summary. The driver settles each entry (the skill's step 6). An empty list is not a pass on its own.
-- For codex and claude over ACP, the script also refuses a verdict with no tool call before it in the same turn. A reviewer narrates before it reads, so "I will review now" followed by the object is a verdict-shaped answer with no review behind it. The missing reads give it away.
-- Only a file read, a local search, or a shell command is that read: a verdict with web searches, fetches, or MCP tool calls alone before it is refused too. copilot's plain-text verdict has no tool calls to read, so only the prompt holds it to the change.
+- **No reviewer is held to the object by a schema flag:** the block above is what asks for it. `scripts/run-review.mts` reads the final message (the trailing object after a sentence for codex and claude over ACP, the whole text for copilot, a ```json fence either way) and fails the review when it is not exactly this shape.
+- **`unverified` is part of the shape:** a report without the key fails, so a platform claim the reviewer could not check is never lost in the summary.
+  - The driver settles each entry (the skill's step 6).
+  - An empty list is not a pass on its own.
+- **For codex and claude over ACP, the script also refuses a verdict with no tool call before it** in the same turn.
+  - A reviewer narrates before it reads, so "I will review now" followed by the object is a verdict-shaped answer with no review behind it.
+  - The missing reads give it away.
+- **Only a file read, a local search, or a shell command is that read:** a verdict with web searches, fetches, or MCP tool calls alone before it is refused too. copilot's plain-text verdict has no tool calls to read, so only the prompt holds it to the change.
 
 The launcher appends a `## Companion review criteria` section after this block: the `SKILL.md` of every installed skill of this collection that declares `## Review Criteria`, one line each, with the instruction to read and apply each. A user-invoke-only skill rides in only when named (step 3). The template needs no slot for them.
 
