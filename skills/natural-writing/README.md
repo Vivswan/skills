@@ -12,7 +12,7 @@ This skill is explicit-invocation-only: agents load it when you invoke it (e.g. 
 
 ## How it works
 
-- The [signs catalog](references/signs-catalog.md) holds a distilled snapshot of the full Wikipedia field guide, pinned to a specific page revision and sync date.
+- The [signs catalog](references/signs-catalog.md) maps a distilled snapshot of the full Wikipedia field guide across three pages, pinned to a specific page revision and sync date.
 - The [word list](references/words-to-avoid.md) holds the term lists.
 - The Wikipedia page changes as models and community observations change. The workflow prefers the live page when online and falls back to the snapshot offline.
 - The [skill page](SKILL.md) records the pinned revision and documents how to update the snapshot when the page moves on.
