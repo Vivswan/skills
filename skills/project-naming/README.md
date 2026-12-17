@@ -26,6 +26,13 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/project-naming
 - Presents one ranked table with a verdict per name (CLEAR, MINOR with the collision named, TAKEN). A name never appears without its row
 - Treats "none of these" as the normal second round, re-verifies the winner the same day, and records what was not checked
 
+## Pages
+
+- [`SKILL.md`](./SKILL.md): the method, interview to record, and the hard gate
+- [`references/reading-rules.md`](./references/reading-rules.md): the seven reading rules, the `say` column and its flags, the two checks on each finalist
+- [`references/registries.md`](./references/registries.md): the columns and cells, the two controls, each registry's limits, the typosquat lists, the two dictionary columns, what the script does not check
+- [`references/runs.md`](./references/runs.md): the runs behind the rules, by step
+
 ## Plugin-Ready Layout
 
 This skill directory already includes plugin metadata in [`.codex-plugin/plugin.json`](./.codex-plugin/plugin.json) so MCP servers, hooks, or app manifests can be added later without moving the skill.
