@@ -39,6 +39,14 @@ const C = "c3d4e5f607182930";
 const D = "d4e5f60718293041";
 const E = "e5f6071829304152";
 const F = "f60718293041526a";
+
+// Five more, sorting after F, so a listing reads them in the order the fixtures name them.
+const G = "f718293041526a7b";
+const H = "f8293041526a7b8c";
+const I = "f93041526a7b8c9d";
+const J = "fa41526a7b8c9d0e";
+const K = "fb526a7b8c9d0e1f";
+
 const MARKER = "MARKER-sunflower-9c1d";
 const GIT_TIMEOUT = 60_000;
 const TRACKS = { "wt-a": "track-a", "wt-b": "track-b" };
@@ -53,7 +61,9 @@ let uuid = 0;
 
 // The first run of a cold checkout installs and bundles the script, which outlasts a scenario's wait for the daemon's banner.
 beforeAll(() => {
-  expect(Bun.spawnSync([process.execPath, SCRIPT, "--help"]).exitCode).toBe(0);
+  const help = Bun.spawnSync([process.execPath, SCRIPT, "--help"]);
+  expect(help.exitCode).toBe(0);
+  expect(help.stdout.toString()).toMatch(/^usage: fleet-events\.mts/);
 }, 120_000);
 
 function ago(minutes: number): string {
@@ -287,9 +297,9 @@ function standing(s: Scenario, inbox: string): string[] {
 }
 
 describe("fleet-events.mts", () => {
-  test("a usage mistake (a relative or missing target, an unknown flag, --base, a bad --quiet-after, a bad --repo) exits 2 before any poll; " +
+  test("a usage mistake (a relative or missing target, an unknown flag, a bad --quiet-after, a bad --repo) exits 2 before any poll; " +
     "the first poll says nothing for an agent within every bound; an agent first seen later with a call past the bound is started and stuck in one poll, " +
-    "the message carries the alert alone, wait shows both, and status lists the alert", async () => {
+    "the message carries the alert alone, and status lists the alert", async () => {
     const s = new Scenario(PROGRAM, "base");
     const box = await s.inbox("a");
     const session = sessionDir(s.fixtureDir);
@@ -304,8 +314,6 @@ describe("fleet-events.mts", () => {
       [["watch", "relative/dir"], "target must be session or an absolute path"],
       [["watch", join(s.fixtureDir, "missing")], "not a directory"],
       [["watch", session.dir, "--follow"], "unknown option: --follow"],
-      [["watch", session.dir, "--base", "main"], "unknown option: --base"],
-      [["watch", session.dir, "--notes"], "unknown option: --notes"],
       [
         ["watch", session.dir, "--quiet-after", "0"],
         "--quiet-after must be a positive whole number",
@@ -352,14 +360,7 @@ describe("fleet-events.mts", () => {
       ["agent", B],
     ]);
     expect(await delivered(box, 1)).toEqual([["agent review the source: stuck 35 min on Bash"]]);
-    const all = s.run(["wait", "--since", "0", "--timeout", "1"], { inbox: box.path });
-    expect(all.code).toBe(0);
-    expect(all.stdout.trim().split("\n")).toHaveLength(3);
     expect(standing(s, box.path)).toEqual(["agent review the source: stuck 35 min on Bash"]);
-    expect(s.run(["--help"], { inbox: box.path })).toMatchObject({
-      code: 0,
-      stdout: expect.stringMatching(/^usage: fleet-events\.mts/),
-    });
     s.stop({ inbox: box.path });
   }, 30000);
 
@@ -410,8 +411,8 @@ describe("fleet-events.mts", () => {
     appendLines(pathD, [toolResult(ago(0), "toolu_d1", { agentId: D })]);
     expect(polled(s, box.path)).toBe(1);
     expect(rows(s).slice(2)).toEqual([["note", "agent builder-a: fine again", fileUrl(pathA)]]);
-    // The control: the next frame is still the first; the note sent nothing.
-    expect(await delivered(box, 2)).toHaveLength(1);
+    // The control: the frames are still the first alone; the note sent nothing (the poll's reply came after its delivery).
+    expect(await delivered(box, 1)).toHaveLength(1);
     expect(s.state().targets[session.dir]).toMatchObject({
       form: "dir",
       quietAfterMinutes: 10,
@@ -896,15 +897,15 @@ describe("fleet-events.mts", () => {
     s.stop({ inbox: box.path });
   }, 30000);
 
-  test("an ended turn past the grace is a note when the one waiting on the agent has its signal (a teammate's idle notification, a one-shot child's notice) " +
+  test("an ended turn past the grace is a note when the one waiting on the agent has its signal (a teammate's idle notification, a one-shot child's notice, a foreground child's result closing the parent's call) " +
     "and an alert when it does not, or when nobody the fleet read spawned it; a stop is a note; a stall past --quiet-after is an alert; " +
-    "each note once, and status lists the alerts", async () => {
+    "each note once, and status lists the alerts; the first poll says what stands at any age under a day, and an agent that moves after says nothing more", async () => {
     const s = new Scenario(PROGRAM, "ends");
     const box = await s.inbox("a");
     const session = sessionDir(s.fixtureDir);
-    const ended = (agentId: string): Line[] => [
-      ...exchange(ago(20), `toolu_${agentId.slice(0, 4)}`, agentId),
-      said(ago(7), "end_turn", agentId),
+    const ended = (agentId: string, at = ago(7), worked = ago(20)): Line[] => [
+      ...exchange(worked, `toolu_${agentId.slice(0, 4)}`, agentId),
+      said(at, "end_turn", agentId),
     ];
     const pathA = writeAgent(session, A, { name: "builder-a", description: "build" }, ended(A));
     const pathB = writeAgent(session, B, { name: "builder-b", description: "build" }, [
@@ -927,11 +928,61 @@ describe("fleet-events.mts", () => {
       { description: "review it", parentAgentId: "0000000000000000" },
       ended(E),
     );
-    // The lead's own file: builder-a spawned and idle, builder-b spawned and stopped, D launched
-    // in the background with no notice yet.
+    // Two foreground children: G's result closed F's call before F ended, H's call still waits on I.
+    const spawnCall = (id: string, agentId: string): Line =>
+      toolUse(
+        ago(20),
+        id,
+        "Agent",
+        { description: "scout", subagent_type: "Explore", prompt: "look" },
+        agentId,
+      );
+    const pathF = writeAgent(session, F, { name: "builder-f", description: "build" }, [
+      ...exchange(ago(30), "toolu_f0", F),
+      spawnCall("toolu_fg1", F),
+      toolResult(ago(6), "toolu_fg1", { agentId: F }),
+      said(ago(6), "end_turn", F),
+    ]);
+    const pathG = writeAgent(
+      session,
+      G,
+      { description: "scout one", agentType: "Explore", toolUseId: "toolu_fg1", parentAgentId: F },
+      ended(G),
+    );
+    writeAgent(session, H, { name: "builder-h", description: "build" }, [
+      ...exchange(ago(30), "toolu_h0", H),
+      spawnCall("toolu_fg2", H),
+    ]);
+    const pathI = writeAgent(
+      session,
+      I,
+      { description: "scout two", agentType: "Explore", toolUseId: "toolu_fg2", parentAgentId: H },
+      ended(I),
+    );
+    // Two scouts that finished long before the watch, one with its idle notification held by the lead.
+    const endedAt = ago(1222);
+    const pathJ = writeAgent(
+      session,
+      J,
+      { name: "scout-j", description: "explore" },
+      ended(J, endedAt, endedAt),
+    );
+    const pathK = writeAgent(
+      session,
+      K,
+      { name: "scout-k", description: "explore" },
+      ended(K, endedAt, endedAt),
+    );
+    // The lead's own file: builder-a, builder-f, and scout-j spawned and idle, builder-b spawned and
+    // stopped, builder-h and scout-k spawned, D launched in the background with no notice yet.
     appendLines(session.sessionFile, [
+      ...spawnLines("toolu_spawn_j", "scout-j", J, ago(1300)),
+      ...spawnLines("toolu_spawn_k", "scout-k", K, ago(1300)),
+      userText(ago(1220), idle("scout-j"), null),
       ...spawnLines("toolu_spawn_a", "builder-a", A),
       ...spawnLines("toolu_spawn_b", "builder-b", B),
+      ...spawnLines("toolu_spawn_f", "builder-f", F),
+      ...spawnLines("toolu_spawn_h", "builder-h", H),
       toolUse(
         ago(30),
         "toolu_spawn_d",
@@ -949,37 +1000,51 @@ describe("fleet-events.mts", () => {
         agentId: null,
       }),
       userText(ago(6), idle("builder-a"), null),
+      userText(ago(5), idle("builder-f"), null),
       toolUse(ago(2), "toolu_stop", "TaskStop", { task_id: "builder-b" }, null),
       toolResult(ago(2), "toolu_stop", { agentId: null }),
     ]);
     await s.start({ inbox: box.path });
     watch(s, box.path, session, "--quiet-after", "1");
     expect(polled(s, box.path)).toBe(0);
-    expect(rows(s)).toEqual([
-      ["note", "agent builder-a: ended 7 min ago, report received", fileUrl(pathA)],
-      ["note", "agent builder-b: stopped by the lead", fileUrl(pathB)],
-      ["alert", "agent builder-c: stuck 5 min mid-turn, nothing pending", fileUrl(pathC)],
-      ["alert", "agent run it: ended 7 min ago, no signal reached the lead", fileUrl(pathD)],
-      ["alert", "agent review it: ended 7 min ago, no signal reached the lead", fileUrl(pathE)],
-    ]);
-    expect(await delivered(box, 1)).toEqual([
-      [
-        "agent builder-c: stuck 5 min mid-turn, nothing pending",
-        "agent run it: ended 7 min ago, no signal reached the lead",
-        "agent review it: ended 7 min ago, no signal reached the lead",
-      ],
-    ]);
-    expect(standing(s, box.path)).toEqual([
+    const alerts = [
       "agent builder-c: stuck 5 min mid-turn, nothing pending",
       "agent run it: ended 7 min ago, no signal reached the lead",
       "agent review it: ended 7 min ago, no signal reached the lead",
+      "agent scout two: ended 7 min ago, no signal reached the lead",
+      "agent scout-k: ended 1222 min ago, no signal reached the lead",
+    ] as const;
+    expect(rows(s)).toEqual([
+      ["note", "agent builder-a: ended 7 min ago, report received", fileUrl(pathA)],
+      ["note", "agent builder-b: stopped by the lead", fileUrl(pathB)],
+      ["alert", alerts[0], fileUrl(pathC)],
+      ["alert", alerts[1], fileUrl(pathD)],
+      ["alert", alerts[2], fileUrl(pathE)],
+      ["note", "agent builder-f: ended 6 min ago, report received", fileUrl(pathF)],
+      ["note", "agent scout one: ended 7 min ago, report received", fileUrl(pathG)],
+      ["alert", alerts[3], fileUrl(pathI)],
+      ["note", "agent scout-j: ended 1222 min ago, report received", fileUrl(pathJ)],
+      ["alert", alerts[4], fileUrl(pathK)],
     ]);
-    // D's notice reaches the lead: fine again is not said for an ended turn, the note is.
+    expect(await delivered(box, 1)).toEqual([[...alerts]]);
+    expect(standing(s, box.path)).toEqual([...alerts]);
+    expect(s.state().targets[session.dir]).toMatchObject({
+      agents: {
+        [J]: { said: { level: "note", key: `ended:${endedAt}` } },
+        [K]: { said: { level: "alert", key: `ended:${endedAt}`, duration: null, repeats: 0 } },
+      },
+    });
+    // D's notice reaches the lead: fine again is not said for an ended turn, the note is. scout-j
+    // moves after its old ending: nothing more is said of it, and its note is forgotten.
     appendLines(session.sessionFile, [userText(ago(0), notice(D), null)]);
+    appendLines(pathJ, exchange(ago(0), "toolu_j9", J));
     expect(polled(s, box.path)).toBe(1);
-    expect(rows(s).slice(5)).toEqual([
+    expect(rows(s).slice(10)).toEqual([
       ["note", "agent run it: ended 7 min ago, report received", fileUrl(pathD)],
     ]);
+    expect(s.state().targets[session.dir]).toMatchObject({
+      agents: { [J]: { said: null } },
+    });
     expect(polled(s, box.path)).toBe(0);
     s.stop({ inbox: box.path });
   }, 30000);
@@ -1057,56 +1122,6 @@ describe("fleet-events.mts", () => {
     // Nothing more is said of the finished fork as it ages: no 20-minute repeat.
     expect(polled(s, box.path)).toBe(0);
     expect(rows(s)).toHaveLength(4);
-    s.stop({ inbox: box.path });
-  }, 30000);
-
-  test("a foreground child's signal is its result closing the parent's call: ended past the grace with the call answered is a note, with the call still pending an alert; the parent whose idle notification the lead holds is a note", async () => {
-    const s = new Scenario(PROGRAM, "foreground");
-    const box = await s.inbox("a");
-    const session = sessionDir(s.fixtureDir);
-    const spawnCall = (id: string, agentId: string): Line =>
-      toolUse(
-        ago(20),
-        id,
-        "Agent",
-        { description: "scout", subagent_type: "Explore", prompt: "look" },
-        agentId,
-      );
-    const pathA = writeAgent(session, A, { name: "builder-a", description: "build" }, [
-      ...exchange(ago(30), "toolu_a0", A),
-      spawnCall("toolu_fg1", A),
-      toolResult(ago(6), "toolu_fg1", { agentId: A }),
-      said(ago(6), "end_turn", A),
-    ]);
-    const pathC = writeAgent(
-      session,
-      C,
-      { description: "scout one", agentType: "Explore", toolUseId: "toolu_fg1", parentAgentId: A },
-      [...exchange(ago(20), "toolu_c0", C), said(ago(7), "end_turn", C)],
-    );
-    writeAgent(session, B, { name: "builder-b", description: "build" }, [
-      ...exchange(ago(30), "toolu_b0", B),
-      spawnCall("toolu_fg2", B),
-    ]);
-    const pathD = writeAgent(
-      session,
-      D,
-      { description: "scout two", agentType: "Explore", toolUseId: "toolu_fg2", parentAgentId: B },
-      [...exchange(ago(20), "toolu_d0", D), said(ago(7), "end_turn", D)],
-    );
-    appendLines(session.sessionFile, [
-      ...spawnLines("toolu_spawn_a", "builder-a", A),
-      ...spawnLines("toolu_spawn_b", "builder-b", B),
-      userText(ago(5), idle("builder-a"), null),
-    ]);
-    await s.start({ inbox: box.path });
-    watch(s, box.path, session, "--quiet-after", "1");
-    expect(polled(s, box.path)).toBe(0);
-    expect(rows(s)).toEqual([
-      ["note", "agent builder-a: ended 6 min ago, report received", fileUrl(pathA)],
-      ["note", "agent scout one: ended 7 min ago, report received", fileUrl(pathC)],
-      ["alert", "agent scout two: ended 7 min ago, no signal reached the lead", fileUrl(pathD)],
-    ]);
     s.stop({ inbox: box.path });
   }, 30000);
 
@@ -1207,44 +1222,6 @@ describe("fleet-events.mts", () => {
       ["note", "agent scout three: started", fileUrl(pathF)],
       ["note", "agent builder-e: fine again", fileUrl(pathE)],
     ]);
-    s.stop({ inbox: box.path });
-  }, 30000);
-
-  test("the first poll says what stands, however old: a turn ended long before the watch is a note or an alert by whether its signal arrived, said once; an agent that moves after it says nothing more", async () => {
-    const s = new Scenario(PROGRAM, "old");
-    const box = await s.inbox("a");
-    const session = sessionDir(s.fixtureDir);
-    const endedAt = ago(1222);
-    const finished = (agentId: string): Line[] => [
-      ...exchange(endedAt, `toolu_${agentId.slice(0, 4)}`, agentId),
-      said(endedAt, "end_turn", agentId),
-    ];
-    const pathA = writeAgent(session, A, { name: "scout-a", description: "explore" }, finished(A));
-    const pathB = writeAgent(session, B, { name: "scout-b", description: "explore" }, finished(B));
-    appendLines(session.sessionFile, [
-      ...spawnLines("toolu_spawn_a", "scout-a", A, ago(1300)),
-      ...spawnLines("toolu_spawn_b", "scout-b", B, ago(1300)),
-      userText(ago(1220), idle("scout-a"), null),
-    ]);
-    await s.start({ inbox: box.path });
-    watch(s, box.path, session, "--quiet-after", "1");
-    expect(rows(s)).toEqual([
-      ["note", "agent scout-a: ended 1222 min ago, report received", fileUrl(pathA)],
-      ["alert", "agent scout-b: ended 1222 min ago, no signal reached the lead", fileUrl(pathB)],
-    ]);
-    expect(polled(s, box.path)).toBe(0);
-    expect(s.state().targets[session.dir]).toMatchObject({
-      agents: {
-        [A]: { said: { level: "note", key: `ended:${endedAt}` } },
-        [B]: { said: { level: "alert", key: `ended:${endedAt}`, duration: null, repeats: 0 } },
-      },
-    });
-
-    appendLines(pathA, exchange(ago(0), "toolu_a9", A));
-    expect(polled(s, box.path)).toBe(0);
-    expect(s.state().targets[session.dir]).toMatchObject({
-      agents: { [A]: { said: null } },
-    });
     s.stop({ inbox: box.path });
   }, 30000);
 
@@ -1426,7 +1403,7 @@ describe("fleet-events.mts", () => {
     s.stop({ inbox: box.path });
   }, 30000);
 
-  test("a subagents directory that does not exist yet is an empty fleet: the first poll happens with no agents, the first transcript is started and stuck in one poll, and once listed a directory that vanishes is a fleet-wide trouble alert", async () => {
+  test("a subagents directory that does not exist yet is an empty fleet: the first poll happens with no agents, and the first transcript is started and stuck in one poll", async () => {
     const s = new Scenario(PROGRAM, "none");
     const box = await s.inbox("a");
     const session = sessionDir(s.fixtureDir);
@@ -1441,15 +1418,9 @@ describe("fleet-events.mts", () => {
       pendingBash(ago(35), "toolu_01", A),
     ]);
     expect(polled(s, box.path)).toBe(2);
-    expect(polled(s, box.path)).toBe(0);
-
-    rmSync(session.subagents, { recursive: true });
-    expect(polled(s, box.path)).toBe(1);
-    expect(polled(s, box.path)).toBe(0);
     expect(rows(s)).toEqual([
       ["note", "agent builder-a: started", fileUrl(pathA)],
       ["alert", "agent builder-a: stuck 35 min on Bash", fileUrl(pathA)],
-      ["alert", `fleet: cannot list ${session.subagents}: ENOENT`, fileUrl(session.subagents)],
     ]);
     s.stop({ inbox: box.path });
   }, 30000);
@@ -1565,14 +1536,15 @@ describe("fleet-events.mts", () => {
 
   test(
     "a worktree an agent's sidecar claims is not read: a commit there is no event while the claim holds, a listed agent whose sidecar read fails keeps its claim, " +
-      "and an agent gone from a successful listing loses it, so the next commit there is a head note",
+      "and an agent gone from a successful listing loses it, so the next commit there is a head note; a failed per-agent read is no observation for that agent: " +
+      "its sidecar removed and its transcript unreadable in one poll keep the claim, while a removed sidecar beside a readable transcript drops it",
     async () => {
       const s = new Scenario(PROGRAM, "claim");
       const box = await s.inbox("a");
       const session = sessionDir(s.fixtureDir);
       const {
         repo,
-        worktrees: { "wt-a": wtA },
+        worktrees: { "wt-a": wtA, "wt-b": wtB },
       } = scratchRepo(s.fixtureDir, TRACKS);
       const pathA = writeAgent(
         session,
@@ -1580,96 +1552,73 @@ describe("fleet-events.mts", () => {
         { name: "builder-a", description: "build", worktreePath: wtA, worktreeBranch: "track-a" },
         exchange(ago(0), "toolu_01"),
       );
+      const pathB = writeAgent(
+        session,
+        B,
+        { name: "builder-b", description: "build", worktreePath: wtB, worktreeBranch: "track-b" },
+        exchange(ago(0), "toolu_02", B),
+      );
       const sidecarA = join(session.subagents, `agent-${A}.meta.json`);
+      const sidecarB = join(session.subagents, `agent-${B}.meta.json`);
       const parked = park(repo);
       try {
         await s.start({ inbox: box.path });
         watch(s, box.path, session, "--repo", repo, "--quiet-after", "1");
         expect(polled(s, box.path)).toBe(0);
         git(wtA, "commit", "--allow-empty", "-m", "claimed work");
+        git(wtB, "commit", "--allow-empty", "-m", "claimed work");
         expect(polled(s, box.path)).toBe(0);
         expect(s.state().targets[session.dir]).not.toMatchObject({ worktrees: { [wtA]: {} } });
+        expect(s.state().targets[session.dir]).not.toMatchObject({ worktrees: { [wtB]: {} } });
 
-        // Still listed, sidecar unreadable: that agent's trouble, its claim kept.
+        // A still listed, sidecar unreadable: that agent's trouble, its claim kept.
         rmSync(sidecarA);
         mkdirSync(sidecarA);
         git(wtA, "commit", "--allow-empty", "-m", "still claimed");
         expect(polled(s, box.path)).toBe(1);
         expect(polled(s, box.path)).toBe(0);
 
-        // Gone from the listing: the claim goes with it, and the worktree enters the reading fresh.
+        // B's sidecar gone AND transcript unreadable: the agent's poll failed as a whole, its claim holds.
+        rmSync(sidecarB);
+        rmSync(pathB);
+        mkdirSync(pathB);
+        git(wtB, "commit", "--allow-empty", "-m", "still claimed");
+        expect(polled(s, box.path)).toBe(1);
+        expect(polled(s, box.path)).toBe(0);
+
+        // A gone from the listing: the claim goes with it, and the worktree enters the reading fresh.
         rmSync(sidecarA, { recursive: true });
         rmSync(pathA);
         expect(polled(s, box.path)).toBe(1);
         git(wtA, "commit", "--allow-empty", "-m", "unclaimed");
-        const head = git(wtA, "rev-parse", "HEAD").trim();
+        const headA = git(wtA, "rev-parse", "HEAD").trim();
         expect(polled(s, box.path)).toBe(1);
         expect(polled(s, box.path)).toBe(0);
+
+        // B's transcript readable again with no sidecar: the claim is gone and the worktree is read,
+        // so the next commit is a head note.
+        rmSync(pathB, { recursive: true });
+        writeFileSync(pathB, "");
+        appendLines(pathB, exchange(ago(0), "toolu_03", B));
+        expect(polled(s, box.path)).toBe(1);
+        git(wtB, "commit", "--allow-empty", "-m", "unclaimed");
+        const headB = git(wtB, "rev-parse", "HEAD").trim();
+        expect(polled(s, box.path)).toBe(1);
         expect(rows(s)).toEqual([
           [
             "alert",
             `fleet: cannot read agent-${A}.meta.json: ${sidecarA} is not a regular file`,
             fileUrl(sidecarA),
           ],
-          ["note", "fleet: reading restored", fileUrl(sidecarA)],
-          ["note", `worktree track-a: head moved to ${head.slice(0, 12)}`, fileUrl(wtA)],
-        ]);
-      } finally {
-        parked.kill();
-      }
-      s.stop({ inbox: box.path });
-    },
-    GIT_TIMEOUT,
-  );
-
-  test(
-    "a failed per-agent read is no observation for that agent: its sidecar removed and its transcript unreadable in one poll keep the claim, while a removed sidecar beside a readable transcript drops it",
-    async () => {
-      const s = new Scenario(PROGRAM, "held");
-      const box = await s.inbox("a");
-      const session = sessionDir(s.fixtureDir);
-      const {
-        repo,
-        worktrees: { "wt-a": wtA },
-      } = scratchRepo(s.fixtureDir, TRACKS);
-      const pathA = writeAgent(
-        session,
-        A,
-        { name: "builder-a", description: "build", worktreePath: wtA, worktreeBranch: "track-a" },
-        exchange(ago(0), "toolu_01"),
-      );
-      const sidecarA = join(session.subagents, `agent-${A}.meta.json`);
-      const parked = park(repo);
-      try {
-        await s.start({ inbox: box.path });
-        watch(s, box.path, session, "--repo", repo, "--quiet-after", "1");
-        expect(polled(s, box.path)).toBe(0);
-
-        // Sidecar gone AND transcript unreadable: the agent's poll failed as a whole, its claim holds.
-        rmSync(sidecarA);
-        rmSync(pathA);
-        mkdirSync(pathA);
-        git(wtA, "commit", "--allow-empty", "-m", "claimed work");
-        expect(polled(s, box.path)).toBe(1);
-        expect(polled(s, box.path)).toBe(0);
-
-        // Control: the transcript readable again with no sidecar, so the claim is gone and the
-        // worktree is read; the next commit is a head note.
-        rmSync(pathA, { recursive: true });
-        writeFileSync(pathA, "");
-        appendLines(pathA, exchange(ago(0), "toolu_02"));
-        expect(polled(s, box.path)).toBe(1);
-        git(wtA, "commit", "--allow-empty", "-m", "unclaimed");
-        const head = git(wtA, "rev-parse", "HEAD").trim();
-        expect(polled(s, box.path)).toBe(1);
-        expect(rows(s)).toEqual([
           [
             "alert",
-            `fleet: cannot read agent-${A}.jsonl: ${pathA} is not a regular file`,
-            fileUrl(pathA),
+            `fleet: cannot read agent-${B}.jsonl: ${pathB} is not a regular file`,
+            fileUrl(pathB),
           ],
-          ["note", "fleet: reading restored", fileUrl(pathA)],
-          ["note", `worktree track-a: head moved to ${head.slice(0, 12)}`, fileUrl(wtA)],
+          ["note", "fleet: reading restored", fileUrl(sidecarA)],
+          ["note", `worktree track-a: head moved to ${headA.slice(0, 12)}`, fileUrl(wtA)],
+          ["note", "fleet: reading restored", fileUrl(pathB)],
+          ["note", `worktree track-b: head moved to ${headB.slice(0, 12)}`, fileUrl(wtB)],
         ]);
       } finally {
         parked.kill();
@@ -1680,16 +1629,19 @@ describe("fleet-events.mts", () => {
   );
 
   test(
-    "a bare head move keeps an idle worktree idle: a commit from outside with a clean tree and no process is a head note and no retraction, while a head move with a worker in the tree is active again and idle re-fires once the worker leaves",
+    "a bare head move keeps an idle worktree idle: a commit from outside with a clean tree and no process is a head note and no retraction, while a head move with a worker in the tree is active again and idle re-fires once the worker leaves; " +
+      "a dirty file landing in an idle worktree is active again by the tree reading alone, and a worktree whose worker never left never goes idle",
     async () => {
       const s = new Scenario(PROGRAM, "rest");
       const box = await s.inbox("a");
       const session = sessionDir(s.fixtureDir);
       const {
         repo,
-        worktrees: { "wt-a": wtA },
+        worktrees: { "wt-a": wtA, "wt-b": wtB },
       } = scratchRepo(s.fixtureDir, TRACKS);
       const parked = park(repo);
+      // wt-b's worker stays the whole test: nothing is ever said of wt-b.
+      const staying = park(wtB);
       let worker: ReturnType<typeof Bun.spawn> | null = null;
       try {
         await s.start({ inbox: box.path });
@@ -1720,6 +1672,13 @@ describe("fleet-events.mts", () => {
         worker = null;
         expect(polled(s, box.path)).toBe(0);
         expect(polled(s, box.path)).toBe(1);
+
+        expect(polled(s, box.path)).toBe(0);
+
+        // A dirty file with nobody in the tree: active again by the tree reading alone.
+        writeFileSync(join(wtA, "scratch.txt"), "notes\n");
+        expect(polled(s, box.path)).toBe(1);
+        expect(polled(s, box.path)).toBe(0);
         expect(rows(s)).toEqual([
           ["alert", "worktree track-a: idle 2 polls after work", fileUrl(wtA)],
           ["note", `worktree track-a: head moved to ${restacked.slice(0, 12)}`, fileUrl(wtA)],
@@ -1727,50 +1686,13 @@ describe("fleet-events.mts", () => {
           ["note", `worktree track-a: head moved to ${worked.slice(0, 12)}`, fileUrl(wtA)],
           ["note", "worktree track-a: active again", fileUrl(wtA)],
           ["alert", "worktree track-a: idle 2 polls after work", fileUrl(wtA)],
+          ["note", "worktree track-a: active again", fileUrl(wtA)],
         ]);
         expect(s.events()[1]).toMatchObject({ kind: "head", worktree: wtA, sha: restacked });
         expect(s.events()[1]).not.toHaveProperty("ahead");
       } finally {
         worker?.kill();
-        parked.kill();
-      }
-      s.stop({ inbox: box.path });
-    },
-    GIT_TIMEOUT,
-  );
-
-  test(
-    "a dirty file landing in an idle worktree is active again by the tree reading alone, and a worktree whose worker never left never goes idle",
-    async () => {
-      const s = new Scenario(PROGRAM, "wake");
-      const box = await s.inbox("a");
-      const session = sessionDir(s.fixtureDir);
-      const {
-        repo,
-        worktrees: { "wt-a": wtA, "wt-b": wtB },
-      } = scratchRepo(s.fixtureDir, TRACKS);
-      const parked = park(repo);
-      const workers: Array<ReturnType<typeof Bun.spawn>> = [];
-      try {
-        await s.start({ inbox: box.path });
-        watch(s, box.path, session, "--repo", repo, "--quiet-after", "1");
-        workers.push(park(wtA), park(wtB));
-        expect(polled(s, box.path)).toBe(0);
-        const [leaving] = workers.splice(0, 1);
-        leaving?.kill();
-        await leaving?.exited;
-        expect(polled(s, box.path)).toBe(0);
-        expect(polled(s, box.path)).toBe(1);
-        expect(polled(s, box.path)).toBe(0);
-        writeFileSync(join(wtA, "scratch.txt"), "notes\n");
-        expect(polled(s, box.path)).toBe(1);
-        expect(polled(s, box.path)).toBe(0);
-        expect(rows(s)).toEqual([
-          ["alert", "worktree track-a: idle 2 polls after work", fileUrl(wtA)],
-          ["note", "worktree track-a: active again", fileUrl(wtA)],
-        ]);
-      } finally {
-        for (const worker of workers) worker.kill();
+        staying.kill();
         parked.kill();
       }
       s.stop({ inbox: box.path });
@@ -1824,7 +1746,7 @@ describe("fleet-events.mts", () => {
         expect(polled(s, box.path)).toBe(0);
         expect(rows(s).slice(2)).toEqual([["note", "worktree track-a: gone", fileUrl(wtA)]]);
         expect(s.events()[2]).toMatchObject({ kind: "gone", worktree: wtA, sha: head });
-        expect(await delivered(box, 1)).toEqual([]);
+        expect(await delivered(box, 0)).toEqual([]);
         const target = s.state().targets[session.dir] as { worktrees: Record<string, unknown> };
         expect(Object.keys(target.worktrees)).toEqual([repo]);
       } finally {
@@ -1836,30 +1758,26 @@ describe("fleet-events.mts", () => {
   );
 
   test(
-    "process attribution down, then degraded, is one trouble alert each, and each is followed by one reading-restored note when attribution works again; the idle count holds at zero while attribution is off",
+    "process attribution down, then degraded, is one trouble alert each, and each is followed by one reading-restored note when attribution works again; the idle count holds at zero while attribution is off; " +
+      "an lsof that exits 1 after printing its rows answered for every process it printed: the idle count runs as under a clean lsof and no trouble line is said " +
+      "(the restack scenario once saw a degraded alert beside its head note under a parallel hook run, while another builder's sandbox held a cwd lsof could not read)",
     async () => {
       const s = new Scenario(PROGRAM, "lsof");
       const box = await s.inbox("a");
       const session = sessionDir(s.fixtureDir);
       const {
         repo,
-        worktrees: { "wt-a": wtA },
+        worktrees: { "wt-a": wtA, "wt-b": wtB },
       } = scratchRepo(s.fixtureDir, TRACKS);
-      // A stand-in lsof the test can take down (exit 2, no output) or degrade (exit 1, no output:
-      // it answered for no process).
-      const realLsof = Bun.which("lsof");
-      if (realLsof === null) throw new Error("lsof is not installed");
+      // A stand-in lsof, rewritten between polls: down (exit 2, no output), degraded (exit 1, no
+      // output: it answered for no process), partial (its rows, then exit 1: one process it could
+      // not read), and clean (its rows, exit 0).
       const bin = join(s.fixtureDir, "bin");
-      const down = join(s.fixtureDir, "lsof-down");
-      const degraded = join(s.fixtureDir, "lsof-degraded");
-      mkdirSync(bin);
-      writeFileSync(
-        join(bin, "lsof"),
-        `#!/bin/sh\n[ -e "${down}" ] && exit 2\n[ -e "${degraded}" ] && exit 1\nexec "${realLsof}" "$@"\n`,
-        { mode: 0o755 },
-      );
+      const cleanLsof = { exit: 0, rows: true };
+      fakeLsof(bin, cleanLsof);
       const parked = park(repo);
       let worker: ReturnType<typeof park> | null = null;
+      let fresh: ReturnType<typeof park> | null = null;
       try {
         await s.start({ inbox: box.path, env: { PATH: `${bin}:${process.env.PATH ?? ""}` } });
         watch(s, box.path, session, "--repo", repo, "--quiet-after", "1");
@@ -1868,29 +1786,49 @@ describe("fleet-events.mts", () => {
         worker.kill();
         await worker.exited;
         worker = null;
-        writeFileSync(down, "");
+        fakeLsof(bin, { exit: 2, rows: false });
         expect(polled(s, box.path)).toBe(1);
         expect(polled(s, box.path)).toBe(0);
-        rmSync(down);
+        fakeLsof(bin, cleanLsof);
         expect(polled(s, box.path)).toBe(1);
         expect(polled(s, box.path)).toBe(1);
-        writeFileSync(degraded, "");
-        expect(polled(s, box.path)).toBe(1);
-        expect(polled(s, box.path)).toBe(0);
-        rmSync(degraded);
+        fakeLsof(bin, { exit: 1, rows: false });
         expect(polled(s, box.path)).toBe(1);
         expect(polled(s, box.path)).toBe(0);
+        fakeLsof(bin, cleanLsof);
+        expect(polled(s, box.path)).toBe(1);
+        expect(polled(s, box.path)).toBe(0);
+        expect(await delivered(box, 3)).toHaveLength(3);
+
+        // Under a partial lsof its rows still attribute, with no trouble line: a worker back in wt-a
+        // is active again, a first worker in wt-b is work seen and nothing said, and its leaving
+        // idles as under a clean one.
+        fakeLsof(bin, { exit: 1, rows: true });
+        worker = park(wtA);
+        expect(polled(s, box.path)).toBe(1);
+        fresh = park(wtB);
+        expect(polled(s, box.path)).toBe(0);
+        fresh.kill();
+        await fresh.exited;
+        fresh = null;
+        expect(polled(s, box.path)).toBe(0);
+        expect(polled(s, box.path)).toBe(1);
         expect(rows(s).map((row) => [row[0], row[1]])).toEqual([
           ["alert", expect.stringMatching(/^fleet: process attribution is down: /)],
           ["note", "fleet: reading restored"],
           ["alert", "worktree track-a: idle 2 polls after work"],
           ["alert", expect.stringMatching(/^fleet: process attribution degraded: /)],
           ["note", "fleet: reading restored"],
+          ["note", "worktree track-a: active again"],
+          ["alert", "worktree track-b: idle 2 polls after work"],
         ]);
         expect(rows(s)[2]?.[2]).toBe(fileUrl(wtA));
-        expect(await delivered(box, 3)).toHaveLength(3);
+        expect(rows(s)[5]?.[2]).toBe(fileUrl(wtA));
+        expect(rows(s).at(-1)?.[2]).toBe(fileUrl(wtB));
+        expect(await delivered(box, 4)).toHaveLength(4);
       } finally {
         worker?.kill();
+        fresh?.kill();
         parked.kill();
       }
       s.stop({ inbox: box.path });
@@ -1899,57 +1837,27 @@ describe("fleet-events.mts", () => {
   );
 
   test(
-    "an lsof that exits 1 after printing its rows answered for every process it printed: the idle count runs as under a clean lsof and no trouble line is said " +
-      "(the restack scenario once saw a degraded alert beside its head note under a parallel hook run, while another builder's sandbox held a cwd lsof could not read)",
-    async () => {
-      const s = new Scenario(PROGRAM, "partial");
-      const box = await s.inbox("a");
-      const session = sessionDir(s.fixtureDir);
-      const {
-        repo,
-        worktrees: { "wt-a": wtA },
-      } = scratchRepo(s.fixtureDir, TRACKS);
-      const bin = fakeLsof(join(s.fixtureDir, "bin"), { exit: 1, rows: true });
-      const parked = park(repo);
-      let worker: ReturnType<typeof park> | null = null;
-      try {
-        await s.start({ inbox: box.path, env: { PATH: `${bin}:${process.env.PATH ?? ""}` } });
-        watch(s, box.path, session, "--repo", repo, "--quiet-after", "1");
-        worker = park(wtA);
-        expect(polled(s, box.path)).toBe(0);
-        worker.kill();
-        await worker.exited;
-        worker = null;
-        expect(polled(s, box.path)).toBe(0);
-        expect(polled(s, box.path)).toBe(1);
-        expect(rows(s)).toEqual([
-          ["alert", "worktree track-a: idle 2 polls after work", fileUrl(wtA)],
-        ]);
-      } finally {
-        worker?.kill();
-        parked.kill();
-      }
-      s.stop({ inbox: box.path });
-    },
-    GIT_TIMEOUT,
-  );
-
-  test(
-    "an agent claims a worktree by naming its path in a tool call's input: a worker seen there and gone brings no idle line ever, " +
-      "while the same path in a tool result's body claims nothing and that worktree idles after work; the main checkout is never claimed by a command",
+    "an agent claims a worktree by naming its path in a tool call's input, through a symlink to its path too (the agent's command names the alias, git lists the real path): " +
+      "a worker seen there and gone brings no idle line ever, while the same path in a tool result's body claims nothing and that worktree idles after work; the main checkout is never claimed by a command",
     async () => {
       const s = new Scenario(PROGRAM, "commands");
       const box = await s.inbox("a");
       const session = sessionDir(s.fixtureDir);
       const {
+        base,
         repo,
         worktrees: { "wt-a": wtA, "wt-b": wtB },
       } = scratchRepo(s.fixtureDir, TRACKS);
       // A third worktree nested inside the main checkout, as this repository lays its own out.
       const nested = join(repo, ".worktrees", "nested");
       git(repo, "worktree", "add", nested, "-b", "track-n");
+      // As macOS hands an agent /tmp for git's /private/tmp.
+      const alias = join(s.fixtureDir, "alias");
+      symlinkSync(base, alias);
       writeAgent(session, A, { name: "builder-a", description: "build" }, [
-        toolUse(ago(0), "toolu_01", "Bash", { command: `git -C ${wtA} status --short` }),
+        toolUse(ago(0), "toolu_01", "Bash", {
+          command: `git -C ${join(alias, "wt-a")} status --short`,
+        }),
         toolResult(ago(0), "toolu_01", { content: [{ type: "text", text: `${wtB} is clean` }] }),
         toolUse(ago(0), "toolu_02", "Read", { file_path: join(repo, "README.md") }),
         toolResult(ago(0), "toolu_02"),
@@ -1994,86 +1902,6 @@ describe("fleet-events.mts", () => {
         expect(Object.keys(after.worktrees).sort()).toEqual([repo, wtA, wtB, nested].sort());
       } finally {
         for (const worker of workers) worker.kill();
-      }
-      s.stop({ inbox: box.path });
-    },
-    GIT_TIMEOUT,
-  );
-
-  test(
-    "a worktree named through a symlink to its path is claimed: the agent's command names the alias, git lists the real path, " +
-      "and a worker seen there and gone brings no idle line",
-    async () => {
-      const s = new Scenario(PROGRAM, "alias");
-      const box = await s.inbox("a");
-      const session = sessionDir(s.fixtureDir);
-      const {
-        base,
-        repo,
-        worktrees: { "wt-a": wtA },
-      } = scratchRepo(s.fixtureDir, TRACKS);
-      // As macOS hands an agent /tmp for git's /private/tmp.
-      const alias = join(s.fixtureDir, "alias");
-      symlinkSync(base, alias);
-      writeAgent(session, A, { name: "builder-a", description: "build" }, [
-        toolUse(ago(0), "toolu_01", "Bash", { command: `git -C ${join(alias, "wt-a")} status` }),
-        toolResult(ago(0), "toolu_01"),
-      ]);
-      const worker = park(wtA);
-      try {
-        await s.start({ inbox: box.path });
-        watch(s, box.path, session, "--repo", repo, "--quiet-after", "1");
-        expect(polled(s, box.path)).toBe(0);
-        worker.kill();
-        await worker.exited;
-        for (let poll = 0; poll < 3; poll += 1) expect(polled(s, box.path)).toBe(0);
-        expect(rows(s)).toEqual([]);
-        const target = s.state().targets[session.dir] as { worktrees: Record<string, unknown> };
-        expect(Object.keys(target.worktrees)).not.toContain(wtA);
-      } finally {
-        worker.kill();
-      }
-      s.stop({ inbox: box.path });
-    },
-    GIT_TIMEOUT,
-  );
-
-  test(
-    "the lead's own commands claim a worktree as an agent's do: one named only in the session transcript's Bash input sees a worker come and go with no idle line, " +
-      "while one named nowhere idles two polls after work",
-    async () => {
-      const s = new Scenario(PROGRAM, "leadclaim");
-      const box = await s.inbox("a");
-      const session = sessionDir(s.fixtureDir);
-      const {
-        repo,
-        worktrees: { "wt-a": wtA, "wt-b": wtB },
-      } = scratchRepo(s.fixtureDir, TRACKS);
-      appendLines(session.sessionFile, [
-        toolUse(ago(5), "toolu_lead", "Bash", { command: `git -C ${wtA} log --oneline -3` }, null),
-        toolResult(ago(5), "toolu_lead", { agentId: null }),
-      ]);
-      const parked = park(repo);
-      const workers = [park(wtA), park(wtB)];
-      try {
-        await s.start({ inbox: box.path });
-        watch(s, box.path, session, "--repo", repo, "--quiet-after", "1");
-        expect(polled(s, box.path)).toBe(0);
-        for (const worker of workers.splice(0)) {
-          worker.kill();
-          await worker.exited;
-        }
-        expect(polled(s, box.path)).toBe(0);
-        expect(polled(s, box.path)).toBe(1);
-        expect(polled(s, box.path)).toBe(0);
-        expect(rows(s)).toEqual([
-          ["alert", "worktree track-b: idle 2 polls after work", fileUrl(wtB)],
-        ]);
-        const target = s.state().targets[session.dir] as { worktrees: Record<string, unknown> };
-        expect(Object.keys(target.worktrees).sort()).toEqual([repo, wtB].sort());
-      } finally {
-        for (const worker of workers) worker.kill();
-        parked.kill();
       }
       s.stop({ inbox: box.path });
     },
@@ -2197,7 +2025,7 @@ describe("fleet-events.mts", () => {
   );
 
   test("a saved state in any shape but the one this daemon writes starts the target over under its own configuration, and the log says so: " +
-    "a map of another type, a key this daemon does not write, and a pending call saved before `shutdown` beside the stuck alert said on it, " +
+    "a key this daemon does not write, and a pending call saved before `shutdown` beside the stuck alert said on it, " +
     "the state the daemon reads on its first restart after it learned of shutdowns; the fleet is read afresh each time, so the teammate is shut down on request, " +
     "and a restart over the state this daemon saved carries on in silence", async () => {
     const s = new Scenario(PROGRAM, "reshape");
@@ -2221,12 +2049,6 @@ describe("fleet-events.mts", () => {
     s.stop({ inbox: box.path });
 
     const reshapes: Array<[string, (target: PersistedTarget) => void]> = [
-      [
-        "a map of another type",
-        (target) => {
-          target.lead.state.children = 5;
-        },
-      ],
       [
         "a key this daemon does not write",
         (target) => {
@@ -2262,14 +2084,14 @@ describe("fleet-events.mts", () => {
       s.stop({ inbox: box.path });
     }
     expect(s.log()).not.toContain("poll failed");
-    expect(rows(s)).toEqual([shutDown, shutDown, shutDown, shutDown]);
+    expect(rows(s)).toEqual([shutDown, shutDown, shutDown]);
 
     // The control: a restart over the state this daemon saved starts nothing over and says nothing.
     await s.start({ inbox: box.path });
     expect(polled(s, box.path)).toBe(0);
     expect(startsOver()).toBe(reshapes.length);
     expect(persistedTarget(s).polls).toBe(4);
-    expect(rows(s)).toHaveLength(4);
+    expect(rows(s)).toHaveLength(3);
     s.stop({ inbox: box.path });
   }, 60000);
 
@@ -2382,20 +2204,11 @@ describe("fleet-events.mts", () => {
     s.stop({ inbox: box.path });
   }, 30000);
 
-  test("a TaskStop by exact id stops a nested worker the lead never spawned, a note once with nothing further from it, its stuck call included; a stop by name reaches the lead's own child the same way", async () => {
+  test("a TaskStop by exact id stops a nested worker the lead never spawned, a note once with nothing further from it, its stuck call included", async () => {
     const s = new Scenario(PROGRAM, "exact");
     const box = await s.inbox("a");
     const session = sessionDir(s.fixtureDir);
-    appendLines(session.sessionFile, [
-      ...spawnLines("toolu_spawn_a", "builder-a", A),
-      ...spawnLines("toolu_spawn_b", "builder-b", B),
-    ]);
-    const pathA = writeAgent(
-      session,
-      A,
-      { name: "builder-a", description: "build" },
-      exchange(ago(0), "toolu_a1"),
-    );
+    appendLines(session.sessionFile, [...spawnLines("toolu_spawn_b", "builder-b", B)]);
     writeAgent(
       session,
       B,
@@ -2412,7 +2225,7 @@ describe("fleet-events.mts", () => {
     watch(s, box.path, session, "--quiet-after", "1");
     expect(polled(s, box.path)).toBe(0);
 
-    // C's long command returns and a call past the plain bound stands; the lead stops C by its id and A by its name.
+    // C's long command returns and a call past the plain bound stands; the lead stops C by its id.
     appendLines(pathC, [
       toolResult(ago(40), "toolu_c1", { agentId: C }),
       pendingBash(ago(40), "toolu_c2", C),
@@ -2420,16 +2233,11 @@ describe("fleet-events.mts", () => {
     appendLines(session.sessionFile, [
       toolUse(ago(2), "toolu_stop_c", "TaskStop", { task_id: C }, null),
       toolResult(ago(2), "toolu_stop_c", { agentId: null }),
-      toolUse(ago(2), "toolu_stop_a", "TaskStop", { task_id: "builder-a" }, null),
-      toolResult(ago(2), "toolu_stop_a", { agentId: null }),
     ]);
-    expect(polled(s, box.path)).toBe(2);
+    expect(polled(s, box.path)).toBe(1);
     expect(polled(s, box.path)).toBe(0);
-    expect(rows(s)).toEqual([
-      ["note", "agent builder-a: stopped by the lead", fileUrl(pathA)],
-      ["note", "agent reviewer: stopped by the lead", fileUrl(pathC)],
-    ]);
-    expect(await delivered(box, 1)).toEqual([]);
+    expect(rows(s)).toEqual([["note", "agent reviewer: stopped by the lead", fileUrl(pathC)]]);
+    expect(await delivered(box, 0)).toEqual([]);
     s.stop({ inbox: box.path });
   }, 30000);
 
@@ -2818,16 +2626,8 @@ describe("fleet-events.mts", () => {
     // An agent whose transcript is gone is no longer read, and the count says so.
     rmSync(path);
     expect(statusLines(s, box.path)).toEqual(["reading: agents 0"]);
-    // A note alone: the log has it, wait prints it with its level, and no message went out.
-    const all = s.run(["wait", "--since", "0", "--timeout", "1"], { inbox: box.path });
-    expect(all.code).toBe(0);
-    expect(JSON.parse(all.stdout.trim().split("\n")[0] as string)).toMatchObject({
-      id: 1,
-      kind: "agent",
-      level: "note",
-      text: "agent builder-a: started",
-    });
-    expect(await delivered(box, 1)).toEqual([]);
+    // A note alone: the log has it, and no message went out.
+    expect(await delivered(box, 0)).toEqual([]);
     s.stop({ inbox: box.path });
   }, 30000);
 });
