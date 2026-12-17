@@ -153,7 +153,10 @@ const OWNER_CHECK_MS = 1000;
 const SILENT_CLIENT_GRACE_MS = 1000;
 
 // The receiver drops a second frame from one sender within the same second; a poll triggered by `watch` right after another waits this long before its message goes out.
-const MIN_DELIVERY_GAP_MS = 1100;
+const DEFAULT_DELIVERY_GAP_MS = 1100;
+
+// A timer's delay is a 32-bit count of milliseconds; past it the timer fires at once.
+const MAX_TIMER_MS = 2_147_483_647;
 
 // Linux allows 108 bytes for a Unix socket path and macOS 104; a longer one fails at bind.
 const SOCKET_PATH_MAX = 104;
@@ -219,6 +222,24 @@ function parsePositiveInt(value: string | undefined, flag: string): number | und
     usage(`${flag} must be a positive whole number, got: ${value}`);
   }
   return Number(value);
+}
+
+/** A whole number, zero included; `what` names the flag or variable in the usage error. */
+function parseWholeNumber(value: string, what: string): number {
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
+    usage(`${what} must be a whole number, got: ${value}`);
+  }
+  return Number(value);
+}
+
+/** The gap between two messages to one inbox: the default, or SESSION_EVENTS_DELIVERY_GAP_MS, which a test harness whose fake inbox drops nothing sets to 0. */
+function deliveryGapMs(value: string | undefined): number {
+  if (value === undefined || value === "") return DEFAULT_DELIVERY_GAP_MS;
+  const gap = parseWholeNumber(value, "SESSION_EVENTS_DELIVERY_GAP_MS");
+  if (gap > MAX_TIMER_MS) {
+    usage(`SESSION_EVENTS_DELIVERY_GAP_MS must be at most ${MAX_TIMER_MS} ms, got: ${value}`);
+  }
+  return gap;
 }
 
 /** Removes `--<name> <value>` from `args` and returns the value. */
@@ -474,11 +495,7 @@ async function status(ctx: Context<object>, args: string[]): Promise<number> {
 
 /** `--since` as a whole number, 0 included; undefined when absent. */
 function parseSince(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
-    usage(`--since must be a whole number, got: ${value}`);
-  }
-  return Number(value);
+  return value === undefined ? undefined : parseWholeNumber(value, "--since");
 }
 
 /**
@@ -566,7 +583,12 @@ async function daemon<Target extends object>(
   }
   const busy = interval ?? ctx.source.interval;
   const idle = Math.max(busy, ctx.source.idleInterval ?? busy);
-  return runDaemon(ctx, owner, filesOf(ctx, owner), busy, idle, mode);
+  const schedule: Schedule = {
+    busyInterval: busy,
+    idleInterval: idle,
+    deliveryGapMs: deliveryGapMs(process.env.SESSION_EVENTS_DELIVERY_GAP_MS),
+  };
+  return runDaemon(ctx, owner, filesOf(ctx, owner), schedule, mode);
 }
 
 // --- daemon -------------------------------------------------------------------
@@ -625,15 +647,20 @@ function digest(name: string, events: Event[]): string {
   return `${events.map((event) => `${event.text}\n${event.url}`).join("\n\n")}\n${closingLine(name)}`;
 }
 
+/** The daemon's timing: seconds between polls while busy and at most while idle, and milliseconds between two messages to the inbox. */
+interface Schedule {
+  busyInterval: number;
+  idleInterval: number;
+  deliveryGapMs: number;
+}
+
 /** What a daemon runs with, fixed once its socket is bound and its state loaded. */
-interface DaemonSetup<Target extends object> {
+interface DaemonSetup<Target extends object> extends Schedule {
   source: Source<Target>;
   owner: Owner;
   files: Files;
   server: Server;
   state: State<Target>;
-  busyInterval: number;
-  idleInterval: number;
   mode: Mode;
   log: (line: string) => void;
   inboxGone: (watched: string[]) => string;
@@ -657,6 +684,8 @@ class Daemon<Target extends object> {
   private readonly busyInterval: number;
 
   private readonly idleInterval: number;
+
+  private readonly deliveryGapMs: number;
 
   private readonly mode: Mode;
 
@@ -694,6 +723,7 @@ class Daemon<Target extends object> {
     this.state = setup.state;
     this.busyInterval = setup.busyInterval;
     this.idleInterval = setup.idleInterval;
+    this.deliveryGapMs = setup.deliveryGapMs;
     this.mode = setup.mode;
     this.log = setup.log;
     this.inboxGoneText = setup.inboxGone;
@@ -740,7 +770,7 @@ class Daemon<Target extends object> {
   private async deliverDigest(events: Event[]): Promise<void> {
     const inbox = this.owner.inbox;
     if (inbox === null || events.length === 0) return;
-    const gap = this.lastDeliveryAt + MIN_DELIVERY_GAP_MS - Date.now();
+    const gap = this.lastDeliveryAt + this.deliveryGapMs - Date.now();
     if (gap > 0) await sleep(gap);
     this.lastDeliveryAt = Date.now();
     const from = `uds:${this.files.socket}`;
@@ -1031,11 +1061,11 @@ async function runDaemon<Target extends object>(
   ctx: Context<Target>,
   owner: Owner,
   files: Files,
-  busyInterval: number,
-  idleInterval: number,
+  schedule: Schedule,
   mode: Mode,
 ): Promise<number> {
   const { source } = ctx;
+  const { busyInterval, idleInterval } = schedule;
   const log = (line: string) => appendFileSync(files.log, `${new Date().toISOString()} ${line}\n`);
   const server = await bindControlSocket(files.socket, log);
   if (server === null) {
@@ -1054,13 +1084,12 @@ async function runDaemon<Target extends object>(
   console.log(banner);
   log(banner);
   return new Daemon({
+    ...schedule,
     source,
     owner,
     files,
     server,
     state,
-    busyInterval,
-    idleInterval,
     mode,
     log,
     inboxGone: (watched) => inboxGoneText(ctx, owner, watched),

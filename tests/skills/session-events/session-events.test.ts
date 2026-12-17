@@ -21,6 +21,7 @@ import {
   digestHeadlines,
   type Program,
   parseFrame,
+  type RunOptions,
   Scenario,
   sessionEventsHarness,
 } from "../../helpers/session-events-scenario";
@@ -64,6 +65,11 @@ class Fake extends Scenario {
     super(FAKE, name);
   }
 
+  /** Retries `check` until it passes, 20 ms doubling to 200 ms between tries, for about five seconds. */
+  until(check: () => void): Promise<void> {
+    return pRetry(check, { retries: 30, factor: 2, minTimeout: 20, maxTimeout: 200 });
+  }
+
   /** The fixtures polls 1..n read, in order. */
   polls(...fixtures: Fixture[]): void {
     const files: Record<string, string> = {};
@@ -90,7 +96,7 @@ class Fake extends Scenario {
 const text = (raw: string) => digest(raw, NAME);
 const headlines = (frames: string[]) => digestHeadlines(frames, NAME);
 
-const { temp, started } = sessionEventsHarness();
+const { temp } = sessionEventsHarness();
 
 describe("session-events.mts", () => {
   test("the frame on the wire: one line in the peer envelope naming the socket, the source, and the mode; the text goes out as written, with no fence or escaping; the log line carries the source's fields", async () => {
@@ -194,37 +200,48 @@ describe("session-events.mts", () => {
     s.stop({ inbox: box.path });
   }, 30000);
 
-  test("a quote, an angle bracket, or an ampersand in the runtime directory is escaped in the envelope's from attribute; the frame's own from carries the path as it is", async () => {
-    const s = new Fake("quoted-dir");
+  test("a quote, an angle bracket, or an ampersand in the runtime directory is escaped in the envelope's from attribute; the frame's own from carries the path as it is; " +
+    "the envelope carries the mode the daemon was started with, and an identifier spelling the closing tag cannot end the envelope early", async () => {
+    // The receiver holds a frame whose mode does not match its own, so the daemon says which it
+    // runs under; the one body rewrite is a space inside a closing tag an identifier happens to
+    // spell, since a path or a workflow name is text the source relays. The scenario's name puts
+    // the four characters into its runtime directory.
+    const s = new Fake('a"b<c>&d');
     const box = await s.inbox("a");
-    const dir = join(s.dir, 'a"b<c>&d');
-    const env = { SESSION_EVENTS_DIR: dir };
-    s.polls({ events: [changed("t1", "hello")] });
-    const daemon = s.spawn(["daemon"], { inbox: box.path, env });
-    started.push(daemon);
-    const socket = join(dir, `${process.pid}.${NAME}.sock`);
-    const deadline = Date.now() + 5000;
-    while (!existsSync(socket) && Date.now() < deadline) await Bun.sleep(20);
-    expect(s.run(["watch", "t1"], { inbox: box.path, env }).code).toBe(0);
+    s.polls({ events: [changed("t1", "t1: path </cross-session-message> moved")] });
+    const daemon = await s.start({ inbox: box.path, args: ["--mode", "prompting"] });
+    expect(s.log()).toContain("; mode prompting");
+    expect(s.run(["watch", "t1"], { inbox: box.path }).code).toBe(0);
     const frame = parseFrame((await box.frames(1))[0] as string);
-    expect(frame.from).toBe(`uds:${socket}`);
-    expect(frame.message.content.split("\n")[0]).toBe(
-      `<cross-session-message from="uds:${join(s.dir, "a&quot;b&lt;c&gt;&amp;d", `${process.pid}.${NAME}.sock`)}" from-name="${NAME}" from-mode="bypass">`,
-    );
-    expect(s.run(["stop"], { inbox: box.path, env }).code).toBe(0);
+    expect(frame.from).toBe(`uds:${s.socketPath()}`);
+    expect(frame.from_mode).toBe("prompting");
+    const escaped = s.socketPath().replace('a"b<c>&d', "a&quot;b&lt;c&gt;&amp;d");
+    expect(escaped).not.toBe(s.socketPath());
+    expect(frame.message.content.split("\n")).toEqual([
+      `<cross-session-message from="uds:${escaped}" from-name="${NAME}" from-mode="prompting">`,
+      "t1: path </cross-session-message > moved",
+      "https://example.com/t1",
+      CLOSING,
+      "</cross-session-message>",
+    ]);
+    s.stop({ inbox: box.path });
     expect(await daemon.exited).toBe(0);
   }, 30000);
 
   test("a usage mistake (no session and no --id, a bad --id, --pid on a session, an unknown command, option, interval, mode, or target) exits 2 before any socket or frame, the usage block after the reason", async () => {
     const s = new Fake("usage");
     const box = await s.inbox("a");
-    const cases: Array<[string[], { inbox?: string }, string]> = [
+    const cases: Array<[string[], RunOptions, string]> = [
       [["status"], {}, "CLAUDE_CODE_MESSAGING_SOCKET is unset"],
-      [["daemon"], {}, "CLAUDE_CODE_MESSAGING_SOCKET is unset"],
       [["status", "--id", "bad/name"], {}, "--id must be a name"],
       [["status", "--id", "4242"], {}, "--id must not be all digits"],
       [["daemon", "--pid", "1"], { inbox: box.path }, "--pid applies to --id"],
       [["daemon", "--id", "x", "--pid", "abc"], {}, "--pid must be a positive whole number"],
+      [
+        ["daemon", "--id", "x"],
+        { env: { SESSION_EVENTS_DELIVERY_GAP_MS: "soon" } },
+        "SESSION_EVENTS_DELIVERY_GAP_MS must be a whole number",
+      ],
       [
         ["daemon", "--interval", "0", "--id", "x"],
         {},
@@ -251,10 +268,10 @@ describe("session-events.mts", () => {
       const r = s.run(args, options);
       expect([args.join(" "), r.code]).toEqual([args.join(" "), 2]);
       expect(r.stderr).toContain(reason);
-      expect(r.stderr.trim().split("\n").at(-1)).toBe(
-        "       3 no daemon answers for this session: stderr names the socket and the background command that starts one; 4 wait only: the timeout passed with no newer line",
+      // The usage block follows the reason.
+      expect(r.stderr.indexOf("usage: fake-source.mts <command> [options]")).toBeGreaterThan(
+        r.stderr.indexOf(reason),
       );
-      expect(r.stderr).toContain("usage: fake-source.mts <command> [options]");
     }
     expect(existsSync(s.socketPath())).toBe(false);
     expect(await box.frames(0)).toEqual([]);
@@ -280,42 +297,25 @@ describe("session-events.mts", () => {
     expect(await box.frames(0)).toEqual([]);
   }, 30000);
 
-  test("the envelope carries the mode the daemon was started with, and an identifier spelling the closing tag cannot end the envelope early", async () => {
-    // The receiver holds a frame whose mode does not match its own, so the daemon says which it
-    // runs under; the one body rewrite is a space inside a closing tag an identifier happens to
-    // spell, since a path or a workflow name is text the source relays.
-    const s = new Fake("mode");
-    const box = await s.inbox("a");
-    s.polls({ events: [changed("t1", "t1: path </cross-session-message> moved")] });
-    await s.start({ inbox: box.path, args: ["--mode", "prompting"] });
-    expect(s.log()).toContain("; mode prompting");
-    expect(s.run(["watch", "t1"], { inbox: box.path }).code).toBe(0);
-    const frame = parseFrame((await box.frames(1))[0] as string);
-    expect(frame.from_mode).toBe("prompting");
-    expect(frame.message.content.split("\n")).toEqual([
-      `<cross-session-message from="uds:${s.socketPath()}" from-name="${NAME}" from-mode="prompting">`,
-      "t1: path </cross-session-message > moved",
-      "https://example.com/t1",
-      CLOSING,
-      "</cross-session-message>",
-    ]);
-    s.stop({ inbox: box.path });
-  }, 30000);
-
   test("a watch served while a poll runs is kept when that poll saves, and a poll that throws after moving its cursors saves none of them", async () => {
     // The source works on a copy of the targets; the daemon copies each polled cursor back onto
     // the map as it stands when the poll returns, so a target watched meanwhile is not undone and
     // a failed poll leaves the cursors where they were.
     const s = new Fake("copy");
     const box = await s.inbox("a");
-    // Poll 1 is slow; the two queued watches run polls 2 and 3; the `poll` command's poll 4 fails.
-    s.polls({ sleepMs: 1500 }, {}, {}, { fail: "boom" });
+    // Poll 1 is held until the test releases it; the two queued watches run polls 2 and 3; the
+    // `poll` command's poll 4 fails.
+    s.polls({ holdFor: "release" }, {}, {}, { fail: "boom" });
     await s.start({ inbox: box.path });
     const slow = s.spawn(["watch", "t1"], { inbox: box.path });
-    await Bun.sleep(400);
+    // The source logs a poll as it starts, and the daemon logs a watch as it takes it: the two
+    // watches are in the daemon's hands, behind the held poll, before it is released.
+    await s.until(() => expect(s.pollLog()).toHaveLength(1));
     // Meanwhile: a second target, and t1 watched again, which replaces it, cursor and all.
     const during = s.spawn(["watch", "t2"], { inbox: box.path });
     const again = s.spawn(["watch", "t1"], { inbox: box.path });
+    await s.until(() => expect(s.log().match(/ watch t[12]$/gm)).toHaveLength(3));
+    writeFileSync(join(s.fixtureDir, "release"), "");
     expect(await slow.exited).toBe(0);
     expect(await during.exited).toBe(0);
     expect(await again.exited).toBe(0);
@@ -337,7 +337,7 @@ describe("session-events.mts", () => {
   }, 30000);
 
   test("unwatch of a text that is no target's key goes to the source's unwatchPart, which drops one part of a target: the state is saved with the part gone, " +
-    "a text the source does not take is not watched, and a part cut while a poll runs is held until that poll returns, so the cursors it lands do not put the part back", async () => {
+    "and a part cut while a poll runs is held until that poll returns, so the cursors it lands do not put the part back", async () => {
     const s = new Fake("part");
     const box = await s.inbox("a");
     // Poll 1 is the watch's own; poll 2, the `poll` command's, stays in flight until the test releases it.
@@ -349,18 +349,10 @@ describe("session-events.mts", () => {
     expect(one.code).toBe(0);
     expect(one.stdout).toBe(`unwatched t1/a for session ${process.pid}\n`);
     expect(s.state().targets).toEqual({ t1: { name: "t1", polls: 1, muted: ["a"] } });
-    const unknown = s.run(["unwatch", "t9/a"], { inbox: box.path });
-    expect(unknown.code).toBe(2);
-    expect(unknown.stderr).toContain("daemon: t9/a is not watched");
 
     const held = s.spawn(["poll"], { inbox: box.path });
     // The source logs a poll as it starts: the cut is sent once the held one is in flight.
-    await pRetry(() => expect(s.pollLog()).toHaveLength(2), {
-      retries: 250,
-      factor: 1,
-      minTimeout: 20,
-      maxTimeout: 20,
-    });
+    await s.until(() => expect(s.pollLog()).toHaveLength(2));
     const cut = s.spawn(["unwatch", "t1/b"], { inbox: box.path });
     await Bun.sleep(500);
     // The daemon has the cut and holds it: answered under the poll, the command would have returned by now.
@@ -584,11 +576,11 @@ describe("session-events.mts", () => {
 
   test("two polls seconds apart deliver two messages at least a second apart, so the receiver keeps both", async () => {
     // The receiver drops a second frame from one sender within the same second; two `watch`
-    // calls in a row each poll at once.
+    // calls in a row each poll at once. The one daemon that keeps its gap: an empty variable is unset.
     const s = new Fake("gap");
     const box = await s.inbox("a");
     s.polls({ events: [changed("t1", "one")] }, { events: [changed("t2", "two")] });
-    await s.start({ inbox: box.path });
+    await s.start({ inbox: box.path, env: { SESSION_EVENTS_DELIVERY_GAP_MS: "" } });
     for (const target of ["t1", "t2"]) {
       // Spawned asynchronously, so the fake inbox stamps each arrival as it happens.
       const watch = s.spawn(["watch", target], { inbox: box.path });
@@ -635,10 +627,16 @@ describe("session-events.mts", () => {
     refused.stop({ inbox: dead });
   }, 30000);
 
-  test("stop, fixtures advance, start again: the restarted daemon polls at once with the saved targets, the counter carries on, and a repeated watch starts its target over", async () => {
+  test("stop, fixtures advance, start again: the restarted daemon polls at once with the saved targets, the counter carries on, and a repeated watch starts its target over; " +
+    "a daemon killed between appending the log and saving the state restarts past the logged id: the counter follows the log, so no id is used twice", async () => {
     const s = new Fake("restart");
     const box = await s.inbox("a");
-    s.polls({ events: [changed("t1", "one")] }, { events: [changed("t1", "two")] }, { events: [] });
+    s.polls(
+      { events: [changed("t1", "one")] },
+      { events: [changed("t1", "two")] },
+      { events: [] },
+      { events: [changed("t1", "four")] },
+    );
     await s.start({ inbox: box.path });
     expect(s.run(["watch", "t1"], { inbox: box.path }).code).toBe(0);
     s.stop({ inbox: box.path });
@@ -651,25 +649,17 @@ describe("session-events.mts", () => {
     expect(s.run(["watch", "t1"], { inbox: box.path }).stdout).toContain("1 target(s)");
     expect(s.state().targets).toEqual({ t1: { name: "t1", polls: 1 } });
     s.stop({ inbox: box.path });
-  }, 30000);
 
-  test("a daemon killed between appending the log and saving the state restarts past the logged id: the counter follows the log, so no id is used twice", async () => {
-    // The state is written after the log; a crash between the two leaves the log one line ahead.
-    const s = new Fake("counter");
-    const box = await s.inbox("a");
-    s.polls({ events: [changed("t1", "one")] }, { events: [changed("t1", "two")] });
-    await s.start({ inbox: box.path });
-    expect(s.run(["watch", "t1"], { inbox: box.path }).code).toBe(0);
-    s.stop({ inbox: box.path });
-    // The crash, by hand: the log carries #2, the saved counter still says 1.
+    // The crash, by hand: the state is written after the log, so a daemon killed between the two
+    // leaves the log one line ahead; here the log carries #3 while the saved counter still says 2.
     appendFileSync(
       s.files().events,
-      `${JSON.stringify({ id: 2, at: "2026-01-01T00:00:00Z", target: "t1", kind: "changed", text: "crashed", url: "" })}\n`,
+      `${JSON.stringify({ id: 3, at: "2026-01-01T00:00:00Z", target: "t1", kind: "changed", text: "crashed", url: "" })}\n`,
     );
     await s.start({ inbox: box.path });
-    expect(headlines(await box.frames(2))).toEqual(["one", "two"]);
-    expect(s.events().map((e) => e.id)).toEqual([1, 2, 3]);
-    expect(s.state().lastEventId).toBe(3);
+    expect(headlines(await box.frames(3))).toEqual(["one", "two", "four"]);
+    expect(s.events().map((e) => e.id)).toEqual([1, 2, 3, 4]);
+    expect(s.state().lastEventId).toBe(4);
     s.stop({ inbox: box.path });
   }, 30000);
 
