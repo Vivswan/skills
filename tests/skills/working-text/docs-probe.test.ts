@@ -195,6 +195,43 @@ describe("the word cap", () => {
   });
 });
 
+describe("list nesting", () => {
+  // The tree decides depth, so a fence or a dropped region holding nested-looking lines is nothing,
+  // and the gate is on with or without the path check, like the cap.
+  const options = { root: "/nowhere", maxWords: 70, paths: false };
+  const NESTED = "list nested past one level";
+  const nested = (page: string) =>
+    probePage(page, "p.md", options).map((f) => [f.line, f.message.split(";")[0]] as const);
+
+  test.each([
+    ["a two-level list is clean", "- a\n  - b\n  - c\n", []],
+    [
+      "a third-level item is a finding at the line its list starts",
+      "- a\n  - b\n    - c\n",
+      [[3, NESTED]],
+    ],
+    ["a numbered parent nests the same way", "1. step\n   - a\n     - b\n", [[3, NESTED]]],
+    ["a loose list nests the same way", "- a\n\n  - b\n\n    - c\n", [[5, NESTED]]],
+    [
+      "each list past one level is its own finding, once",
+      "- a\n  - b\n    - c\n    - d\n      - e\n",
+      [
+        [3, NESTED],
+        [5, NESTED],
+      ],
+    ],
+    ["nested-looking text inside a fence is clean", "```text\n- a\n  - b\n    - c\n```\n", []],
+    ["a three-deep list under > is quoted text, clean", "> - a\n>   - b\n>     - c\n", []],
+    [
+      "a three-deep list inside a generated region goes with the region",
+      "<!-- BEGIN GENERATED: m -->\n- a\n  - b\n    - c\n<!-- END GENERATED: m -->\n",
+      [],
+    ],
+  ])("%s", (_name, page, expected) => {
+    expect(nested(page)).toEqual(expected as never);
+  });
+});
+
 describe("pathCandidate", () => {
   test.each([
     ["a slash path with an extension", "src/a.ts", "src/a.ts"],
@@ -360,6 +397,24 @@ describe("the CLI", () => {
   );
 
   test(
+    "a page that nests three deep exits 1 with the nesting finding, with and without --shape-only",
+    () => {
+      // check-docs.mts runs the repository pages in both modes, so the gate must hold in both.
+      const root = repo({ "docs/n.md": "# N\n\n- a\n  - b\n    - c\n" });
+      const expected = [
+        1,
+        "",
+        "docs-probe: 1 finding(s)\n  docs/n.md:5: list nested past one level; one level of nesting is structure, a second is another device (a table, a tree, a subsection)\n",
+      ];
+      const plain = runProbe(root, "docs/n.md");
+      const shapeOnly = runProbe(root, "--shape-only", "docs/n.md");
+      expect([plain.status, plain.stdout, plain.stderr]).toEqual(expected);
+      expect([shapeOnly.status, shapeOnly.stdout, shapeOnly.stderr]).toEqual(expected);
+    },
+    CLI_TIMEOUT,
+  );
+
+  test(
     "the usage line names the probe's own file: a vendored copy prints its name, an importer does not print its own",
     () => {
       // A platform repository vendored the script as docs_probe.ts and its usage line still said docs-probe.mts.
@@ -369,7 +424,7 @@ describe("the CLI", () => {
           "  --root        the repository root paths resolve against (default: cwd)",
           "  --base        a directory under the root that paths also resolve against (repeatable)",
           "  --max-words   the cap on a paragraph or list item (default: 70)",
-          "  --shape-only  word counts only; skip the check that named paths exist",
+          "  --shape-only  shape only (the word cap, list nesting); skip the check that named paths exist",
           "exits: 0 every page is clean; 1 findings, one per line as page:line: message; 2 usage or an unreadable page",
         ].join("\n");
       // A vendored copy ships beside the skill's package.json, the pin list its dependencies install from.

@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
-// The page probe of /working-text: the two readings a reviewer otherwise
+// The page probe of /working-text: the three readings a reviewer otherwise
 // takes by eye, made exact.
 //   a paragraph or list item over the word cap (default 70)  -> finding, exit 1
+//   a list nested past one level                             -> finding, exit 1
 //   a repository path the prose names that does not exist    -> finding, exit 1
 // Block structure is the page's Markdown tree (CommonMark plus GFM tables), so
 // what counts as prose is what Markdown makes a paragraph or a tight list item:
 // headings, code (fenced or indented), tables, raw HTML, and images contribute
-// nothing. Front matter is blanked before parsing; a BEGIN/END GENERATED region
+// nothing, and a list is nested by the list nodes above it, never by indentation; a list under > is quoted text.
+// Front matter is blanked before parsing; a BEGIN/END GENERATED region
 // is dropped where its markers are top-level HTML blocks, so a marker quoted
 // inside a fence, under >, or mid-paragraph is text and changes nothing.
 // A path is a backticked token with a slash and an extension (or ./, ../, a
@@ -43,7 +45,7 @@ const USAGE = [
   "  --root        the repository root paths resolve against (default: cwd)",
   "  --base        a directory under the root that paths also resolve against (repeatable)",
   "  --max-words   the cap on a paragraph or list item (default: 70)",
-  "  --shape-only  word counts only; skip the check that named paths exist",
+  "  --shape-only  shape only (the word cap, list nesting); skip the check that named paths exist",
   "exits: 0 every page is clean; 1 findings, one per line as page:line: message; 2 usage or an unreadable page",
 ].join("\n");
 
@@ -231,7 +233,7 @@ export interface ProbeOptions {
   /** Words a paragraph or list item may reach; one more is a finding. */
   readonly maxWords: number;
 
-  /** false: word counts only, for pages that describe another repository's files. */
+  /** false: the shape checks only (the word cap, list nesting), for pages that describe another repository's files. */
   readonly paths: boolean;
 
   /** Extra directories a slash path also resolves against: a shipped tree that mirrors the layout the page describes. */
@@ -251,6 +253,7 @@ export interface Unit {
 
 export interface Scan {
   readonly units: Unit[];
+  readonly nestedLists: { readonly line: number }[];
   readonly codespans: { readonly text: string; readonly line: number }[];
   readonly links: { readonly href: string; readonly line: number }[];
 }
@@ -345,17 +348,32 @@ export function scanPage(text: string): Scan {
   visit(tree, "definition", (node) => {
     if (!definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
   });
-  const scan: Scan = { units: [], codespans: [], links: [] };
-  const walk = (nodes: readonly RootContent[], itemText: boolean) => {
+  const scan: Scan = { units: [], nestedLists: [], codespans: [], links: [] };
+  // depth counts the lists above a node: 0 at the top, 1 under a parent bullet, 2 is the third level.
+  const walk = (
+    nodes: readonly RootContent[],
+    itemText: boolean,
+    depth: number,
+    quoted: boolean,
+  ) => {
     for (const node of nodes) {
       noteNode(scan, node, itemText, definitions);
       if (!("children" in node)) continue;
-      const tight = node.type === "list" ? isTight(node) : node.type === "listItem" && itemText;
-      walk(node.children, tight);
+      if (node.type === "list") {
+        if (depth >= 2 && !quoted) scan.nestedLists.push({ line: startLine(node) });
+        walk(node.children, isTight(node), depth + 1, quoted);
+        continue;
+      }
+      walk(
+        node.children,
+        node.type === "listItem" && itemText,
+        depth,
+        quoted || node.type === "blockquote",
+      );
     }
   };
   // Only a top-level pair is a region, as the renderer splices it; one under > or in a list is quoted text.
-  walk(withoutGenerated(tree.children), false);
+  walk(withoutGenerated(tree.children), false, 0, false);
   return scan;
 }
 
@@ -448,6 +466,15 @@ function overlongUnits(units: readonly Unit[], file: string, maxWords: number): 
   return findings;
 }
 
+function nestedListFindings(nestedLists: Scan["nestedLists"], file: string): Finding[] {
+  return nestedLists.map(({ line }) => ({
+    file,
+    line,
+    message:
+      "list nested past one level; one level of nesting is structure, a second is another device (a table, a tree, a subsection)",
+  }));
+}
+
 function pathFindings(
   codespans: Scan["codespans"],
   file: string,
@@ -489,9 +516,11 @@ export function probePage(text: string, file: string, options: ProbeOptions): Fi
   const pageDir = dirname(resolve(options.root, file));
   const scan = scanPage(text);
   const findings = overlongUnits(scan.units, file, options.maxWords);
-  if (!options.paths) return findings;
-  findings.push(...pathFindings(scan.codespans, file, pageDir, options));
-  findings.push(...linkFindings(scan.links, file, pageDir, options));
+  findings.push(...nestedListFindings(scan.nestedLists, file));
+  if (options.paths) {
+    findings.push(...pathFindings(scan.codespans, file, pageDir, options));
+    findings.push(...linkFindings(scan.links, file, pageDir, options));
+  }
   return findings.sort((a, b) => a.line - b.line);
 }
 
