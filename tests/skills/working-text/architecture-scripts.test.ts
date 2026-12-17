@@ -37,6 +37,7 @@ const CLI_TIMEOUT = 60_000;
 // passes bun's 5 s default under a loaded machine: the file's default is what the suite gives its CLIs.
 setDefaultTimeout(CLI_TIMEOUT);
 
+// The declaration every lint and render case starts from; a variant rewrites one line of it.
 const CONFIG = `layers:
   main: [src/main.ts]
   engine: [src/engine/]
@@ -49,6 +50,7 @@ edges:
   engine: [types]
 `;
 
+// What render-map writes for CONFIG, and what --mermaid prints.
 const MAP = `graph TD
   main["src/main.ts"]
   engine["src/engine/"]
@@ -56,6 +58,7 @@ const MAP = `graph TD
   main --> engine
   engine --> types`;
 
+// The tree under CONFIG: an export alias, a default, a star-export cycle, a mock, a test.
 const FILES: Record<string, string> = {
   "architecture.yml": CONFIG,
   "src/main.ts": 'import { run } from "./engine/run.ts";\nrun();\n',
