@@ -6,6 +6,7 @@ Thanks for contributing. Every change lands through a pull request; this page co
 
 - Open a PR as a draft and flip it ready when it converges. PRs are squash-merged, so the PR title becomes the commit subject.
 - PR titles and commit subjects are [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), for example `feat: add X`; the `pr-title` check validates the title.
+- `bun run hooks`, once per clone, wires the pre-commit hook. No lifecycle script does it: npm's git fetcher would run one inside its clone, devDependencies and all, on every `npx -y github:Vivswan/skills`.
 - The pre-commit hook runs `bun run check:staged`: the static checks listed in [`scripts/check-staged.mts`](./scripts/check-staged.mts), then only the tests a staged file reaches, by import, by its skill's test folder, by file name in the test's text, or by a glob the test's first line declares.
 - CI runs the full `bun run check` through [`.github/workflows/checks.yml`](./.github/workflows/checks.yml) as parallel jobs: `bun run check:static` once, and `bun run test` once per shard (`tests/repo` and each `tests/skills/<skill>`, listed by [`scripts/test-shards.mts`](./scripts/test-shards.mts)), plus an end-to-end test that the real `npx skills` CLI discovers and groups every skill ([`scripts/cli-discovery.mts`](./scripts/cli-discovery.mts)). It gates on the `all-green` check. Do not run it locally.
 - Plain ASCII punctuation only: no curly quotes, em-dashes, or invisible unicode.
