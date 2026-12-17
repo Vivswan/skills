@@ -12,7 +12,7 @@ Companion to the babysit loop under [Babysit to Comment Convergence](../SKILL.md
   A comment that names the input and the damage is the first bullet, whatever its wording.
 - **Hand-rolls what a library does:** a comment naming the library or a tool already in the repository, and what it covers, earns the replacement in code the change adds, moves, touches, reuses, or depends on (the `/code-standards` skill).
   - One naming a system that owns the semantics, a large library, or an unclear fit goes to the owner and holds the PR, whatever the dependency weight.
-  - Otherwise, the next bullet applies.
+  - A comment naming none of those is the next bullet.
 - **Style, naming, or structure opinions** the repository's linter and formatter do not enforce, and rewording that says the same thing: declined in one sentence. An opinion the linter already reports is resolved without a reply, since the red check carries it.
 - **A summary:** resolved, no reply. Praise and a restated diff are already step 2's case under [Babysit to Comment Convergence](../SKILL.md#babysit-to-comment-convergence).
 
