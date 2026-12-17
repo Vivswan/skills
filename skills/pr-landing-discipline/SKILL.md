@@ -87,23 +87,7 @@ Bot reviewers (e.g. Copilot code review) and humans leave comments on every push
 3. Before the fix push, the body gets the per-round edit the `/pr-and-issue-discipline` skill defines: edit in place, overwrite counts, re-run the size check.
 4. A fix push restarts the loop: new CI watch, re-gate on the changed content, and the bot may re-review.
 
-**Bot comments are advisory.** A non-human reviewer (Copilot code review, any review bot) follows a repository's review instructions inconsistently, and many repositories have none. So the author runs each bot comment through the filter those instructions would have applied: comment only on a defect you can demonstrate.
-
-- **Earns a fix:** the comment names a concrete input or state and the wrong output, crash, or data loss it produces in this diff. Fixed in the round.
-- **Speculative hardening:** a hostile caller who cannot reach the code, "consider validating", "for robustness", a race in a single-user tool, a check for an input the code never receives. Declined in one sentence and recorded, not built (the `/rubber-duck-review` skill's step 6 carries the exception for a repository with outside users or a hostile-input surface, where the user sets the bar).
-
-  A comment that names the input and the damage is the first bullet, whatever its wording.
-- **Hand-rolls what a library does:** a comment naming the library or a tool already in the repository, and what it covers, earns the replacement in code the change adds, moves, touches, reuses, or depends on (the `/code-standards` skill).
-  - One naming a system that owns the semantics, a large library, or an unclear fit goes to the owner and holds the PR, whatever the dependency weight.
-  - Otherwise, the next bullet applies.
-- **Style, naming, or structure opinions** the repository's linter and formatter do not enforce, and rewording that says the same thing: declined in one sentence. An opinion the linter already reports is resolved without a reply, since the red check carries it.
-- **Restating the diff, praise, a summary:** resolved, no reply.
-
-The one-sentence decline IS the thread's convergence. The bot's summary verdict ("Changes recommended") is not a gate, and the bot never substitutes for the blocking review under Companion Gates.
-
-**Toil budget.** When rounds keep yielding one finding at a time, stop fixing instances one at a time. At the SECOND same-class round, the `/think-long-term` skill's questions come before the sweep: the class may be the design, and round ten is too late. Enumerate the recurring finding classes, sweep each whole class across the change in one pass, then resume the loop.
-
-One 35-round convergence collapsed to a few batch sweeps once the finding classes were enumerated.
+The rest of a round is on [`references/bot-comments.md`](references/bot-comments.md): the advisory filter for bot comments and its outcomes, the toil budget for a recurring finding class, requesting a bot review on a draft, and one round's specimens.
 
 Read thread state via GraphQL, never from comment timestamps (a thread with no new comments can still be unresolved):
 
@@ -113,32 +97,7 @@ reviewThreads(first: 100) { nodes { isResolved } pageInfo { hasNextPage endCurso
 
 Paginate with `after: <endCursor>` while `hasNextPage` is true. A fixed first page is not the full set.
 
-Bot reviews that do not fire automatically on drafts are requested explicitly (e.g. add Copilot as a reviewer on the draft, and prefer balanced or high reasoning where the repo exposes the setting). The path that registers every time is the GraphQL mutation with Copilot's bot id:
-
-```bash
-pr_id="$(gh pr view <n> --json id --jq .id)"
-gh api graphql -f query='mutation($pr: ID!) {
-  requestReviews(input: {pullRequestId: $pr, botIds: ["BOT_kgDOCnlnWA"], union: true}) {
-    clientMutationId
-  }
-}' -f pr="$pr_id"
-```
-
-The REST reviewers endpoint is the fallback. It takes the login `Copilot`, exactly, and on some days answers 201 with an empty `requested_reviewers` and no timeline event, request after request; `copilot-pull-request-reviewer[bot]` always no-ops that way.
-
-GraphQL `reviewRequests` hides a pending Copilot request either way, so the issue timeline is the only confirmation the request registered. Between rounds, never poll. Where the `/watch-github` skill is installed, the PR is already subscribed, and each new comment or review arrives as a message naming who wrote where.
-
-Production shape of one round:
-
-- "empty manifest passes vacuously": valid. Fixed with a regression test in the same cycle.
-- "script not wired into the docs": sequencing by design. Replied with the plan (a docs pass wires all scripts post-merge) and resolved.
-- "symlink following": split. The leaf-fidelity half was fixed after confirming it empirically, and the escape half was declined with the recorded design rationale.
-- **"verify the manifest's provenance before applying it"** from Copilot, on a script with one caller inside CI reading a file the same workflow wrote: declined as speculative hardening.
-  - Replied in one sentence and resolved.
-  - The round's "Changes recommended" verdict held no merge.
-- **"add a regression test"** on a deletion with no behavior of its own: declined.
-  - The comment named no fact the test would pin that the source does not say (the `/rubber-duck-review` skill's standing test question), and the body's census is the proof.
-  - Replied with the rule and resolved.
+Between rounds, never poll. Where the `/watch-github` skill is installed, the PR is already subscribed, and each new comment or review arrives as a message naming who wrote where.
 
 ## Companion Gates
 
@@ -192,107 +151,15 @@ Sum the rows per kind. The kinds are whatever the repository keeps apart: source
 
 Generated files and binary rows (`-` in both columns) are named and left out of every sum. A rename row (`{old => new}`) counts only its edited lines, so leave rename detection on.
 
-The TARGET below is the kind the purpose acts on: source for a library change, scripts for a script rewrite, workflows for a CI change. The rows are the usual shapes, read the way a reviewer would read them, not a law. A purpose that fits none is read on its own terms.
-
-- **Simplification, consolidation, retirement**
-  - **Expected shape:** target net negative. Tests down only for the behavior removed.
-  - **Asks why when:** target net zero or up.
-- **Bug fix**
-  - **Expected shape:** target touched at the defect site. Tests up by the regression case.
-  - **Asks why when:** target grows well past the defect site, or tests +0.
-- **Feature**
-  - **Expected shape:** target and tests both up.
-  - **Asks why when:** tests +0.
-- **Behavior-preserving refactor**
-  - **Expected shape:** existing tests pass unchanged (restructuring or strengthening them is fine).
-  - **Asks why when:** an existing test now expects a different output: the behavior changed, so the purpose is misstated and the title's type is a visible one, not `refactor` (the `/pr-and-issue-discipline` skill's title rule).
-- **Pure move**
-  - **Expected shape:** rename rows, plus edits only in the paths the move changes (imports, workflow and manifest paths, comments, relative paths inside the moved file). Export census and test count equal before and after (the `/code-standards` skill's `references/structure.md`).
-  - **Asks why when:** a moved file carries edits beyond its paths, an export or test disappears.
-- **Docs or contract change**
-  - **Expected shape:** only docs and contract files change.
-  - **Asks why when:** executable code changes.
-
-Where a row says tests +0, naming the existing test that already covers the change answers it: a fix an existing assertion now pins, a feature an existing data-driven suite already exercises. Tests +0 on a deletion with no behavior of its own needs no words when the body carries the census (grep counts of the removed thing, before and after). The `/code-standards` skill's `references/tests.md` sets the census.
-
-A test written so the row has something to show is the defect the count exists to catch, never an answer to it.
-
-A mismatch is a question the author answers before the landing, not a stop. Either the change is trimmed, or it is judged good as it is and the growth is explained at whatever grain makes it checkable (per function for a rewrite, per file for a sweep).
-
-More lines for a better change is a fine answer. "Cleaner" alone is not.
-
-Two explanations recur, and each is checked rather than taken. One is a staged cutover whose deletion lands in a named sibling PR (the pair's sums are read together). The other is a guard or rule the purpose never stated (then the title is wrong: fix it, and the row it now falls under applies).
-
-Where the sums go depends on what they say. A count that fits its row needs no words. If carried at all, it sits in the PR body's technical-details section.
-
-A count that went against the purpose is part-one material. The reader's assumption (a consolidation shrinks) was wrong, so the sums and the reason stand in the human part where the user sees them, under the `/pr-and-issue-discipline` skill's Readability rules, and the user is told when the change is offered. With no PR, both go in the landing report.
-
-```markdown
-## Line accounting
-
-- **Source +41 -12, tests +30 -0.** The consolidation grew source by 29.
-  - The merged entry point carries a guard the three old paths each skipped.
-  - The three paths themselves go with the sibling PR #N (-88), so the pair is net -59.
-```
-
-Production: a release-script rewrite retiring a build-branch chain deleted 18 functions and added 18, leaving the script the same size. The review read every replacement as clean. Only the count raised the question, and the answer was that nothing had been retired.
-
-A pass over the 68 PRs landed around it, one `pulls/<n>/files` call each, found none the same size. It found four that grew by a guard no title mentioned or a deletion staged into a sibling PR.
+The rest is on [`references/line-accounting.md`](references/line-accounting.md): the target kind, the shapes each purpose expects, how a count that does not fit is answered, where the sums go, and the production specimens.
 
 ## Who Merges
 
 The human, by default. A PR exists to put a human gate before the mainline: the author prepares it (push, gates green, a "ready to merge" report) and the human merges.
 
-Where a merge queue owns the ordering, the author's prepared action is enqueueing the converged PR. Enqueue is not merged, so watch until the commit actually lands. Two standing exceptions, each only when the user has granted it:
+Where a merge queue owns the ordering, the author's prepared action is enqueueing the converged PR. Enqueue is not merged, so watch until the commit actually lands.
 
-- **A trivial mechanical fix.** A change of a few lines that alters no behavior, flow, or procedure (a type narrowing, a typo, a rename with no semantic edge) merges directly once its gates are green.
-  - The human gate is reserved for changes worth human attention.
-  - When in doubt about "trivial", it is not trivial.
-- **A pipeline blocked on a merge.** When a converged PR gates queued work and the human is not acting, merge it and say so in the next report. Waiting idle on a merge the author could perform is the defect, and the notification preserves the human's oversight.
-
-**A standing-approval label the repository defines (for example `merge-when-green`) is standing approval on one PR, for that PR's whole life.** The approver, someone the repository authorises to give it (the owner, or the maintainers it names), applies the label, never an agent, and no later push or force-push voids it. A PR without the label, or a repository without one, follows the rules above.
-
-The label hands the operator the MERGE, not a verdict on the content. The approver agreed with the PR's idea and shape, at craft time or before, and may not have read the code. So the operator stands in for the approver on the exact head that lands:
-
-- the head is converged as defined above
-- its line accounting is read against the purpose (above)
-- its body is re-read against the diff
-- the gate review with blocking power ran on THIS head
-
-Those checks are the same on every PR. The depth of reading is not: a typo fix gets a glance at the diff, and a rewrite of the release script gets the diff read end to end. The gates in this skill are the toolbox for that judgment, not a checklist the label unlocks. Two confirmations precede the merge:
-
-```bash
-# the label the repository defines, e.g. merge-when-green
-label='<approval label>'
-
-# first: a push after this fails the merge below
-head="$(gh pr view <n> --json headRefOid --jq .headRefOid)"
-
-# jq reads the label from the environment, so any label name is safe
-label="$label" gh api --paginate "repos/<owner>/<repo>/issues/<n>/timeline" --jq '.[]
-  | select((.event == "labeled" or .event == "unlabeled") and .label.name == env.label)
-  | "\(.created_at) \(.event) \(.actor.login)"'
-```
-
-1. **The LAST line is a labeled event by an authorised approver.**
-   - Labeled by anyone else: remove the label, report who set it, an approver re-applies it.
-   - Unlabeled, or no line at all: no approval. The rules above apply.
-2. **The operator's gate review ran on THIS head and its findings are triaged.**
-   - The head moved since the review: re-read head, re-review the head with the delta named, then merge.
-
-**Folding PRs and the label.** The approval covers the idea and shape the approver agreed to on THAT PR. Folding another PR into a labeled one brings in content the approver never agreed to.
-
-So a label that predates the fold stays only when every PR folded in passes check 1 on its own timeline (an approver-set label, not merely a label). Otherwise the operator removes it, says so, and the approver re-applies after reading the folded content.
-
-A label the approver set after the fold is that approval, whatever the folded PRs carried. A fresh combined PR starts unlabeled like any PR.
-
-The PR's own review rounds (new commits on the same branch) are not a fold, so they keep the label. Prefer stacking or a fresh PR over folding into a labeled PR.
-
-The operator removes the label in exactly two cases: set by someone other than an authorised approver, or a fold that brought in unapproved content. A red check, an open thread, a gate finding, or a moved head never removes it. They hold the merge, not the approval.
-
-Both confirmations hold and the head is converged: merge with the repository's merge method (`--squash`, `--merge`, or `--rebase`) and `--match-head-commit "$head"`, so a push racing the merge fails it instead of landing, and report.
-
-Check 1 fails: the label comes off and the rules above apply. Check 2 or convergence fails: the finding is triaged under Draft Discipline (a finding that needs more than a reply flips the PR back to draft), the label stays, and the report says why.
+[`references/merging.md`](references/merging.md) owns the two standing exceptions, the standing-approval label with its operator checks and two confirmations, folding under the label, and the merge command.
 
 **The landing action is exit-conditioned, never chained**, for a PR merge and a direct push alike. Read the gate's own verdict and STOP, landing in a separate command only after the gate itself reports green. Green means the gate's exit code AND its verdict, and a review gate is green only when its findings are triaged, not merely when its process exits 0.
 
