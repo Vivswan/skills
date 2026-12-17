@@ -9,7 +9,7 @@ The two sections below are the gate's two values. The base choice exists in dire
 
 Who merges, the standing merge exceptions, draft discipline, line accounting, the exit-conditioned landing, and the babysit-to-convergence loop are defined in the `/pr-landing-discipline` skill. Show-the-change PR bodies are the `/pr-and-issue-discipline` skill's.
 
-Review-before-landing and the PR or mainline-tip subscription after every push or merge stay in orchestrator-mode's Land section (6), and the fleet-specific babysit addition (cross-track comment routing) in orchestrator-mode's Babysit section (5). The steps below only name WHEN those gates fire in each mode. Their definitions and defaults live there, not here.
+Review-before-landing and the PR or mainline-tip subscription after every push or merge are `references/under-either-gate.md`'s, and the fleet-specific babysit addition (cross-track comment routing) is orchestrator-mode's Babysit section (5). The steps below only name WHEN those gates fire in each mode. Their definitions and defaults live there, not here.
 
 ## Direct Commits to the Mainline
 
@@ -17,7 +17,7 @@ Review-before-landing and the PR or mainline-tip subscription after every push o
    - Wait for the previous landing's CI verdict before pushing the next.
    - When the mainline's runs share a concurrency group key, GitHub keeps at most one running plus one pending run per key, so a third push cancels the pending run and that SHA never gets a verdict (two landings in one production session needed reruns for exactly this).
 
-   The one-poller rule in orchestrator-mode's Land section (6) keeps the API budget intact: sessions subscribe, and only the daemon polls.
+   The one-poller rule in `references/under-either-gate.md` keeps the API budget intact: sessions subscribe, and only the daemon polls.
 2. **Take the builder's branch** (named in its completion signal) and prepare it per the repo's conventions: rebase onto the mainline, cherry-pick its commits, or export and apply its diff as a patch.
    - A DEPENDENT track (based on a sibling's branch) needs one extra recorded fact, MAINTAINED rather than set-once: the dependency's tip sha.
 
@@ -89,7 +89,7 @@ Everything above still applies. This subsection only adds what is stack-specific
    - The shared re-gate rule (item 3 above) applies to every link whose content a restack changed.
 3. **For a chain, the shared serial-merge rule takes its order from the chain**: bottom-up, one link at a time. The whole chain never merges in one shot.
 4. **Parallel building is still fine.** Builders on later links start from the current state of the link below (or from the mainline plus an interface stub the brief names) and accept that their diff gets rebased when earlier links land.
-5. **The shared-file content check** from `references/fleet-monitor.md` applies to every restack.
+5. **The shared-file content check** from `references/lead-instruments.md`, Verifying a Landing, applies to every restack.
 
 The lead's loop, top to bottom. Every fence below runs in one shell session, in order, so the first fence's `set -e` and exports cover every later one. Nothing in it may prompt: no interactive rebase, and any command that could open a prompt gets stdin closed (`< /dev/null`).
 
