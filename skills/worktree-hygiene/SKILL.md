@@ -24,10 +24,17 @@ metadata:
 
 Every worktree lives INSIDE the main checkout, under one ignored dot folder. Never outside it: not the OS tmp dir, not a sibling directory, not the home directory.
 
-- **`.worktrees/` first, whatever the harness.** It is agent-agnostic, so every actor on the repository looks in one place. `<main>` below is the main checkout's toplevel: `git rev-parse --show-toplevel` run there, never in a linked tree, which prints its own root.
-- **`.claude/worktrees/` only when `.worktrees/` is not ignored.** The test is the first command below, trailing slash included, which works before the folder exists. Claude Code's own worktree tool uses that fallback folder. Keep it out of `git status` with a `.claude/worktrees/` line in `.git/info/exclude`, which is local to the clone and needs no `.gitignore` edit.
+- **`.worktrees/` first, whatever the harness.**
+  - It is agent-agnostic, so every actor on the repository looks in one place.
+  - `<main>` below is the main checkout's toplevel: `git rev-parse --show-toplevel` run there, never in a linked tree, which prints its own root.
+- **`.claude/worktrees/` only when `.worktrees/` is not ignored.**
+  - The test is the first command below, trailing slash included, which works before the folder exists.
+  - Claude Code's own worktree tool uses that fallback folder.
+  - Keep it out of `git status` with a `.claude/worktrees/` line in `.git/info/exclude`, which is local to the clone and needs no `.gitignore` edit.
 - **One tree per branch, named by it** (the second command below).
-- **A tree already outside moves in** (the third command below). The move keeps the branch and the tree's private git dir. It does not create the folder, and it refuses a locked tree until it is unlocked.
+- **A tree already outside moves in** (the third command below).
+  - The move keeps the branch and the tree's private git dir.
+  - It does not create the folder, and it refuses a locked tree until it is unlocked.
 
 The commands, in the order of the bullets:
 
@@ -41,7 +48,9 @@ Why the placement is a rule and not a taste:
 
 - **The OS tmp dir may be swept.** A cleaner or a reboot can take a tree there, uncommitted work included, and leave a stale entry in the shared git dir.
 - **A sibling directory is outside the checkout.** The repository's ignore rules do not reach it, and a harness that confines writes to the checkout refuses it.
-- **Scattered trees are hard to find.** `git worktree list` names them, but nothing else does without a search of the whole disk. One folder in the checkout is where anyone looks.
+- **Scattered trees are hard to find.**
+  - `git worktree list` names them, but nothing else does without a search of the whole disk.
+  - One folder in the checkout is where anyone looks.
 
 ## Removing a Worktree
 
@@ -66,14 +75,20 @@ After removing:
 
 ### Pruning a stale entry
 
-- **`git worktree prune --expire now` clears stale entries immediately.** A bare `prune` honors `gc.worktreePruneExpire` (three months by default), so it can leave a just-deleted tree's entry in place, its branch still blocked. Git eventually expires entries on its own too, but never count on that timing.
-- **Anchor BEFORE pruning.** A prune deletes each swept entry's private HEAD and reflog, and it sweeps EVERY missing unlocked tree in one pass, not just yours. `git worktree list --porcelain` marks each prunable entry and prints its recorded `HEAD` sha, so put a branch or tag on any detached one (rule 2) first.
+- **`git worktree prune --expire now` clears stale entries immediately.**
+  - A bare `prune` honors `gc.worktreePruneExpire` (three months by default), so it can leave a just-deleted tree's entry in place, its branch still blocked.
+  - Git eventually expires entries on its own too, but never count on that timing.
+- **Anchor BEFORE pruning.**
+  - A prune deletes each swept entry's private HEAD and reflog, and it sweeps EVERY missing unlocked tree in one pass, not just yours.
+  - `git worktree list --porcelain` marks each prunable entry and prints its recorded `HEAD` sha, so put a branch or tag on any detached one (rule 2) first.
 
 ### Deleting the branch too
 
 Removing a tree that sits on a branch keeps that branch. Delete it only once its work is proven preserved on the mainline. `scripts/retire-branch.mts` (Retiring a Landed Branch, below) proves that and deletes in one gated run. Two rules bind regardless:
 
-- **Never trust `git branch -d`.** It only tests merge into the branch's configured upstream (or into HEAD when none is set), and the usual upstream is the branch's own `origin/<topic>`, not your mainline. It can succeed on unlanded work and refuse on landed work, so neither verdict proves anything.
+- **Never trust `git branch -d`.**
+  - It only tests merge into the branch's configured upstream (or into HEAD when none is set), and the usual upstream is the branch's own `origin/<topic>`, not your mainline.
+  - It can succeed on unlanded work and refuse on landed work, so neither verdict proves anything.
 - **Delete a server-side ref only under a lease** pinned to the sha you verified, so a push landing between your verification and the delete is refused instead of destroyed:
 
   ```bash
@@ -84,11 +99,11 @@ Removing a tree that sits on a branch keeps that branch. Delete it only once its
 
 Harnesses that auto-clean isolation worktrees remove them when their actor completes with a clean tree. An actor that stops "to wait" before anything is written, while others still work in its tree, leaves them working in a deleted directory.
 
-- **Dirty the tree IMMEDIATELY on start** when an actor coordinates others inside its own isolation worktree. One untracked marker file at the worktree root is enough (e.g. `.orchestrator-keepalive`).
-
-  Verify the marker actually shows as `??` in `git status --porcelain -uall`. Keep `-uall` here too, or a `status.showUntrackedFiles=no` config hides the very evidence this check needs. An ignore rule can hide it, and a hidden marker protects nothing, so pick another name when it does.
-
-  The marker is never staged or committed (removal rule 1 names it the one disposable `??`), and it is deleted before the final signal or handoff.
+- **Dirty the tree IMMEDIATELY on start** when an actor coordinates others inside its own isolation worktree.
+  - One untracked marker file at the worktree root is enough (e.g. `.orchestrator-keepalive`).
+  - Verify the marker actually shows as `??` in `git status --porcelain -uall`. Keep `-uall` here too, or a `status.showUntrackedFiles=no` config hides the very evidence this check needs.
+  - An ignore rule can hide it, and a hidden marker protects nothing, so pick another name when it does.
+  - The marker is never staged or committed (removal rule 1 names it the one disposable `??`), and it is deleted before the final signal or handoff.
 - **Verify the worktree still exists** before resuming any actor that stopped clean in an isolation worktree. Respawn fresh when it does not.
 
 ## Retiring a Landed Branch
@@ -136,16 +151,24 @@ It prints which gate cleared it: `[landed] by ancestry` or `[landed] by three-wa
 
 Ownership transfers explicitly, never by inference. At any moment a worktree has exactly one owner: a single actor, or a coordinating actor that has granted disjoint per-file territories inside it (File Ownership, below). A handover is a named event (a stop plus a grant), not a guess from silence.
 
-- **Stop the predecessor first.** A message sent to a completed or idle agent RESUMES it. An acknowledgment or thank-you sent after a handover wakes the predecessor, which resumes writing into the worktree its successor now owns (a live-writer clobber). The order is always: stop the actor first (TaskStop in Claude Code), and any farewell after that is unnecessary.
-- **A successor checks for a live writer** before editing. Check for processes with cwd inside the tree first (the same lsof check as removal rule 3), then hash a hot file, wait, hash again:
+- **Stop the predecessor first.**
+  - A message sent to a completed or idle agent RESUMES it.
+  - An acknowledgment or thank-you sent after a handover wakes the predecessor, which resumes writing into the worktree its successor now owns (a live-writer clobber).
+  - The order is always: stop the actor first (TaskStop in Claude Code), and any farewell after that is unnecessary.
+- **A successor checks for a live writer** before editing.
+  - Check for processes with cwd inside the tree first (the same lsof check as removal rule 3), then hash a hot file, wait, hash again:
 
-  ```bash
-  shasum <file>; sleep 5; shasum <file>
-  ```
+    ```bash
+    shasum <file>; sleep 5; shasum <file>
+    ```
 
-  These checks gather evidence, never proof: a writer can be idle between edits or writing a different file. The ownership invariant stays the explicit stop-and-grant above.
-- **A removed tree's branch goes to whoever collects it.** Stopping an actor and removing its worktree transfers its branch to the collector, and only to the collector. Follow-up fixes on that branch go to a FRESH actor in a NEW worktree.
-- **Never resurrect a released actor.** A message to a stopped actor resumes it into a directory that no longer exists. Once its worktree is removed, that actor is never messaged again.
+  - These checks gather evidence, never proof: a writer can be idle between edits or writing a different file. The ownership invariant stays the explicit stop-and-grant above.
+- **A removed tree's branch goes to whoever collects it.**
+  - Stopping an actor and removing its worktree transfers its branch to the collector, and only to the collector.
+  - Follow-up fixes on that branch go to a FRESH actor in a NEW worktree.
+- **Never resurrect a released actor.**
+  - A message to a stopped actor resumes it into a directory that no longer exists.
+  - Once its worktree is removed, that actor is never messaged again.
 
 ## File Ownership Across Parallel Actors
 
@@ -175,9 +198,16 @@ Plan around the guard rather than fighting it. Operations that need a branch che
 
 Every linked worktree keeps a small private git dir (HEAD, index, in-progress rebase or bisect state, `refs/worktree/*`). It shares everything else through the main repository's git dir (`$GIT_COMMON_DIR`): one config, one remote list, one hook set, one store for branches and tags. Consequences for concurrent actors:
 
-- **`git config` writes are repository-wide.** An actor enabling `rerere`, setting `remote.pushDefault`, or rewriting `branch.<name>.*` sections changes behavior in every sibling worktree at once, mid-run. Per-worktree config exists only when `extensions.worktreeConfig` is enabled and the write targets `config.worktree`. Without that, every write is shared.
-- **Identity is shared.** A `user.email` or `user.name` write in one tree stamps every sibling's next commit. Set identity per command (`git -c user.email=...`) or in environment variables scoped to the actor, never in the shared config while others run.
-- **Branches and tags are shared.** A branch update or deletion or a tag move performed in one tree is instantly visible in all. A sibling about to start a rebase or merge onto a ref you just deleted errors in ways it cannot diagnose, so coordinate ref surgery, or schedule it when no sibling is live.
-
-  The per-tree refs are the exception: HEAD, `FETCH_HEAD` and the other pseudo-refs, `refs/worktree/*`, `refs/bisect/*`, `refs/rewritten/*`.
-- **Hooks are shared by default.** Installing or editing a hook from one worktree changes what every sibling's next commit runs. A per-worktree `core.hooksPath`, or a relative hooks path resolving per tree, is the exception. Absent that, assume shared.
+- **`git config` writes are repository-wide.**
+  - An actor enabling `rerere`, setting `remote.pushDefault`, or rewriting `branch.<name>.*` sections changes behavior in every sibling worktree at once, mid-run.
+  - Per-worktree config exists only when `extensions.worktreeConfig` is enabled and the write targets `config.worktree`. Without that, every write is shared.
+- **Identity is shared.**
+  - A `user.email` or `user.name` write in one tree stamps every sibling's next commit.
+  - Set identity per command (`git -c user.email=...`) or in environment variables scoped to the actor, never in the shared config while others run.
+- **Branches and tags are shared.**
+  - A branch update or deletion or a tag move performed in one tree is instantly visible in all.
+  - A sibling about to start a rebase or merge onto a ref you just deleted errors in ways it cannot diagnose, so coordinate ref surgery, or schedule it when no sibling is live.
+  - The per-tree refs are the exception: HEAD, `FETCH_HEAD` and the other pseudo-refs, `refs/worktree/*`, `refs/bisect/*`, `refs/rewritten/*`.
+- **Hooks are shared by default.**
+  - Installing or editing a hook from one worktree changes what every sibling's next commit runs.
+  - A per-worktree `core.hooksPath`, or a relative hooks path resolving per tree, is the exception. Absent that, assume shared.
