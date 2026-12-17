@@ -56,7 +56,11 @@ npx skills add Vivswan/skills -g --skill verify-with-controls
 
 - **[`SKILL.md`](./SKILL.md)**: the session playbook, in lifecycle order
 - **[`references/spawn-briefs.md`](./references/spawn-briefs.md)**: what every spawn brief must contain
-- **[`references/fleet-monitor.md`](./references/fleet-monitor.md)**: the monitor role's two instruments (the daemon's events and what it cannot see, the monitor subagent's brief), and the judgment and instruments that stay the lead's
+- **[`references/spawn-mechanics.md`](./references/spawn-mechanics.md)**: the rules behind the checklist's items, and a worked brief
+- **[`references/fleet-monitor.md`](./references/fleet-monitor.md)**: the monitor role's two instruments (the daemon's events and what it cannot see, the monitor subagent's brief)
+- **[`references/reading-the-fleet.md`](./references/reading-the-fleet.md)**: the sweep's row, what it means, the priors at the quiet seams, and the reporting discipline
+- **[`references/lead-instruments.md`](./references/lead-instruments.md)**: probe, ledger, and baseline, and verifying a landing
+- **[`references/under-either-gate.md`](./references/under-either-gate.md)**: the gates under either landing mode, and the PII chain at every report and landing
 - **[`references/landing.md`](./references/landing.md)**: the two landing gates (direct commits, and PRs with per-track independent or stacked bases)
 - **[`scripts/fleet-events.mts`](./scripts/fleet-events.mts)**: the fleet monitor's daemon instrument, this skill's source for the `/session-events` daemon.
   - Run with bun: `daemon`, `watch`, `unwatch`, `wait`, `poll`, `status`, `stop`.

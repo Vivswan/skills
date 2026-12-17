@@ -59,19 +59,15 @@ Confirm what the repo itself answers instead of asking open-ended: branch protec
 2. **Create the task board** (task list) from the decomposed tracks, one task per row. A running row names its agent, so a running row that names none is a stale board.
 3. **Start the fleet monitor first**: one role, watching the fleet and reporting what moved and for how long, with judgment and every action the lead's. Two instruments fill it, and `references/fleet-monitor.md`, One Role, Two Instruments, is the pick.
    - Where the harness gives the daemon a session to read (a Claude Code lead): the `fleet-events` daemon (`scripts/fleet-events.mts`, this skill's source for the `/session-events` skill's daemon), once per session as a BACKGROUND task, then `watch session --repo <root>` before any builder spawns.
-
-     It reads each subagent's transcript and the worktrees. A message carries only what needs the lead's judgment, and a note in its log the rest.
    - Otherwise (a lead outside Claude Code), or for a fleet of workers who write no Claude transcript (Codex, Copilot, humans): a monitor subagent spawned FIRST with the brief `references/fleet-monitor.md`, The Monitor Subagent, describes, pointed at the ledger. It runs `scripts/sweep.mts` on a timer and reports transitions.
+   - `references/fleet-monitor.md` carries the events, what neither instrument can see (a wait on a message, a permission prompt, a stall against a worker composing a large edit), and a map of the pages with the judgment rules.
 
-     The daemon is per session: a new wave needs no new monitor. The subagent is per FLEET: when a monitor has stood down and a new wave of workers spawns later in the same session, a fresh monitor spawns FIRST, same as at session start, pointed at the prior monitor's ledger for continuity.
-   - `references/fleet-monitor.md` carries the events, what neither instrument can see (a wait on a message, a permission prompt, a stall against a worker composing a large edit), and the judgment rules.
-
-     Follow it exactly. `scripts/sweep.mts` runs the same worktree reader as a one-shot (The Sweep there names the two differences).
+     Follow it exactly. `scripts/sweep.mts` runs the same worktree reader as a one-shot (`references/reading-the-fleet.md`, The Sweep, names the two differences).
    - The lead's instruments, never hand-rolled: `scripts/probe.mts` for content claims, `scripts/ledger.mts` for standing states and grants, `scripts/baseline.mts` at landings.
-   - Standing state (a parked worker, a grant, a flag with its retraction) goes into the ledger the lead creates at session start, never only into a message, and every event from either instrument is read against it. The rule lives in `references/fleet-monitor.md`, Reporting Discipline.
+   - Standing state (a parked worker, a grant, a flag with its retraction) goes into the ledger the lead creates at session start, never only into a message, and every event from either instrument is read against it. The rule lives in `references/reading-the-fleet.md`, Reporting Discipline.
    - The lead writes the session's PII needle file at session start (`/tmp/fleet-<sessionId>/pii-needles.txt`, outside the repository). `<sessionId>` is the harness's session id, or one the lead mints.
 
-     That track's added lines and commit messages are grepped with it: by the lead at each builder report and at each landing gate, by the monitor subagent on every sweep where a head moved. Wiring in `references/fleet-monitor.md`, PII at Every Report and Landing.
+     What the file holds, the grep at each builder report and landing gate, and its exits are `references/under-either-gate.md`, PII at Every Report and Landing.
 4. **In the PR gate, read `references/landing.md` BEFORE fanning out.**
    - Dependency-based (stacked) tracks initialize their chain before builders spawn: each dependent branch is created off its dependency's branch, with the dependency tip it branched from recorded, per landing.md's stacked subsection.
    - Every brief must name who pushes and opens each draft PR.
@@ -85,11 +81,11 @@ Confirm what the repo itself answers instead of asking open-ended: branch protec
 
    Production shape: a 10-surface prose wave launched all at once hit the same three brief defects on every surface and needed live broadcast amendments to every builder. One pilot would have caught all three in one ordinary review. Independent tracks with distinct briefs do not pilot: this rule is about brief risk, not parallelism.
 7. **Fan out builders** for the independent tracks, in the isolation the interview chose.
-   - Every spawn brief is self-contained per `references/spawn-briefs.md`: the full task contract inline, the territory whitelist, the gates, the signal format, the stop-and-wait ban, the TODO ban, the ask-the-lead rule, and the test rule (red-then-green for behavior changes only). Where the `/code-standards` skill is installed, briefs point builders at it for the comment rules and the rest of the house standards.
+   - Every spawn brief is self-contained per `references/spawn-briefs.md` and `references/spawn-mechanics.md`: the full task contract inline, the territory whitelist, the gates, the signal format, the stop-and-wait ban, the TODO ban, the ask-the-lead rule, and the test rule (red-then-green for behavior changes only). Where the `/code-standards` skill is installed, briefs point builders at it for the comment rules and the rest of the house standards.
    - Every claim the brief asks for in the signal names its read-back command (the GraphQL `isResolved` read, the daemon's `status` line, `git ls-remote <remote> refs/heads/<branch>`), and the signal quotes what was read back, never what was run: `references/spawn-briefs.md`, Read-back reporting.
-   - One-shot watchers and gate reviewers spawn UNNAMED where the harness delivers a completed agent's output automatically. A named watcher must remember to report at exactly the seam where agents strand (details in `references/spawn-briefs.md`).
+   - Whether a one-shot watcher or gate reviewer spawns named or UNNAMED: `references/spawn-mechanics.md`, Report-First for Watchers and Reviewers.
 8. **Rely on the harness's completion notice** for subagent completion (Claude Code's task notification, Codex handing a child's final output to its spawner): the lead never sleeps or polls while waiting on a subagent, since the notice re-invokes it, and briefs propagate the rule to workers. The fleet monitor's polls and sweeps are different: they report waits and stalls, not completion.
-   - The one exception is a worker's wait on a process the harness does not track (a review launcher, a queue slot): a bounded foreground call repeated, per `references/spawn-briefs.md`, The Stop-and-Wait Ban.
+   - The one exception is a worker's wait on a process the harness does not track (a review launcher, a queue slot): a bounded foreground call repeated, per `references/spawn-mechanics.md`, The Stop-and-Wait Ban.
 
 ## 3. Keep the Fleet Parallel
 
@@ -157,64 +153,9 @@ The flip back to draft comes the moment work is decided for a ready PR, not when
 
 Implementation parallelizes. Integration into a shared base does not. "The mainline" is whatever branch the session integrates changes into: often main, but the user may designate any branch, and every flow applies unchanged.
 
-A landing is two independent choices:
+A landing is two independent choices, the GATE and each track's BASE (`references/landing.md`). The per-mode procedures, including the stacked-chain loop and the worktree rules around it, live there.
 
-- The GATE, chosen once in the interview: direct commits to the mainline, or a PR before it.
-- Each track's BASE, set by the dependency graph: the mainline for independent work, a sibling's unlanded branch for stacked work. Any combination in one session.
-
-The per-mode procedures, including the stacked-chain loop and the worktree rules around it, live in `references/landing.md`. What stays constant under either gate:
-
-- **Who merges (the human by default), the two standing exceptions and any standing-approval label the repository defines, and the exit-conditioned landing** are defined in the `/pr-landing-discipline` skill, and show-the-change PR bodies with redaction in the `/pr-and-issue-discipline` skill.
-  - In the PR gate all of them apply.
-  - In direct mode there is no PR body or merging hand, so what carries over is the exit-conditioned landing.
-- **Review before landing, never after**: findings must be able to block the landing.
-  - The review scopes to the exact content being landed, frozen until it lands: the branch or PR diff (`base...HEAD`) once the work is committed, the staged diff when landing a still-uncommitted patch.
-  - Never just "the working tree", whose clean state at merge time would make the review vacuous.
-
-  Where installed, the `/rubber-duck-review` skill defines the review and its convergence. Nothing lands until it has converged.
-- **The PII gate before every landing**, in the PR gate and in direct mode alike:
-  - The `/pr-landing-discipline` skill's READY grep, run with the session's needle file over every commit's own added lines and message, the whole replacement fixture, and (with a PR) the title, body, and every comment.
-  - Never only the net diff: a fixture added in one commit and deleted in the next is still published by the first.
-
-  In direct mode the read is the landing-gate variant in `references/fleet-monitor.md`, PII at Every Report and Landing: every commit's message and added lines since the branch point plus the whole replacement fixture from the frozen tree. For a patch still uncommitted, it is the staged fixture, the staged diff's added lines, and the proposed message.
-
-  The needle file carries the real identifiers of the user and of anyone whose machine or accounts the session touches and, when the change replaces a fixture measured from real data, every full-precision ratio and 4+ digit integer of the old file.
-
-  A hit routes back to the owning builder per Review Loops (4). A fixture with a provenance comment naming real data, or a quoted real configuration or log, is a finding whose fix is a hand-written substitute.
-
-  The rule itself (nothing published tells a reader who the user is, or anyone whose machine or accounts the session touches, how they work, or how their machine is set up) and the substitutes are the `/pr-and-issue-discipline` skill's.
-- **Line accounting before every landing** is defined in the `/pr-landing-discipline` skill:
-  - the per-kind read of the frozen diff against the stated purpose
-  - the purpose-to-shape table
-  - the sums placed in the PR body by whether they fit the purpose
-
-  The lead runs it at the landing gate alongside the review, in direct mode too (the sums go in the landing report instead of a PR body). A mismatch routes back to the owning builder per Review Loops (4) for the trim or the reason. A good change that grew still lands, with the reason where the user sees it.
-
-  The fleet adds the wave-level read, since growth accumulates one reasonable PR at a time. After a wave lands, and retroactively over a wave landed before the rule was in force, pull each landing's rows: the skill's `pulls/<n>/files` form per PR, `git diff --numstat <sha>^..<sha>` per direct commit.
-
-  Read every landing's sums against its own purpose and the wave's total against the wave's, and report the mismatches with their reasons.
-- **After every push or merge** (a direct landing, a PR update, or a PR merge), the PR or the mainline branch is subscribed with the `/watch-github` skill's `watch`, and the verdict arrives as a message naming the failed job and step.
-  - Never fire-and-forget a push, and never watch CI inline.
-
-  In a fleet the lead's session runs the daemon as its own background task, `--mode` matching the session, and watches every PR of the fleet (`watch owner/repo#n`). A builder never runs `watch`. When the lead wants a builder to act on a review line, it forwards that line by one message (Claude Code's SendMessage).
-
-  After a MERGE, the SHA judged is the PR's MERGE COMMIT on the mainline, never `git rev-parse HEAD` in the worktree: HEAD still names the topic tip, and the squash or merge commit exists only on the mainline. The mainline branch target, watched once, reports that tip and its verdict. For a direct landing, this command names it, with `<base-remote>` the remote that holds the mainline (`references/landing.md` defines it):
-
-  ```bash
-  git fetch <base-remote> <mainline> && git rev-parse FETCH_HEAD
-  ```
-
-  Where installed, the `/watch-github` skill defines the subscription (the two target forms, the gate workflows, the event texts).
-
-  One daemon per session, started as a background task and gone with the session: its interval is 60 s while something moves, and no agent polls beside it. When the mainline's runs share a concurrency group key, only the newest mainline tip gets a verdict (a newer push cancels an older tip's pending run).
-
-  Production: parallel watchers at gh's default 3 s refresh drained GitHub's 5000-requests-per-hour REST bucket and blinded every CI verdict for 45 minutes.
-- **Every rebase gets the shared-file content check** ("the rebase is the risk, not the intent"):
-  - A clean replay can silently drop a prior landing's lines in files both tracks edit, with no conflict marker to warn anyone.
-  - The check is executable, not a prose token recipe: `scripts/baseline.mts pin`/`check` for whole-file ownership, `scripts/probe.mts tokens` for specific-line claims in shared files.
-  - Wiring in `references/fleet-monitor.md`, Verifying a Landing.
-
-After each landing on the mainline, and again over the combined delta once all streams land, spawn a review pass looking specifically for integration issues between the merged pieces. Per-stream reviews are blind to cross-stream seams, and this pass catches high-severity findings every per-stream round misses. Never skip it.
+What stays constant under either gate is `references/under-either-gate.md`: who merges, review before landing, the PII gate, line accounting, the subscription after every push or merge, the shared-file content check on every rebase, and the integration review after each landing.
 
 ## 7. Sweep and Wrap Up
 
@@ -252,6 +193,10 @@ Triage findings against sections 2 (Decompose, Board, Monitor, Builders) and 7 (
 
 ## References
 
-- `references/spawn-briefs.md`: the spawn-brief checklist (the stop-and-wait ban, the TODO ban, the ask-the-lead rule, the test rule, unnamed one-shot watchers, git-fixture hygiene for test suites)
-- `references/fleet-monitor.md`: the monitor role's two instruments (the daemon's events, the monitor subagent's brief) and the judgment rules, plus `sweep.mts` for a one-shot reading, and probe, ledger, and baseline as the lead's instruments
-- `references/landing.md`: the two landing gates (direct commits, and PRs with per-track bases, including the stacked-chain flow and the worktree rules around it)
+- `references/spawn-briefs.md`: the spawn-brief template and checklist
+- `references/spawn-mechanics.md`: the rules behind the checklist's items, and the example brief
+- `references/fleet-monitor.md`: the monitor role's two instruments (the daemon's events, the monitor subagent's brief)
+- `references/reading-the-fleet.md`: the sweep's row, what it means, the quiet seams, and the reporting discipline
+- `references/lead-instruments.md`: probe, ledger, and baseline, and verifying a landing
+- `references/under-either-gate.md`: the gates under either landing mode, and the PII chain
+- `references/landing.md`: the two landing gates (direct commits, and PRs with per-track bases, the stacked-chain flow included)
