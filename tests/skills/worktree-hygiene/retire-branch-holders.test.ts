@@ -771,21 +771,31 @@ describe("retire-branch.mts usage", () => {
       reason: `--original-tip${LOSSY}`,
     },
   ];
-  for (const row of usageCases) {
-    scenario(`USAGE: ${row.id}`, async (ws) => {
+  scenario(
+    "USAGE: every mistake exits 2 with its reason, then the help text, before the repository is read",
+    async (ws) => {
+      // One repository for every row: a usage error ends the run before the first git call, so the
+      // rows run side by side over it.
       const { repo } = await buildRepo(ws, "usage");
-      expect(
-        await retire(ws, { repo, branch: "main" }, ["--repo-root", repo, ...row.args]),
-        row.id,
-      ).toEqual({
-        status: EXIT_USAGE,
-        stdout: "",
-        stderr: `${row.reason}\n\n${await help()}`,
-        branch: "unchanged",
-        tree: "none",
-      });
-    });
-  }
+      const outcomes = await Promise.all(
+        usageCases.map(async (row) => ({
+          id: row.id,
+          ...(await retire(ws, { repo, branch: "main" }, ["--repo-root", repo, ...row.args])),
+        })),
+      );
+      const helpText = await help();
+      expect(outcomes).toEqual(
+        usageCases.map((row) => ({
+          id: row.id,
+          status: EXIT_USAGE,
+          stdout: "",
+          stderr: `${row.reason}\n\n${helpText}`,
+          branch: "unchanged",
+          tree: "none",
+        })),
+      );
+    },
+  );
 });
 
 describe("retire-branch.mts process discipline", () => {
