@@ -126,11 +126,12 @@ How to apply:
 - **Deciding on a library candidate:**
   - A confirmed library candidate is done in the change or filed as a follow-up task (an issue, ticket, or task list). It is never filed as "recorded, not built".
   - A large library or an unclear fit asks the owner first, next bullet, and the task follows their answer.
-  - A large library, or a fit that is unclear (it does most of the job, or it does the job a different way), is a question to the user or repository owner before the work, with the library named. The user or repository owner decides, never an agent.
+  - A large library, or a fit that is unclear (it does most of the job, or it does the job a different way), is a question to the user or repository owner before the work, with the library or the system named. The user or repository owner decides, never an agent.
   - Dependency weight is not a reason to keep hand-rolled code.
   - The one exception: a library that needs a runtime or API the repository has dropped is not a fit, however good.
   - Specimen: a dependency graph tool that requires the TypeScript compiler API is not a fit for a repository pinned to a TypeScript that no longer ships one. The hand-rolled parser walk stays, and the reason is recorded where the walk lives.
-- **At review:** a reviewer treats hand-rolled code whose whole job a good library does as a finding that names the library. A finding that names no library is a style opinion.
+- **At review:** a reviewer treats hand-rolled code whose whole job a good library does as a finding that names the library. A finding that names neither a library, nor a tool already in the repository, nor a system that owns the semantics is a style opinion.
+- **A system that already owns the semantic:** "A library does this" extends to "a system already owns this semantic" (an evaluator, a platform's API, a protocol). The finding shape is the `Ask the owner:` one. The `/think-long-term` skill owns the question.
 
 ## Heal at the Boundary, or Refuse There
 

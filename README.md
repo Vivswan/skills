@@ -52,6 +52,7 @@ The agent applies these on its own when the task matches:
 - [/reply-and-review-discipline](./skills/reply-and-review-discipline/SKILL.md) - Plain-first replies to issue reporters and one pending review on someone else's PR
 - [/rubber-duck-review](./skills/rubber-duck-review/SKILL.md) - Cross-model, read-only second opinion on code changes or a document
 - [/think-in-trees](./skills/think-in-trees/SKILL.md) - The tree is the analysis: where a thing belongs and what it sits next to, for folders, CLIs, docs, menus, settings, alerts, queues, lists on a page, and failure paths
+- [/think-long-term](./skills/think-long-term/SKILL.md) - Four questions before building: should this exist, what is the family, who already owns the semantics, is this fix a dead end
 - [/session-events](./skills/session-events/SKILL.md) - One daemon per session and source carries each poll's alerts as a message in the peer envelope, quoting nothing from the polled system: the daemon behind /watch-github
 - [/verify-with-controls](./skills/verify-with-controls/SKILL.md) - Controls and evidence before a zero, alarm, success claim, or stillness becomes a conclusion
 - [/watch-github](./skills/watch-github/SKILL.md) - One daemon per session, a background task of that session, delivers PR comments, reviews, CI verdicts, head moves, and merges, and branch tips' CI, as messages instead of polls
@@ -108,6 +109,7 @@ graph LR
   nis["/no-invalid-states"]
   nt["/never-twice"]
   tit["/think-in-trees"]
+  tlt["/think-long-term"]
   vwc["/verify-with-controls"]
   csm["/craft-skills-and-memories"]
   wgh["/watch-github"]
@@ -123,14 +125,18 @@ graph LR
   cs <--> wt
   cs <--> rdr
   cs <--> tit
+  cs <--> tlt
   csm <--> nt
   nis <--> rdr
   nt <--> rdr
+  nt <--> tlt
   pid <--> pld
   pid <--> rrd
+  pld <--> tlt
   pld <--> wgh
   rdr <--> rrd
   rdr <--> vwc
+  tlt <--> wt
 
   wt --> rdr
   wt --> pid
@@ -160,6 +166,8 @@ graph LR
   wt --> us
   pid --> us
   rrd --> us
+  tlt --> nis
+  tlt --> rdr
 
   click wt "./skills/working-text/SKILL.md"
   click cs "./skills/code-standards/SKILL.md"
@@ -173,6 +181,7 @@ graph LR
   click nis "./skills/no-invalid-states/SKILL.md"
   click nt "./skills/never-twice/SKILL.md"
   click tit "./skills/think-in-trees/SKILL.md"
+  click tlt "./skills/think-long-term/SKILL.md"
   click vwc "./skills/verify-with-controls/SKILL.md"
   click csm "./skills/craft-skills-and-memories/SKILL.md"
   click wgh "./skills/watch-github/SKILL.md"
