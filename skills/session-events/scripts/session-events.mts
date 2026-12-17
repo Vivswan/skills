@@ -10,7 +10,7 @@
 
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { appendFileSync, chmodSync, existsSync, rmSync, unlinkSync } from "node:fs";
+import { appendFileSync, chmodSync, rmSync, unlinkSync } from "node:fs";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -32,6 +32,7 @@ import {
   noTargets,
   type Owner,
   ownerFiles,
+  pathPresent,
   RuntimeDirError,
   readEventsSince,
   runtimeDir,
@@ -179,6 +180,28 @@ function errorCode(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException).code;
 }
 
+/** `pathPresent` for a command: a path it cannot read is this command's tooling error, named. */
+function presentOrToolingError(path: string): boolean {
+  try {
+    return pathPresent(path);
+  } catch (error) {
+    throw new ToolingError(`${path}: ${errorText(error)}`);
+  }
+}
+
+/**
+ * How the inbox at `inbox` is unreachable, or null while a socket is there: "is gone", or "cannot
+ * be read: <error>" for EACCES or ELOOP, which is never read as gone. Either way the session gets
+ * the same recovery guidance, since no message reaches it until it is restarted.
+ */
+function howInboxUnreachable(inbox: string): string | null {
+  try {
+    return pathPresent(inbox) ? null : "is gone";
+  } catch (error) {
+    return `cannot be read: ${errorText(error)}`;
+  }
+}
+
 /**
  * What every command works from. `entry` is the source script as the user runs it: the usage line
  * and the start command name it.
@@ -295,8 +318,13 @@ function filesOf(ctx: Context<object>, owner: Owner): Files {
   return files;
 }
 
-/** What a session whose inbox socket file is gone is told: the harness listens on a path nothing can connect to, and a file sink, an owner with a state of its own, still reaches it. */
-function inboxGoneText(ctx: Context<object>, owner: Owner, watched: string[]): string {
+/** What a session whose inbox socket is unreachable (`state`: "is gone", or "cannot be read: <error>") is told: the harness listens on a path nothing can connect to, and a file sink, an owner with a state of its own, still reaches it. */
+function inboxGoneText(
+  ctx: Context<object>,
+  owner: Owner,
+  watched: string[],
+  state: string,
+): string {
   // The files carry the source name already, and a socket path has a length to keep.
   const sink = `sink-${owner.pid}`;
   const again =
@@ -304,7 +332,7 @@ function inboxGoneText(ctx: Context<object>, owner: Owner, watched: string[]): s
       ? "watch each target again under it"
       : `watch each target again under it, with the flags it was given: ${watched.join(", ")}`;
   return [
-    `the inbox of ${describeOwner(owner)}, ${owner.inbox}, is gone: no message can reach this session until it is restarted`,
+    `the inbox of ${describeOwner(owner)}, ${owner.inbox}, ${state}: no message can reach this session until it is restarted`,
     `until then run a file sink as a background task, ${again}, and read it with wait as a background task, each from the cursor the one before printed:`,
     `  bun "${ctx.entry}" daemon --id ${sink} --pid ${owner.pid}`,
     `  bun "${ctx.entry}" watch <target> --id ${sink}`,
@@ -505,7 +533,7 @@ async function followLog(
     if (remaining <= 0) return "timeout";
 
     await sleep(Math.min(WAIT_TICK_MS, remaining));
-    alive = existsSync(files.socket) && isProcessAlive(daemonPid);
+    alive = presentOrToolingError(files.socket) && isProcessAlive(daemonPid);
   }
 }
 
@@ -561,9 +589,8 @@ async function daemon<Target extends object>(
       `--interval must be ${MIN_INTERVAL_SECONDS} to ${MAX_INTERVAL_SECONDS} seconds, got: ${interval}`,
     );
   }
-  if (owner.inbox !== null && !existsSync(owner.inbox)) {
-    throw new ToolingError(inboxGoneText(ctx, owner, []));
-  }
+  const unreachable = owner.inbox === null ? null : howInboxUnreachable(owner.inbox);
+  if (unreachable !== null) throw new ToolingError(inboxGoneText(ctx, owner, [], unreachable));
   const busy = interval ?? ctx.source.interval;
   const idle = Math.max(busy, ctx.source.idleInterval ?? busy);
   return runDaemon(ctx, owner, filesOf(ctx, owner), busy, idle, mode);
@@ -636,7 +663,7 @@ interface DaemonSetup<Target extends object> {
   idleInterval: number;
   mode: Mode;
   log: (line: string) => void;
-  inboxGone: (watched: string[]) => string;
+  inboxGone: (watched: string[], state: string) => string;
 }
 
 /**
@@ -662,7 +689,7 @@ class Daemon<Target extends object> {
 
   private readonly log: (line: string) => void;
 
-  private readonly inboxGoneText: (watched: string[]) => string;
+  private readonly inboxGoneText: (watched: string[], state: string) => string;
 
   private readonly silent = new Set<Socket>();
 
@@ -680,7 +707,7 @@ class Daemon<Target extends object> {
 
   private stopping = false;
 
-  private inboxLost = false;
+  private inboxLost: string | null = null;
 
   private lastDeliveryAt = Date.now();
 
@@ -705,16 +732,18 @@ class Daemon<Target extends object> {
   }
 
   /**
-   * Why serving is over, or null: the owner's process ended, or its inbox socket file is gone. A
-   * daemon left polling for an inbox nothing can connect to would log every alert as undelivered
-   * and reach nobody; stopping is the one signal left, since the harness reports a background
-   * task that ended, with these last words.
+   * Why serving is over, or null: the owner's process ended, or its inbox socket is gone or cannot
+   * be read. A daemon left polling for an inbox nothing can connect to would log every alert as
+   * undelivered and reach nobody; stopping is the one signal left, since the harness reports a
+   * background task that ended, with these last words.
    */
   private servingOver(): string | null {
     if (this.ownerGone()) return `${describeOwner(this.owner)} exited`;
-    if (this.owner.inbox === null || existsSync(this.owner.inbox)) return null;
-    this.inboxLost = true;
-    return `the inbox ${this.owner.inbox} is gone`;
+    if (this.owner.inbox === null) return null;
+    const unreachable = howInboxUnreachable(this.owner.inbox);
+    if (unreachable === null) return null;
+    this.inboxLost = unreachable;
+    return `the inbox ${this.owner.inbox} ${unreachable}`;
   }
 
   /** The daemon's two fields win: a source field named id or at would renumber the log. */
@@ -856,9 +885,9 @@ class Daemon<Target extends object> {
 
     saveState(this.files, this.state);
     // After the drain: the words name the targets and the last event as the final poll left them.
-    if (this.inboxLost) {
+    if (this.inboxLost !== null) {
       console.error(
-        `${this.inboxGoneText(Object.keys(this.state.targets))}\nevents through #${this.state.lastEventId} are in ${this.files.events}`,
+        `${this.inboxGoneText(Object.keys(this.state.targets), this.inboxLost)}\nevents through #${this.state.lastEventId} are in ${this.files.events}`,
       );
     }
     this.closeServer();
@@ -1063,7 +1092,7 @@ async function runDaemon<Target extends object>(
     idleInterval,
     mode,
     log,
-    inboxGone: (watched) => inboxGoneText(ctx, owner, watched),
+    inboxGone: (watched, state) => inboxGoneText(ctx, owner, watched, state),
   }).run();
 }
 

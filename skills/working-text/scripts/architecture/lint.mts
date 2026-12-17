@@ -15,7 +15,6 @@ import { createHash } from "node:crypto";
 import {
   copyFileSync,
   cpSync,
-  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -62,9 +61,13 @@ function bundleFingerprint(scripts: string, manifest: string): string {
 
 function buildPaths(source: string) {
   // An entry may sit below scripts/: the skill root is the parent of the scripts/ with the
-  // manifest beside it.
+  // manifest beside it. Every ancestor of a running script is a directory, so ENOENT is the one
+  // absence. A manifest that cannot be read (EACCES, ELOOP) is thrown, never walked past.
   let scripts = dirname(source);
-  while (basename(scripts) !== "scripts" || !existsSync(join(dirname(scripts), "package.json"))) {
+  while (
+    basename(scripts) !== "scripts" ||
+    statSync(join(dirname(scripts), "package.json"), { throwIfNoEntry: false }) === undefined
+  ) {
     if (dirname(scripts) === scripts) {
       console.error(
         `${source}: no scripts/ directory with a package.json beside it above the script`,
@@ -198,7 +201,7 @@ if (import.meta.main && (await ensureBuilt(import.meta.path))) process.exit();
 const { DEFAULT_CONFIG, layerOf, readArchitecture, renderArchitectureMermaid } = await import(
   "./declaration.mts"
 );
-const { isFile, pathLabel, toPosix } = await import("./paths.mts");
+const { isFile, pathLabel, statIfPresent, toPosix } = await import("./paths.mts");
 const { importSpecifiers, resolveImport, SOURCE_EXTENSIONS } = await import("./sources.mts");
 
 /** The top-level directories the layers live in, so a file beside them outside every layer is seen. */
@@ -217,9 +220,10 @@ function layerPathProblems(root: string, arch: Architecture): string[] {
   const problems: string[] = [];
   for (const [layer, paths] of Object.entries(arch.layers)) {
     for (const path of paths) {
-      if (!existsSync(join(root, path))) {
+      const stat = statIfPresent(join(root, path));
+      if (stat === undefined) {
         problems.push(`layer ${layer} names ${path}, which does not exist`);
-      } else if (!path.endsWith("/") && statSync(join(root, path)).isDirectory()) {
+      } else if (!path.endsWith("/") && stat.isDirectory()) {
         // Without the slash no scan root reaches the directory, and the layer would lint as empty.
         problems.push(
           `layer ${layer} names ${path}, a directory; write it as ${path}/ so its files are scanned`,
@@ -242,7 +246,7 @@ function sourceFiles(root: string, arch: Architecture): string[] {
     if (!path.includes("/") && isSource(path)) files.push(path);
   }
   for (const scanRoot of scanRoots(arch)) {
-    if (!existsSync(join(root, scanRoot))) continue;
+    if (statIfPresent(join(root, scanRoot)) === undefined) continue;
     for (const entry of readdirSync(join(root, scanRoot), { recursive: true, encoding: "utf8" })) {
       const file = toPosix(join(scanRoot, entry));
       if (isSource(file)) files.push(file);
@@ -343,8 +347,8 @@ if (import.meta.main) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(2);
   }
-  const configLabel = pathLabel(options.root, options.config);
   try {
+    const configLabel = pathLabel(options.root, options.config);
     const arch = readArchitecture(options.config, configLabel);
     if (options.mermaid) {
       console.log(renderArchitectureMermaid(arch));

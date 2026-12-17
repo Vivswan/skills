@@ -3,7 +3,7 @@
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import type { ProcessRow } from "./processes.mts";
 
@@ -458,8 +458,21 @@ export async function worktreeRow(
   baseSha: string | null,
   processes: ProcessRow[],
 ): Promise<WorktreeRow> {
-  if (!existsSync(path)) {
-    return { worktree: path, ok: false, error: "worktree directory no longer exists" };
+  try {
+    statSync(path);
+  } catch (error) {
+    // ENOENT and ENOTDIR are the directory gone. Any other error (EACCES, ELOOP) is a reading that
+    // failed, carried as its own row, never as a vanished worktree.
+    const code = (error as NodeJS.ErrnoException).code;
+    const gone = code === "ENOENT" || code === "ENOTDIR";
+    const detail = error instanceof Error ? error.message : String(error);
+    return {
+      worktree: path,
+      ok: false,
+      error: gone
+        ? "worktree directory no longer exists"
+        : `worktree directory unreadable: ${detail}`,
+    };
   }
 
   const pin = await pinnedGitDir(path);

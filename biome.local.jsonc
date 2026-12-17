@@ -53,6 +53,33 @@
     }
   },
   "overrides": [
+    // A shipped script never decides a state with existsSync: it reads EACCES and ELOOP as absent, which
+    // #455 met twice. lstat says which it is. The default and namespace forms are named too, or
+    // `fs.existsSync` would reach it past the ban.
+    {
+      "includes": ["skills/*/scripts/**", "template/scripts/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "node:fs": {
+                    "importNames": ["existsSync", "default", "*"],
+                    "message": "existsSync reads every error as absent (EACCES, ELOOP read as a missing path). Read the path with lstat (stat when following the link is the meaning) and classify the error: ENOENT and ENOTDIR are absent, anything else is an error to report. Import what you need by name."
+                  },
+                  "fs": {
+                    "importNames": ["existsSync", "default", "*"],
+                    "message": "existsSync reads every error as absent (EACCES, ELOOP read as a missing path). Read the path with lstat (stat when following the link is the meaning) and classify the error: ENOENT and ENOTDIR are absent, anything else is an error to report. Import what you need by name."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     // A test table is data, not a function body.
     {
       "includes": ["tests/**"],

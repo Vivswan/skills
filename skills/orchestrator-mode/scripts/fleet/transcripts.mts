@@ -6,7 +6,6 @@
 import {
   closeSync,
   constants,
-  existsSync,
   fstatSync,
   openSync,
   readdirSync,
@@ -733,14 +732,36 @@ export function sessionPaths(cwd: string, sessionId: string, home: string): Sess
   return pathsIn(projectDir(cwd, home), sessionId);
 }
 
+/** ENOENT and ENOTDIR: nothing is at the path. */
+function isAbsence(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
 /**
  * A session's paths found by its id: the project directory of `cwd` first (the common case, no
  * scan), then every project directory, since the project directory is the session's launch cwd
  * and a shell may have moved since. Null when no project directory holds `<sessionId>.jsonl`.
+ *
+ * A candidate that cannot be read (a project directory without search permission, a guess from a
+ * cwd whose encoded name is too long) is "not here" while the search goes on, so a session is never
+ * missed for a sibling nobody can read. Those errors are thrown only when nothing is found, so a
+ * failed reading is never reported as absence.
  */
 export function locateSession(sessionId: string, home: string, cwd: string): SessionPaths | null {
+  const unreadable: string[] = [];
+  const present = (path: string): boolean => {
+    try {
+      statSync(path);
+      return true;
+    } catch (error) {
+      if (!isAbsence(error))
+        unreadable.push(error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  };
   const guess = sessionPaths(cwd, sessionId, home);
-  if (existsSync(guess.sessionFile)) return guess;
+  if (present(guess.sessionFile)) return guess;
 
   let names: string[];
   try {
@@ -755,7 +776,12 @@ export function locateSession(sessionId: string, home: string, cwd: string): Ses
     const project = join(projectsRoot(home), name);
     if (!statSync(project, { throwIfNoEntry: false })?.isDirectory()) continue;
     const paths = pathsIn(project, sessionId);
-    if (existsSync(paths.sessionFile)) return paths;
+    if (present(paths.sessionFile)) return paths;
+  }
+  if (unreadable.length > 0) {
+    throw new Error(
+      `no transcript for ${sessionId} under ${projectsRoot(home)}, and ${unreadable.length} candidate(s) could not be read: ${unreadable.join(", ")}`,
+    );
   }
   return null;
 }

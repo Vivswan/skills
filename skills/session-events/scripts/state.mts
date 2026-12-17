@@ -83,6 +83,22 @@ export function ownerFiles(dir: string, owner: Owner, source: string): Files {
 
 export class RuntimeDirError extends Error {}
 
+/**
+ * Whether a socket is reachable at `path`, following a link: a symlinked inbox is reachable only
+ * while its target is there. ENOENT and ENOTDIR are absent. Any other error (EACCES, ELOOP) is
+ * thrown, never read as absent.
+ */
+export function pathPresent(path: string): boolean {
+  try {
+    statSync(path);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    throw error;
+  }
+}
+
 /** The ladder of candidates, the override first; a relative or multi-line override is refused outright. */
 function runtimeDirCandidates(env: NodeJS.ProcessEnv, uid: number): string[] {
   const candidates: string[] = [];

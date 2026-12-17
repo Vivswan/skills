@@ -107,7 +107,7 @@ Before, one function holding three concepts (validate, cache, window):
 
 ```ts
 export function load(path: string, model: string, window?: Window): Segment[] {
-  if (!existsSync(path)) {
+  if (statIfPresent(path) === undefined) {
     throw new Error(`missing: ${path}`);
   }
   if (!AUDIO_SUFFIXES.has(extname(path))) {
@@ -146,7 +146,7 @@ Validation is a run of flat guards at the top, each its own paragraph, and they 
 
 ```ts
 function requireAudio(path: string): string {
-  if (!existsSync(path)) {
+  if (statIfPresent(path) === undefined) {
     throw new Error(`missing: ${path}`);
   }
 
@@ -155,6 +155,23 @@ function requireAudio(path: string): string {
   }
 
   return path;
+}
+```
+
+A presence guard never calls `existsSync`: it answers false on every error, so the caller cannot tell absent from unreadable. A `noRestrictedImports` entry bans it under shipped scripts, by name and through the namespace and default imports of `node:fs` that would reach it. The entry lives in the repository's own biome override, scoped to those scripts, not in the floor above.
+
+The read is `stat` for anything that must be reachable, an input file or a socket, and `lstat` when the question is whether the path is taken, by a marker file or a link, dangling included. The module's own ten lines:
+
+```ts
+/** The stat of `path`, or undefined when nothing is there. A path that cannot be read throws. */
+function statIfPresent(path: string): Stats | undefined {
+  try {
+    return statSync(path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+    throw error;
+  }
 }
 ```
 

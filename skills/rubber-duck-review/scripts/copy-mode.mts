@@ -6,7 +6,6 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
-  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -116,6 +115,26 @@ function promisorConfig(): [string, string][] {
   return config;
 }
 
+/** ENOENT and ENOTDIR: nothing is at the path. Any other error (EACCES,
+ * ELOOP) is a path that could not be read, which no reading here takes as
+ * absent. */
+export function isAbsence(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+/** Whether a file to copy or read sits at `path`, following a link. A path
+ * that cannot be read throws. */
+export function pathPresent(path: string): boolean {
+  try {
+    statSync(path);
+    return true;
+  } catch (error) {
+    if (isAbsence(error)) return false;
+    throw error;
+  }
+}
+
 /** Reads of the checkout run where the launcher runs, with its environment:
  * a `GIT_DIR` there, relative or absolute, may be how the caller names the
  * repository. Every write into the copy drops the `GIT_*` variables, or it
@@ -139,7 +158,7 @@ function buildSnapshot(copy: string): void {
   writeFileSync(join(copy, ".git", "objects", "info", "alternates"), `${objects}\n`);
   // A shallow clone's boundary travels too, or a walk of the history in the
   // copy dies at the first missing parent.
-  if (existsSync(shallow)) copyFileSync(shallow, join(copy, ".git", "shallow"));
+  if (pathPresent(shallow)) copyFileSync(shallow, join(copy, ".git", "shallow"));
   write(["update-ref", "--stdin"], refs);
   if (branch === "") {
     write(["update-ref", "--no-deref", "HEAD", read("rev-parse", "--verify", "HEAD")]);
@@ -154,12 +173,12 @@ function buildSnapshot(copy: string): void {
   }
   // Outside refs/, yet a prompt may name one as a diff base: the tip before a reset or rebase, the last fetch, the heads of an operation in progress.
   for (const name of REVISION_FILES) {
-    if (existsSync(join(gitDir, name))) copyFileSync(join(gitDir, name), join(copy, ".git", name));
+    if (pathPresent(join(gitDir, name))) copyFileSync(join(gitDir, name), join(copy, ".git", name));
   }
   // The index file itself, so an intent-to-add, skip-worktree, or unmerged
   // entry keeps its flags (a listing of the entries would stage an
   // intent-to-add file outright); a split index's shared halves sit beside it.
-  if (existsSync(index)) copyFileSync(index, join(copy, ".git", "index"));
+  if (pathPresent(index)) copyFileSync(index, join(copy, ".git", "index"));
   for (const name of readdirSync(gitDir)) {
     if (name.startsWith("sharedindex.")) copyFileSync(join(gitDir, name), join(copy, ".git", name));
   }
