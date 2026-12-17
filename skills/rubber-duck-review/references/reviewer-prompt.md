@@ -45,6 +45,35 @@ Report format: your final message is one JSON object and nothing else.
 Read the change before you answer: a report with no reads behind it is not a review.
 ```
 
+## What the prompt asks the reviewer to look for
+
+- **Correctness issues**
+- **Demonstrable defects:** a correctness finding earns work when it names a concrete input or state and the wrong output, crash, or data loss it produces in the change under review. A maintainability finding earns work when it points at something concrete in this change, per the next bullet.
+- **Naming or design choices that are already awkward in this change:** a name that misleads about what the code does today, or duplication and structure introduced here
+- **Workarounds propped up by long justification comments:** if it takes a paragraph-long comment to argue the workaround is OK, the code is wrong. Flag both the comment and the code for fixing.
+- **The standing library question, verbatim:** "Does any code this change adds, moves, touches, reuses, or depends on do what a good library or a tool already in the repository does? Name it and what it covers."
+  - A moved or reused helper is reviewed as if new.
+  - A confirmed one is a `blocking` finding (the `/code-standards` skill's rule).
+  - A large library or an unclear fit is a `blocking` entry whose claim begins `Ask the owner:` and names the library (step 6 of `SKILL.md` owns what the driver does with it).
+  - A library that needs a runtime or API the repository has dropped is not a fit, and not a finding.
+- **The standing test question:** for each NEW test in the change, the fact it pins that the source does not already say. The reviewer never asks for a test without naming that fact.
+  - A test that restates the source it reads is a finding whose fix is deletion: a workflow test asserting `needs` equals the list in the yaml, a constant pinned to its own literal, a config file the repository ships parsed and asserted back.
+  - The template carries the wording. The `/code-standards` skill's tests reference owns the rule, its three valid answers, and where a constant's value is pinned instead.
+- **PII in anything the change publishes:** anything that tells a reader who the author is, how they work, or how their machine is set up, including values measured or copied from the author's real environment.
+  - Every fixture is hand-authored.
+  - A provenance comment naming real data is a finding.
+  - The template carries the wording. The `/pr-and-issue-discipline` skill owns the rule and its substitutes.
+  - Paste the PR title, body, and comments into the prompt, since a sandboxed reviewer may not reach GitHub.
+- **Platform claims, in the template's words:** "Verify every claim about a platform (AWS, Cloudflare, GitHub, Tailscale, NixOS, a provider) against its current online documentation and cite the page; a claim you could not verify is reported as unverified, never as a finding and never as settled."
+  - The reviewer has the web (step 4 of `SKILL.md` per reviewer, and [`codex.md`](./codex.md) for codex); the template says which instrument.
+  - Specimen: a WAF rule compared `http.request.headers.names` to `Authorization`, and review rounds passed it. The provider's page says the field keeps the case received and HTTP/2 lowercases header names, so the comparison never sees the header an HTTP/2 client sends as `authorization`. The fact lived on the page, not in the diff.
+- **The web is for doubt too:** the template tells the reviewer to look up anything it is unsure of, or that may have moved since it learned it (a library's current API, a default, a version), before deciding, and to name the page.
+- **Fill the template's `External facts this change relies on` slot** with the platform claims you know the change leans on, each with its page when you know it. The reviewer verifies each against the current page all the same; the slot saves the search and names what you lean on.
+- **Speculative hardening** (hostile callers that cannot reach the code, races in single-user tools, deadlines already bounded by an outer timeout, defensive checks for inputs the code never receives) is listed under a `Recorded, not built` heading, never as a finding.
+  - In a repository with outside users or a hostile-input surface (a published package, a public service), or when the user asks, it is instead surfaced to the user and built only after they confirm (step 6).
+  - Step 6 of `SKILL.md` owns the small, obvious hardening that rides along.
+  - The reviewer must not propose a wider one to replace it.
+
 ## How the report is enforced
 
 - **No reviewer is held to the object by a schema flag:** the block above is what asks for it. `scripts/run-review.mts` reads the final message (the trailing object after a sentence for codex and claude over ACP, the whole text for copilot, a ```json fence either way) and fails the review when it is not exactly this shape.
@@ -54,8 +83,23 @@ Read the change before you answer: a report with no reads behind it is not a rev
 - **For codex and claude over ACP, the script also refuses a verdict with no tool call before it** in the same turn.
   - A reviewer narrates before it reads, so "I will review now" followed by the object is a verdict-shaped answer with no review behind it.
   - The missing reads give it away.
-- **Only a file read, a local search, or a shell command is that read:** a verdict with web searches, fetches, or MCP tool calls alone before it is refused too. copilot's plain-text verdict has no tool calls to read, so only the prompt holds it to the change.
+- **What counts as that read:** the exit 1 entry on [`report.md`](./report.md) owns it. copilot's plain-text verdict has no tool calls to read, so only the prompt holds it to the change.
 
-The launcher appends a `## Companion review criteria` section after this block: the `SKILL.md` of every installed skill of this collection that declares `## Review Criteria`, one line each, with the instruction to read and apply each. A user-invoke-only skill rides in only when named (step 3). The template needs no slot for them.
+## Companion skills' criteria ride in by the script, never from memory
 
-A review run through a dedicated tool instead of the launcher pastes the same block from `bun "<skill-dir>/scripts/run-review.mts" criteria`. On someone else's PR, `--criteria <name>[,<name>]` names only the skills the user chose under the `/reply-and-review-discipline` skill; `--criteria none` appends nothing.
+A launch through `scripts/run-review.mts` appends a `## Companion review criteria` section naming the `SKILL.md` of every installed skill of this collection that declares `## Review Criteria`, one line each with its real path, and tells the reviewer to read and apply each. Triage the resulting findings with that skill's own workflow. The template needs no slot for them.
+
+- **The collection is what the installer recorded:** in every record naming this skill (each `skills-lock.json` above the skills directory, and the global `.skill-lock.json`), the skills under the same source as this skill's.
+  - A checkout of the repository counts what its plugin manifest lists.
+  - Another collection's skill never rides in by default, even when it declares the heading.
+  - No record at all is said on stderr, never silent.
+- **A dedicated tool's review:** step 3 of `SKILL.md` says to paste the block `criteria` prints into its prompt.
+- **A skill marked user-invoke-only** (`disable-model-invocation: true` in its frontmatter) is never appended by default, since automatic folding is a model invocation; it rides in only when `--criteria` names it.
+- **Specimen:** a lead's fifteen briefs pointed builders at the prompt template and never said "expand code-standards"; about thirty rounds in one day passed closure factories and paragraph comments the house rules forbid.
+- **There is no registry:** the installer's record and the top-level heading decide.
+  - A context-specific `## <Context> Review Criteria` is not picked up: that skill folds its own criteria into the reviews it launches itself.
+  - The pages are named, never pasted, so the prompt stays short and the reviewer reads each skill's own words.
+- **`--criteria <name>[,<name>]` names the given skills alone,** any installed one that declares the heading, for the one exception: someone else's PR, where the `/reply-and-review-discipline` skill's lens choice names them.
+  - `--criteria none` appends nothing.
+  - A name that declares no section is a usage error naming the ones that do.
+- **The report's `criteria` field** lists the names that went in, so a converged report can cite its rubric (step 7).
