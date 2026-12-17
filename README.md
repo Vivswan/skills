@@ -6,23 +6,23 @@ Skills for AI coding agents, installable with one command.
 
 ## Installation
 
-One command installs this catalog and the four [upstream skills](#upstream-skills) through the skills CLI:
+One command installs this catalog and the four [upstream skills](#upstream-skills) through the skills CLI. The first line is one copy under `~/.agents/skills`, for the agents that read it. The second is the same copy, plus a symlink to it for Claude Code:
 
 ```bash
-npx -y github:Vivswan/skills -g                   # one copy under ~/.agents/skills, for the agents that read it
-npx -y github:Vivswan/skills -g -a claude-code    # the same copy, plus a symlink to it for Claude Code
+npx -y github:Vivswan/skills -g
+npx -y github:Vivswan/skills -g -a claude-code
 ```
 
 Each `npx skills add` it runs is unattended (`-y`), so nothing prompts and an installed copy is overwritten. Its flags pass through to every call (`-g` for your user, `-a <agents>` for the agents, `--skill <name>` for one skill, which runs only the call that ships it), and `--help` prints the five commands without running them.
 
 Every call installs to `universal`: the one `~/.agents/skills` directory that Codex, GitHub Copilot, OpenCode, and most other agents read. Claude Code, Junie, and Cursor read their own directories, so `-a` names them to get a symlink each. Without `-a universal` behind the scenes, the CLI would install to every agent it knows.
 
-A call that fails does not stop the others. The run ends with the failed calls listed, each with how it ended and the lines the CLI said, and exits 1:
+A call that fails does not stop the others. The run ends with the failed calls listed, each with how it ended and the lines the CLI said, and exits 1. The longest line is cut here:
 
 ```text
 install: 1 of 5 skills add calls failed
   Leonxlnx/taste-skill/skills/taste-skill: exit 1
-    Skipped /tmp/skills-ME8i1r/skills/taste-skill/SKILL.md - YAML parse error: Nested mappings are not allowed in compact mappings at line 2, column 14
+    Skipped /tmp/skills-ME8i1r/skills/taste-skill/SKILL.md - YAML parse error: ...
     No valid skills found. Skills require a SKILL.md with name and description.
 ```
 
@@ -42,18 +42,18 @@ Skills come first on Claude Code, Codex, and GitHub Copilot alike: each `SKILL.m
 The agent applies these on its own when the task matches:
 
 - [/code-standards](./skills/code-standards/SKILL.md) - Maintainability standards for code changes, folded into reviews
-- [/codex-browser-fix](./skills/codex-browser-fix/SKILL.md) - Codex only: keeps the bundled Chrome plugin driving any Chromium browser (Chrome, Edge, Brave, Vivaldi, Opera) through app updates and custom model providers
+- [/codex-browser-fix](./skills/codex-browser-fix/SKILL.md) - Codex on macOS only: keeps the bundled Chrome plugin driving any Chromium browser (Brave, Vivaldi, Opera, Edge, Chrome) through app updates and custom model providers
 - [/craft-skills-and-memories](./skills/craft-skills-and-memories/SKILL.md) - Create and repair skills and memories at their canonical source
-- [/never-twice](./skills/never-twice/SKILL.md) - Climb every repeated failure to the most durable fix reachable
-- [/no-invalid-states](./skills/no-invalid-states/SKILL.md) - Invariants in the type system instead of runtime checks
+- [/never-twice](./skills/never-twice/SKILL.md) - Climb every failure whose cause and likelihood pass the floor, most agent corrections among them, to the most durable fix reachable, and remove no guard without a successor or a named cut
+- [/no-invalid-states](./skills/no-invalid-states/SKILL.md) - Invariants out of scattered runtime checks and into the strongest mechanism the language provides
 - [/pr-and-issue-discipline](./skills/pr-and-issue-discipline/SKILL.md) - PRs and issues that show the change instead of describing it
 - [/project-naming](./skills/project-naming/SKILL.md) - A name for a project, package, or paper from one table of checked, scored candidates
 - [/pr-landing-discipline](./skills/pr-landing-discipline/SKILL.md) - Draft flips, review rounds to convergence, line accounting, and a human-gated merge
 - [/reply-and-review-discipline](./skills/reply-and-review-discipline/SKILL.md) - Plain-first replies to issue reporters and one pending review on someone else's PR
-- [/rubber-duck-review](./skills/rubber-duck-review/SKILL.md) - Cross-model, read-only second-opinion code review
-- [/think-in-trees](./skills/think-in-trees/SKILL.md) - The tree is the analysis: where a thing belongs and what it sits next to, for folders, CLIs, docs, menus, settings, alerts, queues, and failure paths
+- [/rubber-duck-review](./skills/rubber-duck-review/SKILL.md) - Cross-model, read-only second opinion on code changes or a document
+- [/think-in-trees](./skills/think-in-trees/SKILL.md) - The tree is the analysis: where a thing belongs and what it sits next to, for folders, CLIs, docs, menus, settings, alerts, queues, lists on a page, and failure paths
 - [/think-long-term](./skills/think-long-term/SKILL.md) - Four questions before building: should this exist, what is the family, who already owns the semantics, is this fix a dead end
-- [/session-events](./skills/session-events/SKILL.md) - One daemon per session delivers events from any polled source as messages in the peer envelope, quoting nothing from the polled system; the daemon behind /watch-github
+- [/session-events](./skills/session-events/SKILL.md) - One daemon per session and source carries each poll's alerts as a message in the peer envelope, quoting nothing from the polled system: the daemon behind /watch-github
 - [/verify-with-controls](./skills/verify-with-controls/SKILL.md) - Controls and evidence before a zero, alarm, success claim, or stillness becomes a conclusion
 - [/watch-github](./skills/watch-github/SKILL.md) - One daemon per session, a background task of that session, delivers PR comments, reviews, CI verdicts, head moves, and merges, and branch tips' CI, as messages instead of polls
 - [/working-text](./skills/working-text/SKILL.md) - Working text a colleague scans to get work done, from a README or a comment to a PR or a diagram: shape rules, a paragraph-cap and path probe, and an architecture page that cannot rot

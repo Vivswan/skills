@@ -49,8 +49,8 @@ Installable skills for coding agents. Consumers run `npx skills add Vivswan/skil
 
 ### Working here
 
-- **Hooks:** `bun run hooks`, once per clone, wires the pre-commit hook. No lifecycle script does it: npm's git fetcher would run one inside its clone, devDependencies and all, on every `npx -y github:Vivswan/skills`.
-- **Pre-commit:** the hook runs `bun run check:staged`, the fast static checks plus the tests a staged file reaches (by import, by its skill's test folder, by file name, or by a glob it declares).
+- **Hooks:** `bun run hooks`, once per clone, wires the pre-commit hook. `CONTRIBUTING.md`, section Pull requests, says why no lifecycle script does it.
+- **Pre-commit:** the hook runs `bun run check:staged`, the fast static checks plus the tests a staged file reaches, as that section lists them.
 - **CI:** the full `bun run check` is CI's, never run locally.
 - **New skill:** `CONTRIBUTING.md`, section Creating a skill, walks it through the layout the smoke test enforces.
 - **Commit author email:** `58091053+Vivswan@users.noreply.github.com`.
