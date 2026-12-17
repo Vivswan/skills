@@ -112,7 +112,7 @@ Three paths under the skill root:
 
 - **`package.json`:** the pins, the whole file below.
 - **`x.mts` under `scripts/`:** the block, then `await import()` of its packages, then the program.
-- **`.build/x.js`:** the bundle, written on first run. `.build/` is gitignored.
+- **`.build/x.<fingerprint>.js`:** the bundle, written on first run and named by a fingerprint of the sources. `.build/` is gitignored.
 
 ```json
 { "name": "my-skill-dependencies", "private": true, "dependencies": { "yaml": "2.9.1" } }
@@ -128,10 +128,12 @@ The script bundles itself on first run. Run as source (`bun scripts/x.mts`), the
 
 1. copies `scripts/` and the `package.json` into a scratch directory under the `.build` folder
 2. installs the pins and bundles the script there with `bun build`
-3. moves the bundle into the `.build` folder and removes the scratch
+3. links the bundle into the `.build` folder under its fingerprint and removes the scratch
 4. runs the bundle with the same arguments
 
-Later runs go straight to the bundle until a file in `scripts/` or the `package.json` is newer. Two first runs at once each build in their own scratch and never share an install.
+Later runs go straight to the bundle. Its name carries a fingerprint of every script and the `package.json`, so an edit builds a new bundle beside the old one, and a published bundle is never replaced. Two first runs at once each build in their own scratch and never share an install.
+
+The first to finish links its bundle into place, and the other, finding the link taken, runs that bundle. Every start touches the bundle it runs, and a later run removes a bundle of an older fingerprint once no run has started it for an hour.
 
 An entry below `scripts/` bundles to the same relative path under the `.build` folder. The block finds the skill root by walking up to the `scripts/` directory with the `package.json` beside it.
 
