@@ -213,7 +213,7 @@ The reporting rules that are the monitor's:
   - The brief's line is `references/spawn-briefs.md`, item 11, and the lead's half, re-send or write it to the ledger, is Reporting Discipline's (`references/reading-the-fleet.md`).
 - **A flag is a question, never a verdict**: "no tree activity since 14:10; you will know whether its signal arrived".
   - The lead holds whether the turn is open and whether a message landed (`references/reading-the-fleet.md`, Priors at the Quiet Seams), and a worker's claim is forwarded with its read-back or as a claim (Reporting Discipline, the same page).
-- **When messages cross, answer "already sent at 14:20"** rather than staying silent. Silence reads as an unmet obligation (seven crossings in one shift).
+- **When messages cross, answer "already sent at 14:20"** rather than staying silent. Silence reads as an unmet obligation, and crossings can recur within a shift.
 - **The stand-down is the one directive the lead does not wait on.**
   - An idle monitor reads its inbox only when it next runs (in Claude Code, at its next tool round), so a stand-down can sit unread for 20+ minutes while the lead waits for an acknowledgement that cannot come.
   - Once the fleet is landed, the lead sends it for the record and stops the monitor directly (Claude Code's TaskStop).

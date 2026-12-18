@@ -56,7 +56,9 @@ Confirm what the repo itself answers instead of asking open-ended: branch protec
    - A shared checkout caps parallelism to disjoint file sets under the `/worktree-hygiene` skill's ownership rules.
    - One exception: a dependent track MAY build concurrently by basing on its dependency's branch (or the mainline plus an interface stub the brief names), accepting the restack and re-gate when the dependency moves. Mechanics in `references/landing.md`.
    - Give each agent an explicit file whitelist and do-not-touch boundary so branches merge without conflicts. When parts share files, they stay with one agent.
-2. **Create the task board** (task list) from the decomposed tracks, one task per row. A running row names its agent, so a running row that names none is a stale board.
+2. **Create the task board** (task list) from the decomposed tracks, one task per row.
+   - A running row names its agent, so a running row that names none is a stale board.
+   - A done row leaves at the next sweep (section 7, Sweep and Wrap Up), so a board still showing one is stale too.
 3. **Start the fleet monitor first**: one role, watching the fleet and reporting what moved and for how long, with judgment and every action the lead's. Two instruments fill it, and `references/fleet-monitor.md`, One Role, Two Instruments, is the pick.
    - Where the harness gives the daemon a session to read (a Claude Code lead): the `fleet-events` daemon (`scripts/fleet-events.mts`, this skill's source for the `/session-events` skill's daemon), once per session as a BACKGROUND task, then `watch session --repo <root>` before any builder spawns.
    - Otherwise (a lead outside Claude Code), or for a fleet of workers who write no Claude transcript (Codex, Copilot, humans): a monitor subagent spawned FIRST with the brief `references/fleet-monitor.md`, The Monitor Subagent, describes, pointed at the ledger. It runs `scripts/sweep.mts` on a timer and reports transitions.
@@ -79,7 +81,7 @@ Confirm what the repo itself answers instead of asking open-ended: branch protec
    - When N similar tasks would launch from ONE brief, launch a single pilot and review it through the session's ordinary landing gate (its PR review, or the direct-mode review).
    - Fold every amendment into the corrected brief, and only then fan the remaining N-1 out with it.
 
-   Production shape: a 10-surface prose wave launched all at once hit the same three brief defects on every surface and needed live broadcast amendments to every builder. One pilot would have caught all three in one ordinary review. Independent tracks with distinct briefs do not pilot: this rule is about brief risk, not parallelism.
+   The failure shape: a prose wave of a dozen surfaces launched all at once hits the same few brief defects on every surface and needs live broadcast amendments to every builder. One pilot can catch them all in one ordinary review. Independent tracks with distinct briefs do not pilot: this rule is about brief risk, not parallelism.
 7. **Fan out builders** for the independent tracks, in the isolation the interview chose.
    - Every spawn brief is self-contained per `references/spawn-briefs.md` and `references/spawn-mechanics.md`: the full task contract inline, the territory whitelist, the gates, the signal format, the stop-and-wait ban, the TODO ban, the ask-the-lead rule, and the test rule (red-then-green for behavior changes only). Where the `/code-standards` skill is installed, briefs point builders at it for the comment rules and the rest of the house standards.
    - Every claim the brief asks for in the signal names its read-back command (the GraphQL `isResolved` read, the daemon's `status` line, `git ls-remote <remote> refs/heads/<branch>`), and the signal quotes what was read back, never what was run: `references/spawn-briefs.md`, Read-back reporting.
@@ -93,7 +95,7 @@ Confirm what the repo itself answers instead of asking open-ended: branch protec
   - One busy agent while the lead idles is under-delegation.
   - Idle capacity while unblocked work exists is a defect the user should never have to point out.
 
-  Before every wait, not only when the live-stream count drops, re-scan the board and backlog for startable work: queued tasks whose collisions a territory note avoids, read-only passes (integration reviews, audits), prep for the next phase. A wait with startable work on the board is the defect.
+  Before every wait (on a builder, a reviewer, CI), one question: can anything here run in parallel, the lead's next step included? Then re-scan the board and backlog for startable work, not only when the live-stream count drops: queued tasks whose collisions a territory note avoids, read-only passes (integration reviews, audits), prep for the next phase. A wait with startable work on the board is the defect.
 - **No "next cycle" parking.** "We'll pick this up next wave" is not a state.
   - Identified work goes on the board immediately and starts as soon as capacity allows, and work that cannot start yet carries its named blocking dependency on the board.
   - What is banned is the deferred note and the mental backlog entry: work that exists nowhere but in prose.
@@ -136,7 +138,7 @@ Confirm what the repo itself answers instead of asking open-ended: branch protec
 - **Before a builder writes a static-analysis guard (an AST walk, a reach analysis, a fail-closed scanner), the brief states the guarantee's SCOPE in one sentence.**
   - Without that sentence every review round widens the target, and builder and reviewer argue over a guarantee nobody wrote down.
 
-  Production: a fail-closed child-spawn guard took five landing-gate rounds, each round finding another way to hide a spawn, until the guarantee was narrowed to "accidental omissions and analysis gaps; deliberate hiding is out of scope".
+  Production: a fail-closed child-spawn guard took round after round at the landing gate, each finding another way to hide a spawn, until the guarantee was narrowed to "accidental omissions and analysis gaps; deliberate hiding is out of scope".
 - **The lead's own review passes always run in the background**, never blocking the lead inline.
   - Background means non-inline, not non-gating: the lead reads the pass's output before landing, and findings can block the landing.
   - Fold this skill's Orchestration Review Criteria section (below) into those passes' prompts, so reviewers check orchestration hygiene alongside correctness.
@@ -166,7 +168,7 @@ Sweep on a cadence, every few completion notices and at every phase boundary (a 
   - The `/session-events` skill's daemon on this skill's `fleet-events` source and on the `/watch-github` skill's.
   - Each exits with the session (outside a Claude Code inbox, that skill's file-sink form ends by `--pid` or `stop`).
 - **The monitor subagent** (`references/fleet-monitor.md`, The Monitor Subagent) is the long-lived service agent that stays up until its exit condition, the lead's stand-down once the fleet is landed.
-- **Worktree handovers, removals, and fan-out file ownership** have destructive failure modes. Follow the `/worktree-hygiene` skill for those rules.
+- **Worktree handovers, removals, and fan-out file ownership** have destructive failure modes. The `/worktree-hygiene` skill owns those rules, and its `scripts/retire-branch.mts` is how the sweep retires a worktree or branch.
 
 ## Harness Variations
 

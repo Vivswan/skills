@@ -44,7 +44,7 @@ This page owns what stays constant under either landing gate, direct commits or 
 
   One daemon per session, started as a background task and gone with the session: its interval is 60 s while something moves, and no agent polls beside it. When the mainline's runs share a concurrency group key, only the newest mainline tip gets a verdict (a newer push cancels an older tip's pending run).
 
-  Production: parallel watchers at gh's default 3 s refresh drained GitHub's 5000-requests-per-hour REST bucket and blinded every CI verdict for 45 minutes.
+  Parallel watchers at gh's default 3 s refresh can drain GitHub's 5000-requests-per-hour REST bucket and blind every CI verdict for the better part of an hour.
 - **Every rebase gets the shared-file content check** ("the rebase is the risk, not the intent"):
   - A clean replay can silently drop a prior landing's lines in files both tracks edit, with no conflict marker to warn anyone.
   - The check is executable, not a prose token recipe: `scripts/baseline.mts pin`/`check` for whole-file ownership, `scripts/probe.mts tokens` for specific-line claims in shared files.
@@ -56,9 +56,9 @@ After each landing on the mainline, and again over the combined delta once all s
 
 The lead writes the session's needle file once at session start, outside the repository. The file never enters a worktree or a commit.
 
-One fixed string per line: the real identifiers of the user and of anyone whose machine or accounts the session touches, the provenance phrases a real-data fixture carries (`measured from`, `real logs`), and, when a track replaces a fixture measured from real data, every full-precision ratio and 4+ digit integer of the old file. The `/pr-landing-discipline` skill's READY check shows the extraction.
+One fixed string per line: the real identifiers of the user and of anyone whose machine or accounts the session touches, the provenance phrases a real-data fixture carries (`measured from`, `real logs`), and, when a track replaces a fixture measured from real data, every full-precision ratio and 4+ digit integer of the old file.
 
-The script does that extraction itself when `--fixture` names the replaced fixture, so the needle file's own copy of those figures is optional, and `--fixture` is left out of every call below when no fixture is replaced.
+The `/pr-landing-discipline` skill's `scripts/pii-grep.mts` does that extraction itself when `--fixture` names the replaced fixture, so the needle file's own copy of those figures is optional, and `--fixture` is left out of every call below when no fixture is replaced.
 
 At each builder report and at each landing gate (a head move is a note in the daemon's log, never the trigger), the lead greps every commit the track added since its branch point. It reads each commit's message and its own added lines, never the net diff: a fixture added in one commit and deleted in the next is still published by the first.
 

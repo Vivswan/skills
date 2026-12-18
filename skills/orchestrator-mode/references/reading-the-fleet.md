@@ -30,7 +30,7 @@ How to read the row:
   - The newest mtime among dirty and untracked files catches edits.
   - The HEAD sha catches clean amends and rebases (which move HEAD with no dirty files and an unchanged commits-ahead count).
   - `statusHash` (the path-and-status set) catches deletion-only work, which the other two cannot see: a deleted path cannot be stat'd, so it bumps `dirtyCount` and the hash while `newestDirtyMtime` stays frozen.
-  - Never the git index, which can sit frozen at spawn time for 12.5 measured minutes while a worker writes hundreds of lines.
+  - Never the git index, which can sit frozen at spawn time for ten minutes or more while a worker writes hundreds of lines.
   - The hash alone is not enough either: it freezes the moment a worker stops adding files and just keeps editing the same ones, which is exactly what `newestDirtyMtime` is there to catch.
 - **`aheadBehind` is measured against a base sha pinned ONCE for the whole sweep**, so two rows of one pass cannot disagree because a fetch moved the ref mid-sweep.
   - Across sweeps the mainline still moves: when readings contradict, re-fetch and re-read rather than trusting the earlier number.
@@ -96,33 +96,33 @@ The row is data. These rules are what it means:
   - Rebasing onto a moved mainline checks out every file the new base's commits touched, so their mtimes go fresh with zero work done.
   - Before attributing "actively editing" after a branch-tip rewrite, check `dirtyCount` AND `untrackedCount`: both zero means no edits regardless of mtimes.
 
-  Production: a monitor once reported a builder "actively editing" two files it never owned. They were the new base's.
+  Production: a monitor once reported a builder "actively editing" files it never owned. They were the new base's.
 
   The same trap at spawn: creating a worktree stamps EVERY checked-out file, so mtime-since-spawn cannot discriminate the agent writing from the checkout happening.
 - **Size a track base-to-HEAD** (its branch-point commit to its HEAD), never `diff origin/main..HEAD`.
-  - For a behind track the latter also reverses every sibling landing in the gap (observed seven-fold deletion inflation).
+  - For a behind track the latter also reverses every sibling landing in the gap, which can inflate the deletion count several-fold.
   - Reserve comparisons against the sweep's selected base for the ahead/behind counts the sweep already carries.
 - The absence of a test runner's scratch directories does not mean no test is running, and a builder's work may live outside the directories a probe watches (infrastructure, CI config, docs).
 - **Evidence is bound to a SHA and a moment.**
   - Every amend or rebase expires every prior content claim about the commit.
-  - Re-verify on the new SHA rather than carrying counts forward (a track can cross four SHAs between first commit and landing).
+  - Re-verify on the new SHA rather than carrying counts forward (a track can cross several SHAs between first commit and landing).
 
   A working-tree capture is a DRAFT. A builder once rewrote a captured phrase before committing it, so any token handed onward is re-derived at commit time, never quoted from an uncommitted diff.
 
 ## Priors at the Quiet Seams
 
 - **The signal seam:** a committed-clean-quiescent worker (an `idle` on its worktree, or `ended, no signal reached the lead`) is MORE OFTEN mid-review or composing its signal than stranded.
-  - In one long-running deployment, 27 quiescences across the lineage's shifts produced zero confirmed strands.
+  - Over a long run, thirty quiescences across a fleet's shifts can produce no confirmed strand.
   - Read the line anyway (the one real strand is the one that matters), as a QUESTION with the benign explanations beside it, never as a verdict.
 
-  The daemon reads whether the turn is open, a monitor subagent reads neither the turn nor the inbox, and whether a message landed is the lead's half either way. 26 of the 27 resolved by the worker visibly returning (today's `fine again`), and exactly ONE resolved only by lead escalation. That flag was load-bearing precisely because the instrument could not settle it alone.
+  The daemon reads whether the turn is open, a monitor subagent reads neither the turn nor the inbox, and whether a message landed is the lead's half either way. Almost all of those quiescences resolve by the worker visibly returning (today's `fine again`), and the rare one resolves only by lead escalation. That flag is load-bearing precisely because the instrument cannot settle it alone.
 
-  Name the state before measuring it. UNCOMMITTED-AND-STATIC (never committed, owes no message, and in that deployment ~14 minutes of stillness was normal) and the seam proper (committed, owes one) have different normals, and the wrong baseline measures against the wrong number. Calibrate the stillness baseline against the fleet's own observed normals: `--quiet-after` is that number.
+  Name the state before measuring it. UNCOMMITTED-AND-STATIC (never committed, owes no message, where a quarter hour of stillness can be normal) and the seam proper (committed, owes one) have different normals, and the wrong baseline measures against the wrong number. Calibrate the stillness baseline against the fleet's own observed normals: `--quiet-after` is that number.
 - **The read-first prior:** a builder whose brief says read-the-landed-code-first is silent with nothing written for its first ten to twenty minutes, then produces substantial output in one go.
   - Reading leaves no trace in trees or processes, only in the transcript, so for a Claude worker the daemon has at most a stuck call to say, and for a Codex or Copilot worker a worktree `idle`. Neither is evidence of anything.
 - **The output-composition twin:** the read-first prior's symmetric blind class.
   - A worker composing a large edit batch or prompt shows no tree trace, no process trace, no transcript trace, and no message trace: the daemon says `stuck <N> min mid-turn, nothing pending`.
-  - FIFTY minutes of total silence was measured mid-generation on a healthy worker, identical to a corpse from the instrument's side.
+  - A healthy worker can go silent for an hour mid-generation, and from the instrument's side that is identical to a corpse.
 
   The bigger the batch, the longer the blind window, with no upper bound measurable from trees. Only the lead's half resolves it: no idle notification has arrived, and the brief asked for something that size. Only the delivery is visible, arriving all at once.
 - **The meta-lesson:** a known-bad probe can re-enter through someone else's wording of a flag condition.
@@ -141,14 +141,14 @@ The daemon says each state once on entering and once on leaving, and repeats a s
 - **A closed finding:** a `retract`.
 - **An order with no dedicated shape** (a hold-silent order, say): a standing `flag` on the target worker (`flag` takes arbitrary text), retracted when lifted.
 
-Production, from a monitor subagent whose standing state lived in messages: ten directives sent over six hours drained from its inbox in one batch, hours later, and meanwhile it re-raised closed items, quoted a superseded base rate, and sent a mistaken stand-down. So no standing state ever lives only in message history.
+The failure this guards against, for a monitor subagent whose standing state lives in messages: directives arrive throughout the shift but drain from its inbox in one batch hours later, and meanwhile it re-raises closed items, quotes a superseded base rate, and sends a mistaken stand-down. So no standing state ever lives only in message history.
 
 The rest:
 
 - **A worker's claim without its read-back is a question, never a fact.**
   - A signal saying "resolved", "subscribed", or "pushed" with nothing read back beside it (the API's `isResolved`, the daemon's `status` line, `git ls-remote <remote> refs/heads/<branch>`) is read as "the worker claims X; no read-back shown", and never enters the ledger as state.
 
-  Production: a relay acknowledged two `watch` subscriptions the daemon's `status` never listed, so a merge went unseen. The brief side (the read-back named per claim) is `references/spawn-briefs.md`, Read-back reporting.
+  Production: a relay acknowledged `watch` subscriptions the daemon's `status` never listed, so a merge went unseen. The brief side (the read-back named per claim) is `references/spawn-briefs.md`, Read-back reporting.
 - **A send proves queuing, not delivery.**
   - A worker mid-turn reads its inbox when it next runs (in Claude Code, at its next tool round), so a directive sent while a builder is mid-commit can cross that commit unread, and it is in force only once acknowledged.
 
@@ -157,15 +157,15 @@ The rest:
   Re-send only a directive that is still current: every directive is idempotent per `references/spawn-mechanics.md`, Directives and Steps Are Idempotent, and a superseded one re-sent restores stale intent. Production: in one fleet, directives sent mid-turn were acknowledged only after the re-send. The monitor subagent's half, the acknowledgement in its next report, is The Monitor Subagent's (`references/fleet-monitor.md`).
 - **Never re-send an unchanged call or flag**, to the user or to a worker: it is narration, and it trains the reader to skim the next one.
 - **Retract the moment a call goes void** (a standing flag that is void is worse than no flag).
-- **Re-measure immediately before sending** a call, a nudge, or a retraction alike, because all are equally perishable (a dirty state once lasted under 43 seconds, spanning the two commands of a single sweep).
-- **Literal-vs-intent territory grants:** when a grant's wording and its evident intent diverge (a "one-line" note that measured +5/-4, or a `docs/**` grant that plainly meant the README's locale twins too), read the numbers against BOTH readings before deciding, and record the decision as a new `grant` with its wording.
+- **Re-measure immediately before sending** a call, a nudge, or a retraction alike, because all are equally perishable (a dirty state can last under a minute, spanning the two commands of a single sweep).
+- **Literal-vs-intent territory grants:** when a grant's wording and its evident intent diverge (a "one-line" note whose commit changed several lines each way yet netted one, or a `docs/**` grant that plainly meant the README's locale twins too), read the numbers against BOTH readings before deciding, and record the decision as a new `grant` with its wording.
   - Never resolve the divergence silently in either direction.
   - The ledger's `grant` command keeps the exact wording for exactly this re-read.
 - **The commit's builder is the ledger grant whose globs cover its paths** (`ledger.mts <file> show`).
   - Two workers granted `docs/guide.md`, one worded "Intro only", the other "Examples only": both globs cover an Intro-only commit, so when more than one grant covers a path the lead reads the commit's hunks against the grants' wording in the `show` output.
   - A hunk no wording covers is a territory breach to flag, never a guess.
 
-  Never a trailer in the message: commit messages carry content only, per the `/code-standards` skill, so an `Agent: <name>` trailer is a finding. One invented for attribution was stripped from 350 commits by a history rewrite once the standards were read.
+  Never a trailer in the message: commit messages carry content only, per the `/code-standards` skill, so an `Agent: <name>` trailer is a finding. One invented for attribution had to be stripped from commit after commit by a history rewrite once the standards were read.
 - **Never widen scope from an inferred rule. Only an explicit grant widens scope.**
   - Pre-approving a file class because a repo rule seems to imply it fails OPEN and SILENTLY: the wrongly pre-approved class gets waved through at exactly the moment the independent check mattered. That is strictly worse than the one-message cost of asking.
 
