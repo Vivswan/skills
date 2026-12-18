@@ -705,6 +705,16 @@ describe("self-building scripts", () => {
     expect(readdirSync(join(root, ".build"))).toEqual([]);
   });
 
+  /**
+   * The shell line a shim claims its rank with: the first of 1..8 whose marker it creates under `gate`.
+   * The create is the shell's own, `set -C` opening `>` with O_EXCL, because a coreutils mkdir may exit 0
+   * on a directory a racing shim just made (uutils 0.10.0, Ubuntu 26.04's). The subshell scopes the
+   * option and keeps a failed redirect on a special builtin from ending the shim.
+   */
+  function claimRank(gate: string): string {
+    return `rank=1; until (set -C; : > "${gate}/$rank") 2>/dev/null; do rank=$((rank + 1)); [ $rank -le 8 ] || exit 97; done`;
+  }
+
   test.each<[string, (root: string) => void]>([
     ["first runs", () => {}],
     [
@@ -736,9 +746,9 @@ describe("self-building scripts", () => {
           'case "$1" in',
           "  build)",
           `    if [ -e "${join(root, "node_modules")}" ]; then echo "build shared"; else echo "build own"; fi >> "${log}"`,
-          `    rank=1; until mkdir "${gate}/$rank" 2>/dev/null; do rank=$((rank + 1)); [ $rank -le 8 ] || exit 97; done`,
+          `    ${claimRank(gate)}`,
           `    waited=0; until [ "$(ls "${gate}" | wc -l | tr -d ' ')" -ge 4 ]; do`,
-          `      [ $waited -lt ${HOLD_CAP_S * 20} ] || { echo "watching-bun: four runs not at their build step within ${HOLD_CAP_S} s" >&2; exit 97; }`,
+          `      [ $waited -lt ${HOLD_CAP_S * 20} ] || { echo "watching-bun: four runs not at their build step within ${HOLD_CAP_S} s, ranks taken: $(ls "${gate}" | xargs)" >&2; exit 97; }`,
           "      sleep 0.05; waited=$((waited + 1)); done",
           "    turn=1; while [ $turn -lt $rank ]; do sleep 0.5; turn=$((turn + 1)); done ;;",
           `  "${join(root, ".build")}"/*) echo "run $(ls -i "$1" | awk '{ print $1 }')" >> "${log}" ;;`,
@@ -790,6 +800,23 @@ describe("self-building scripts", () => {
     HOLD_TIMEOUT,
   );
 
+  test("a mkdir that says yes to an existing directory cannot hand two runs one rank: four claims at once take ranks 1 to 4", async () => {
+    // What uutils mkdir does under a lost race, made certain: every mkdir exits 0. The claim is the shell's
+    // own exclusive create, so the ranks stay distinct whatever mkdir answers.
+    const gate = join(scratch, "claim-gate");
+    const binDir = join(scratch, "agreeable-mkdir");
+    mkdirSync(gate);
+    mkdirSync(binDir);
+    writeFileSync(join(binDir, "mkdir"), '#!/bin/sh\ncommand -p mkdir -p "$@"\n');
+    chmodSync(join(binDir, "mkdir"), 0o755);
+    const env = { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ""}` };
+    const claims = Array.from({ length: 4 }, () =>
+      Bun.spawn(["sh", "-c", claimRank(gate)], { env, stdout: "ignore", stderr: "inherit" }),
+    );
+    expect(await Promise.all(claims.map((claim) => claim.exited))).toEqual([0, 0, 0, 0]);
+    expect(readdirSync(gate).sort()).toEqual(["1", "2", "3", "4"]);
+  });
+
   /**
    * A fixture whose shim bun holds each run at its build step, once it has copied its sources, until
    * `release(rank)`, ranks going by arrival; a run reaching its bundle logs the inode it was handed.
@@ -807,7 +834,7 @@ describe("self-building scripts", () => {
         "#!/bin/sh",
         'case "$1" in',
         "  build)",
-        `    rank=1; until mkdir "${gate}/$rank" 2>/dev/null; do rank=$((rank + 1)); [ $rank -le 8 ] || exit 97; done`,
+        `    ${claimRank(gate)}`,
         `    waited=0; until [ -e "${gate}/release-$rank" ]; do [ $waited -lt ${HOLD_CAP_S * 20} ] || { echo "holding-bun: run $rank not released within ${HOLD_CAP_S} s" >&2; exit 97; }; sleep 0.05; waited=$((waited + 1)); done ;;`,
         `  "${join(root, ".build")}"/*) echo "run $(ls -i "$1" | awk '{ print $1 }')" >> "${log}" ;;`,
         "esac",
