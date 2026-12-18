@@ -12,13 +12,10 @@ In `.golangci.yml` (v2 layout):
 version: "2"
 linters:
   enable:
-    - gocognit
-    - gocyclo
-    - funlen
-    - nestif
     - nakedret
     - revive
   settings:
+    # the four thresholds run in their own pass, below
     gocognit:
       min-complexity: 15
     gocyclo:
@@ -30,9 +27,32 @@ linters:
       min-complexity: 3
     nakedret:
       max-func-lines: 0
+severity:
+  default: error
+  rules:
+    - linters:
+        - gocognit
+        - gocyclo
+        - funlen
+        - nestif
+      severity: warning
 ```
 
-A violation is split, or the threshold is raised in `.golangci.yml` with its reason; never silenced with `//nolint`. A rule that fights the shape goes off in the same file the same way.
+The four thresholds warn: a threshold is a hint about readability, and a forced split can read worse. golangci-lint carries the label but not the exit: `severity` reaches its machine-readable formats alone, the text printer prints none, and `run.issues-exit-code` has one value for warning and error alike.
+
+So the floor leaves the four out of `enable`, and a pass of their own runs them, exits 0, and prints its JSON through `jq` as one `::warning` command per finding, with the file, the line, and the label `severity` set. `jq` is required. The floor's run comes last, so its exit is the block's:
+
+```bash
+golangci-lint run --enable-only gocognit,gocyclo,funlen,nestif --issues-exit-code 0 \
+  --output.json.path=stdout --output.text.path=/dev/null --show-stats=false \
+  | jq -r '.Issues[] | "::\(.Severity) file=\(.Pos.Filename),line=\(.Pos.Line)::"
+      + (.Text | gsub("\n"; "%0A")) + " (\(.FromLinter))"'
+golangci-lint run
+```
+
+Under GitHub Actions the runner takes each line as a warning annotation on that file and line. Anywhere else it is a line of text that names them.
+
+Nothing is silenced with `//nolint`. A threshold finding is split, or the threshold is raised in `.golangci.yml` with its reason, and a threshold that fights the shape leaves the pass's `--enable-only` list, the reason beside the command. The other rules error: a violation is fixed, and a rule that fights the shape goes off in the same file with its reason.
 
 Specimen: a `run` that registers twelve subcommands in one table is one concept over eighty lines. `funlen` is raised for it in `.golangci.yml` with that reason, not cut into pieces nobody calls alone.
 

@@ -23,11 +23,11 @@ Delete or fold these:
 - **Tests that restate the source:**
   - **`expect(job.needs).toEqual(["lint", "test"])` after reading the workflow that says so:** restates the source; it changes in the same commit, so nothing drifts under it.
   - **`expect(parseToml(shippedCargoToml).lints.clippy).toEqual({ ... })`:** the shipped file is the source; a data file is not external because it is not code.
-  - **`expect(pkg.scripts.lint).toMatch(/biome/)`:** the repository shows which tool it uses by using it; the test restates that.
+  - **A test asserting which tool the repository uses:** Using a tool is its own proof, below.
 - **`expect(DEFAULT_HOME).toBe("~/.local/share/app")`:** the constant is the source of the value; the test restates it and grows with every new constant.
 - **A test of what a README, an AGENTS.md, or a skill page says:** a documentation page gets no test.
   - A shape gate stays: a word cap, a link check, a page pinned to the source it mirrors (a catalog to its folder, the README skill list to the skill folders).
-- **`expect(workflow).not.toContain("npm")` to forbid a tool:** a rule of absence has no test: the check names the tool and reads as using it (`/never-twice`).
+- **A test forbidding a tool:** a rule of absence has no test, as Using a tool is its own proof says below.
 
 A shape or dtype claim is not forbidden. It is forbidden _as the whole test_. Move it into the correctness test that also compares values.
 
@@ -119,6 +119,39 @@ Specimen: eleven PRs landed in one day on a repository of GitHub Actions workflo
 - reviewers defaulted to "add a regression test" and nobody asked what it pinned: the standing question in the `/rubber-duck-review` reviewer prompt
 - the line-accounting gate read `tests +0` as a question: the `/pr-landing-discipline` skill's census clause
 - no deletion norm existed, so tests only accumulated: the question above, applied to every test at review time
+
+### A page is read, never tested
+
+No test on documentation. A README, an AGENTS.md, or a skill page is the source of its own words, its headings, and its bullet counts, so a test on any of them is a copy edited in the same commit. The copy catches nothing, and an edit to the pinned words or count costs two files.
+
+A shape gate stays, as the list under What counts as weak says: it answers the drift question with a consistency the page cannot express, and the README's skill list below is one.
+
+```ts
+// DELETE: the page is the source, and each line is a copy of its words
+expect(readme).toContain("## Install");
+expect(skillPage.match(/^- /gm)).toHaveLength(12);
+
+// KEEP: the README's skill list mirrors the skill folders, which the page cannot see
+expect(skillLinks(readme)).toEqual(skillFolders(repoRoot));
+```
+
+### Using a tool is its own proof
+
+No test whose only assertion is which tool the repository uses. A workflow that sets up bun shows bun, and a lint script that calls biome shows biome. The test restates the yaml or the script line, and a swap edits both in the same commit.
+
+The forbidding form has no test either: a rule of absence has no test of its own, since a check that names the tool reads as using it (the `/never-twice` skill). What survives is the outcome the tool is for, pinned without naming it: the lint script passes, the tree is formatted. Which tool runs is a decision made in the file, and the file shows it.
+
+```ts
+// DELETE: the repository shows which tool it uses by using it
+expect(ci.jobs.test.steps.map((step) => step.uses)).toContain("oven-sh/setup-bun@v2");
+expect(pkg.scripts.lint).toMatch(/biome/);
+
+// DELETE: a rule of absence has no test, since the check names the tool it forbids
+expect(workflow).not.toContain("npm");
+
+// KEEP: the outcome the script exists for, whichever linter runs behind it
+expect(run("lint").status).toBe(0);
+```
 
 ## Deletions: census, not test
 

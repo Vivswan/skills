@@ -12,6 +12,8 @@ In `pyproject.toml`:
 [tool.ruff.lint]
 extend-select = ["C90", "PLR", "PLW", "RET", "PIE", "C4", "PERF", "ERA", "N", "ARG", "PTH", "RUF", "ANN", "D"]
 ignore = [
+  "C901",     # a threshold, run in its own pass below
+  "PLR09",    # the counts are thresholds too, in the same pass
   "PLR2004",  # a literal beside its comparison reads better than a one-use constant
   "D1",       # presence is the reviewer's call (a helper whose name says what it does carries none); ruff holds the shape
   "D202",     # the body starts after a blank line, so the docstring reads as its own paragraph
@@ -30,7 +32,26 @@ max-returns = 6
 convention = "google"
 ```
 
-`C901` and the `PLR09` counts are advisory: a threshold is a hint about readability, and a forced split can read worse. A threshold finding is split, or the known case is a scoped `per-file-ignores` entry here with its reason. A blocking violation is fixed, never silenced with `noqa`.
+`C901` and the `PLR09` counts warn: a threshold is a hint about readability, and a forced split can read worse. ruff has one severity: it fails the run on any finding and calls every finding an error.
+
+So the floor ignores the two, and a pass of their own selects them, exits 0, drops the summary line, and relabels each threshold finding. The floor's run comes last, so its exit is the block's:
+
+```bash
+ruff check src/ --select C901,PLR09 --output-format concise --exit-zero -q \
+  | sed -E '/:[0-9]+:[0-9]+: (C901|PLR09[0-9]{2}) /s/^/warning: /'
+ruff check src/
+```
+
+Under GitHub Actions the pass takes the `github` format, and the `sed` turns each threshold `::error` annotation into a `::warning`:
+
+```bash
+ruff check src/ --select C901,PLR09 --output-format github --exit-zero \
+  | sed -E '/^::error title=ruff \((C901|PLR09[0-9]{2})\)/s/^::error/::warning/'
+```
+
+Both filters match the two codes alone: ruff reports a syntax error in every pass, whatever the selection, and that line keeps its label and fails the floor's run.
+
+A threshold finding is split, or the known case is a scoped `per-file-ignores` entry here with its reason. The other rules block: a violation is fixed, never silenced with `noqa`.
 
 A rule whose fix would change behaviour goes off here in the `ignore` list with its reason, never inline. Without that exit, an agent re-implements a library's semantics to satisfy a lint.
 
