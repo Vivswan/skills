@@ -329,3 +329,9 @@ Include environment only when it matters: a version-specific parser bug names th
 **Example:** <the command or page as that reader would meet it>
 **What it costs:** <one line: a new flag, a slower path, a page to keep current>
 ```
+
+## Review Criteria
+
+- **PII in anything the change publishes:** the diff, the commit messages, and the PR title, body, and comments the review prompt carries.
+  - `references/redaction.md`, beside this page, is the definition: what counts, the substitutes that are never findings, and the facts about the repository that stay.
+  - A hit is blocking. Quote the string and where it sits.
