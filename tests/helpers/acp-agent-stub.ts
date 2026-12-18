@@ -13,6 +13,7 @@
 //   STUB_STEERS       one line per _session/steering request's text
 //   STUB_CWD_REPORT   git facts about the session's cwd and the CODEX_HOME seen, and a write into its toplevel (the copy-mode tests)
 //   STUB_ENV_REPORT   one JSON object: the CODEX_CONFIG the adapter was launched with, null when unset
+//   STUB_SESSION_REPORT  one JSON object: the additionalDirectories session/new carried, [] when absent
 //   STUB_PID_FILE     this process's pid, for the stall tests to confirm the kill
 //   STUB_EXIT         the exit status once the client hangs up (default 0)
 //   STUB_PERSIST_TRUST  persist codex's trust entry for the session (the git root of its cwd, and the cwd itself when that is a subdirectory) in the codex home's config.toml
@@ -317,6 +318,11 @@ function newSession(params: acp.NewSessionRequest): acp.NewSessionResponse {
   const report = env("STUB_CWD_REPORT");
   if (report !== undefined) reportCwd(params.cwd, report);
   if (env("STUB_PERSIST_TRUST") !== undefined) persistTrust(params.cwd);
+  const sessionReport = env("STUB_SESSION_REPORT");
+  if (sessionReport !== undefined) {
+    const additionalDirectories = params.additionalDirectories ?? [];
+    writeFileSync(sessionReport, JSON.stringify({ additionalDirectories }));
+  }
   const result: acp.NewSessionResponse = { sessionId: SESSION_ID };
   if (scenario.modes !== undefined && scenario.modes !== null) result.modes = scenario.modes;
   return result;

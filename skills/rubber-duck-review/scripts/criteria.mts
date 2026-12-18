@@ -18,7 +18,7 @@ import {
   utimesSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // --- Self-build: as source, bundle into <skill>/.build/ and run it; as the bundle, do nothing.
@@ -201,6 +201,9 @@ export interface Criteria {
 
   /** The page's real path, which the reviewer reads from any cwd, a snapshot copy included. */
   page: string;
+
+  /** The installed skill folder's own real path: the one directory a reviewer is granted for this page. */
+  dir: string;
 
   /** The skill came from the same source as this one, per the installer; only those ride in by default. */
   ours: boolean;
@@ -409,11 +412,26 @@ function installedCriteria(): Criteria[] {
     found.push({
       name,
       page: realpathSync(pagePath),
+      dir: realpathSync(join(SKILLS_ROOT, name)),
       ours,
       userOnly: userInvokeOnly(frontmatter, pagePath),
     });
   }
   return found;
+}
+
+/** The selected pages, each inside its own skill folder. A page that resolves elsewhere would need a grant past the
+ * skill, so it is refused, and an unselected one blocks nothing. */
+function insideTheirFolders(selected: Criteria[]): Criteria[] {
+  for (const { name, page, dir } of selected) {
+    const rel = relative(dir, page);
+    if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+      refuse(
+        `${name}: its SKILL.md resolves outside its skill folder (${page} is not under ${dir}), and a reviewer is granted that folder alone`,
+      );
+    }
+  }
+  return selected;
 }
 
 /** The criteria a launch appends: this collection's declaring skills that allow model invocation
@@ -424,7 +442,8 @@ export function selectCriteria(spec: string | null): Criteria[] {
   if (spec === "none") return [];
 
   const installed = installedCriteria();
-  if (spec === null) return installed.filter((criteria) => criteria.ours && !criteria.userOnly);
+  if (spec === null)
+    return insideTheirFolders(installed.filter((criteria) => criteria.ours && !criteria.userOnly));
 
   const chosen = spec.split(",");
   const declaring = installed.map((criteria) => criteria.name);
@@ -434,7 +453,7 @@ export function selectCriteria(spec: string | null): Criteria[] {
       `--criteria: ${unknown.join(", ")} declares no ## ${CRITERIA_HEADING}; the installed skills that do: ${declaring.join(", ")}`,
     );
   }
-  return installed.filter((criteria) => chosen.includes(criteria.name));
+  return insideTheirFolders(installed.filter((criteria) => chosen.includes(criteria.name)));
 }
 
 /** The block a launch appends to the prompt: the pages to read, never their text, so the prompt
@@ -451,4 +470,10 @@ export function withCriteria(prompt: string, criteria: Criteria[]): string {
   if (block === "") return prompt;
 
   return `${prompt.trimEnd()}\n\n${block}`;
+}
+
+/** The directories a reviewer must reach for the named pages: each page's skill directory, which holds the
+ * references/ a page may point at, once each. Empty under `--criteria none`. */
+export function skillDirs(criteria: Criteria[]): string[] {
+  return [...new Set(criteria.map(({ dir }) => dir))];
 }
