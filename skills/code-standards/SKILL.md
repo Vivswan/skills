@@ -189,6 +189,7 @@ Anything a human skims uses scannable structure: paragraphs of 1 to 3 sentences,
 - **Prefer a library over hand-rolling:**
   - Hand-rolled code, added, moved, touched, reused, or depended on, whose whole job a good library or a tool already in the repository does. The finding names the library and what it covers.
   - A change in a library-shaped category whose record (the brief, then the PR body or the landing report) names no library and no search.
+  - Not a finding: a library that needs a runtime or API the repository has dropped is no fit (`references/design.md`).
   - A skill's script copied into a repository, or a library finding that counts a transitive dependency or a library's private module as already in the repository.
 - **Comments carry only what the code cannot show:**
   - Comments that say what the code shows: what it does, its types, its control flow, its history, the alternatives.

@@ -91,7 +91,7 @@ A result is keyed by the artifact's commit once committed, and for a staged draf
 - If the user has already declined or reverted something in this thread, add a short `Already decided / out of scope` section so the reviewer does not keep re-raising it.
 - On a re-review, state which fixes were already applied so it focuses on what remains.
 
-`references/reviewer-prompt.md` owns the template, what each of its bullets asks the reviewer to look for, and the `## Companion review criteria` section the launcher appends. A review through a dedicated tool (step 1) never passes the launcher, so its prompt gets the same block pasted from `bun "<skill-dir>/scripts/run-review.mts" criteria`.
+`references/reviewer-prompt.md` owns the template, how the driver fills it, and the `## Companion review criteria` section the launcher appends. A review through a dedicated tool (step 1) never passes the launcher, so its prompt gets the same block pasted from `bun "<skill-dir>/scripts/run-review.mts" criteria`.
 
 ### 4. Run the reviewer
 

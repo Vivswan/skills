@@ -52,5 +52,5 @@ Production shape of one round:
   - Replied in one sentence and resolved.
   - The round's "Changes recommended" verdict held no merge.
 - **"add a regression test"** on a deletion with no behavior of its own: declined.
-  - The comment named no fact the test would pin that the source does not say (the `/rubber-duck-review` skill's standing test question), and the body's census is the proof.
+  - The comment named no fact the test would pin that the source does not say (the `/code-standards` skill's review criteria for tests), and the body's census is the proof.
   - Replied with the rule and resolved.

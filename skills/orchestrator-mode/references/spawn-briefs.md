@@ -127,7 +127,7 @@ Every brief includes:
 
     The lead writes the needle file once at session start, outside the repository (`/tmp/fleet-<sessionId>/pii-needles.txt`), and the brief names its path. A provenance comment naming real data on a fixture is a finding whose fix is a hand-written fixture.
 
-    The reviewer prompt in the `/rubber-duck-review` skill's `references/reviewer-prompt.md` carries the reading side of the same rule, which catches what a grep cannot (a quoted real configuration or log).
+    The `/pr-and-issue-discipline` skill's `## Review Criteria` carries the reading side of the same rule, which catches what a grep cannot (a quoted real configuration or log). A review the `/rubber-duck-review` skill's launcher runs reads it by default when both skills come from the same collection, and otherwise when `--criteria` names it.
 18. **The library check, in every builder brief that adds, moves, touches, reuses, or depends on a library-shaped category (parsers, fetchers, retry loops, and the rest of the list the `/code-standards` skill's `references/design.md` owns).** The lead fills it BEFORE spawning, in one of two forms:
 
     ```text
