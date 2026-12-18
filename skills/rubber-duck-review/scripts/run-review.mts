@@ -20,6 +20,7 @@
  *   a fact lives on a provider's page -> review rounds passed a header-case bug: every codex launch asks for its live web search, --network opens its shell
  *   codex trusts the copy's directory -> one trust table per review piled up in config.toml: the launcher removes its own on exit
  *   the template denies the shell network -> a codex with no web search tool never asks for it in the copy: the copy-mode prompt says how, by why the copy was taken
+ *   a named page outside the checkout -> copilot and claude could not read it unasked: each page's skill dir joins their readable dirs
  */
 
 import { spawn, spawnSync } from "node:child_process";
@@ -248,7 +249,7 @@ if (import.meta.main && (await ensureBuilt(import.meta.path))) process.exit();
 // Loaded below the guard: a static import is hoisted above it and would resolve on the source path.
 
 const { startAcpSession } = await import("./acp.mts");
-const { CriteriaError, companionBlock, selectCriteria, withCriteria } = await import(
+const { CriteriaError, companionBlock, selectCriteria, skillDirs, withCriteria } = await import(
   "./criteria.mts"
 );
 const { extractVerdict, isEnoent, isRecord, isTool } = await import("./verdict.mts");
@@ -259,23 +260,26 @@ const z = await import("zod/mini");
 type CliTool = Extract<Tool, "copilot">;
 type AcpTool = Exclude<Tool, "copilot">;
 
-/** The ACP adapter on PATH for each reviewer and the session mode a read-only review needs. */
-const ACP_REVIEWERS: Record<AcpTool, { adapter: string; mode: string }> = {
-  // read-only: commands ask before they run, a file edit asks, and a refusal ends the turn.
-  codex: { adapter: "codex-acp", mode: "read-only" },
-  // plan: the read-only tools run unasked, a write or a plan approval asks, and a refusal ends the turn.
-  claude: { adapter: "claude-agent-acp", mode: "plan" },
+/** The ACP adapter on PATH for each reviewer, the session mode a read-only review needs, and whether the named
+ * pages' skill dirs join the session as additional directories. */
+const ACP_REVIEWERS: Record<AcpTool, { adapter: string; mode: string; pageDirs: boolean }> = {
+  // read-only: a command or an edit asks and is refused, and its sandbox reads anywhere.
+  codex: { adapter: "codex-acp", mode: "read-only", pageDirs: false },
+  // plan: reads inside the session's directories run unasked, and anything that asks is refused.
+  claude: { adapter: "claude-agent-acp", mode: "plan", pageDirs: true },
 };
 
-/** The argv a CLI reviewer gets: the prompt, plain stdout, and a read-only tool allow-list. */
-const TOOL_ARGS: Record<CliTool, (prompt: string) => string[]> = {
-  // -p consumes the next argument, so the prompt must immediately follow it.
-  // -s strips the model/stats decoration so stdout is only the response.
-  // --available-tools is a visibility allow-list: view/rg/glob are the read
-  // tools; shell, write, MCP, web, and subagent tools are not even available.
-  // The deny flags stay as belt-and-braces (deny outranks every allow).
-  // copilot does not stream JSON, so its stdout is plain text.
-  copilot: (prompt) => [
+/**
+ * The argv a CLI reviewer gets. copilot's flags:
+ * - `-p` takes the next argument, so the prompt follows it at once, and `-s` strips the decoration from stdout.
+ * - `--available-tools` is a visibility allow-list of the read tools (view, rg, glob). The deny flags stay as
+ *   belt-and-braces, since a deny outranks every allow.
+ * - `--add-dir` opens each named page's skill dir: file access stops at the cwd and the temp dir, and `-p` has no
+ *   one to approve a read past them.
+ * - copilot streams no JSON, so its stdout is plain text.
+ */
+const TOOL_ARGS: Record<CliTool, (prompt: string, pageDirs: string[]) => string[]> = {
+  copilot: (prompt, pageDirs) => [
     "-p",
     prompt,
     "-s",
@@ -283,6 +287,7 @@ const TOOL_ARGS: Record<CliTool, (prompt: string) => string[]> = {
     "--deny-tool=write",
     "--deny-tool=shell",
     "--disable-builtin-mcps",
+    ...pageDirs.flatMap((dir) => ["--add-dir", dir]),
   ],
 };
 
@@ -539,8 +544,8 @@ interface Delivery {
   args: string[];
 }
 
-function argvDelivery(tool: CliTool, prompt: string): Delivery {
-  return { args: TOOL_ARGS[tool](prompt) };
+function argvDelivery(tool: CliTool, prompt: string, criteria: Criteria[]): Delivery {
+  return { args: TOOL_ARGS[tool](prompt, skillDirs(criteria)) };
 }
 
 /** The adapter's environment inside the copy: no GIT_* variable, and the one canonical CODEX_HOME, which the cleanup
@@ -1169,6 +1174,7 @@ function runAcpReviewer(
       adapter: ACP_REVIEWERS[tool].adapter,
       args: [],
       cwd: copyMode?.cwd,
+      additionalDirectories: ACP_REVIEWERS[tool].pageDirs ? skillDirs(rules.criteria) : [],
       env: adapterEnv(copyMode, rules.codexConfig),
       mode: ACP_REVIEWERS[tool].mode,
       prompt,
@@ -1638,8 +1644,8 @@ function ownPromptDir(promptFile: string): string | null {
 }
 
 /** How the CLI reviewer gets its prompt; an ACP reviewer gets it in the request and has no delivery. */
-function deliveryFor(tool: Tool, fullPrompt: string): Delivery | null {
-  return tool === "copilot" ? argvDelivery(tool, fullPrompt) : null;
+function deliveryFor(tool: Tool, fullPrompt: string, criteria: Criteria[]): Delivery | null {
+  return tool === "copilot" ? argvDelivery(tool, fullPrompt, criteria) : null;
 }
 
 /** The one sentence copy mode adds after the driver's prompt, by cause, so a codex with no web search tool still reaches a provider's page. */
@@ -1683,7 +1689,7 @@ function runInThisProcess(
   const reviewer: Reviewer = {
     tool,
     launch,
-    delivery: deliveryFor(tool, fullPrompt),
+    delivery: deliveryFor(tool, fullPrompt, rules.criteria),
     prompt: fullPrompt,
   };
   if (options.captureDir === null) return runForeground(reviewer, scratch, rules);

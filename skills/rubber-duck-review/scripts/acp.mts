@@ -202,6 +202,9 @@ export interface AcpSession {
   /** Where the adapter runs: the checkout, or the snapshot copy's twin of the cwd. */
   cwd: string | undefined;
 
+  /** The session's additional directories beside its cwd, absolute; empty sends none. */
+  additionalDirectories: string[];
+
   /** The adapter's environment; undefined inherits the launcher's. */
   env: NodeJS.ProcessEnv | undefined;
 
@@ -232,6 +235,7 @@ export interface AcpRun {
 type PermissionRequest = import("@agentclientprotocol/sdk").RequestPermissionRequest;
 type PermissionResponse = import("@agentclientprotocol/sdk").RequestPermissionResponse;
 type SessionNotification = import("@agentclientprotocol/sdk").SessionNotification;
+type NewSessionRequest = import("@agentclientprotocol/sdk").NewSessionRequest;
 type NewSessionResponse = import("@agentclientprotocol/sdk").NewSessionResponse;
 type PromptResponse = import("@agentclientprotocol/sdk").PromptResponse;
 
@@ -326,10 +330,14 @@ export function startAcpSession(session: AcpSession): AcpRun {
         protocolVersion: acp.PROTOCOL_VERSION,
         clientCapabilities: {},
       });
-      const opened = (await ctx.request(acp.methods.agent.session.new, {
-        cwd: session.cwd ?? process.cwd(),
-        mcpServers: [],
-      })) as NewSessionResponse;
+      const opening: NewSessionRequest = { cwd: session.cwd ?? process.cwd(), mcpServers: [] };
+      if (session.additionalDirectories.length > 0) {
+        opening.additionalDirectories = session.additionalDirectories;
+      }
+      const opened = (await ctx.request(
+        acp.methods.agent.session.new,
+        opening,
+      )) as NewSessionResponse;
       const modes = modeIds(opened);
       session.capture({ event: "session", sessionId: opened.sessionId, modes });
       if (!modes.includes(session.mode)) {

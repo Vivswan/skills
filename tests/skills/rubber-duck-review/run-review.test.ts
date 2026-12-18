@@ -406,10 +406,18 @@ const CLAUDE_SCENARIOS: Record<string, unknown> = {
 const FAKE_COPILOT = `#!/usr/bin/env bash
 violate() { echo "$*" >> "\${STUB_VIOLATIONS}"; }
 ro='-s --available-tools=view,rg,glob --deny-tool=write --deny-tool=shell --disable-builtin-mcps'
-if [ "$1" != "-p" ] || [ "$3 $4 $5 $6 $7" != "$ro" ] || [ "$#" -ne 7 ]; then
+if [ "$1" != "-p" ] || [ "$3 $4 $5 $6 $7" != "$ro" ] || [ "$#" -lt 7 ]; then
   violate "copilot argv: $*"; exit 64
 fi
 printf '%s' "$2" > "\${STUB_PROMPT_COPY}"
+# The rest is --add-dir pairs alone, each dir one line of STUB_ADD_DIRS.
+shift 7
+dirs=''
+while [ "$#" -gt 0 ]; do
+  if [ "$1" != "--add-dir" ] || [ "$#" -lt 2 ]; then violate "copilot argv tail: $*"; exit 64; fi
+  dirs+="$2"$'\\n'; shift 2
+done
+if [ -n "\${STUB_ADD_DIRS:-}" ]; then printf '%s' "$dirs" > "\${STUB_ADD_DIRS}"; fi
 case "\${STUB_MODE:-ok}" in
   ok) echo '${JSON.stringify(COPILOT_VERDICT)}';;
   fenced) printf '\\x60\\x60\\x60json\\n%s\\n\\x60\\x60\\x60\\n' '${JSON.stringify(COPILOT_VERDICT)}';;
@@ -2065,6 +2073,49 @@ describe("run-review.mts", () => {
     });
   });
 
+  test("a named page may sit outside the checkout, where copilot and claude read nothing unasked: each page's skill dir reaches copilot as one --add-dir and claude as a session/new additional directory, and --criteria none grants neither", () => {
+    const addDirs = join(binDir, "add-dirs");
+    const sessionReport = join(binDir, "session-report");
+    const env = { STUB_ADD_DIRS: addDirs, STUB_SESSION_REPORT: sessionReport };
+    const declaring = declaringSkills(SKILLS_ROOT);
+    const dirsOf = (skills: { name: string; page: string }[]) =>
+      skills.map((skill) => dirname(skill.page));
+    // The positive control: this checkout has declaring skills, so the default grants something.
+    expect(declaring.length).toBeGreaterThan(0);
+
+    const cases: { spec: string[]; dirs: string[] }[] = [
+      { spec: [], dirs: dirsOf(declaring) },
+      {
+        spec: ["--criteria", "code-standards"],
+        dirs: dirsOf(declaring.filter((s) => s.name === "code-standards")),
+      },
+      { spec: ["--criteria", "none"], dirs: [] },
+    ];
+
+    for (const { spec, dirs } of cases) {
+      const id = spec.join(" ") || "default";
+      rmSync(addDirs, { force: true });
+      const copilot = run(["copilot", promptFile(), ...spec], env);
+      expect(copilot.code, id).toBe(0);
+      expect(readFileSync(addDirs, "utf-8").split("\n").filter(Boolean), id).toEqual(dirs);
+
+      rmSync(sessionReport, { force: true });
+      const claude = run(["claude", promptFile(), ...spec], env);
+      expect(claude.code, id).toBe(0);
+      expect(JSON.parse(readFileSync(sessionReport, "utf-8")), id).toEqual({
+        additionalDirectories: dirs,
+      });
+
+      // codex's sandbox reads anywhere, so its session is granted nothing.
+      rmSync(sessionReport, { force: true });
+      const codex = run(["codex", promptFile(), ...spec], env);
+      expect(codex.code, id).toBe(0);
+      expect(JSON.parse(readFileSync(sessionReport, "utf-8")), id).toEqual({
+        additionalDirectories: [],
+      });
+    }
+  }, 30000);
+
   /** A scratch install: this skill copied whole under <base>/skills (the script finds its root
    * through its own real path), beside the siblings the case needs. The run uses the copy's script. */
   function scratchInstall(
@@ -2280,6 +2331,35 @@ describe("run-review.mts", () => {
     const homeRun = underHome.launch();
     expect(homeRun.code).toBe(0);
     expect(homeRun.report().criteria).toEqual(["alpha", "gamma"]);
+  }, 60000);
+
+  test("a SKILL.md that resolves outside its own skill folder is refused when named, since a reviewer is granted that folder alone, and blocks nothing when it is not", () => {
+    const base = realpathSync(temp.dir("run-review-escape-"));
+    const install = scratchInstall(
+      base,
+      "skills",
+      globalRecord(base, lockfile({ "rubber-duck-review": "x/y" })),
+    );
+    const page = "# Escape\n\n## Review Criteria\n\n- an escaping rule\n";
+    // One page points into the home a global install sits under, one at the skills root beside it.
+    writeFileSync(join(base, "criteria.md"), page);
+    writeFileSync(join(base, "skills", "shared.md"), page);
+    const escapes: [string, string][] = [
+      ["iota", join(base, "criteria.md")],
+      ["kappa", "../shared.md"],
+    ];
+    for (const [name, target] of escapes) {
+      mkdirSync(join(base, "skills", name));
+      symlinkSync(target, join(base, "skills", name, "SKILL.md"));
+      expectFailure(install.launch("--criteria", name), {
+        code: 2,
+        stderr: `${name}: its SKILL.md resolves outside its skill folder`,
+      });
+    }
+    // The positive control: a page inside its folder still launches beside them.
+    const alpha = install.launch("--criteria", "alpha");
+    expect(alpha.code).toBe(0);
+    expect(alpha.report().criteria).toEqual(["alpha"]);
   }, 60000);
 
   test("a record that does not parse or has no skills object, and a page whose frontmatter never closes, are usage errors naming the file, never a guess at the collection", () => {

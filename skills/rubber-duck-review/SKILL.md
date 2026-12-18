@@ -126,7 +126,7 @@ Where the harness sandbox refuses a Bash heredoc whose text contains git command
   - The web it has: plan mode's web search and fetch tools, where its settings let them run unasked.
   - One that asks is refused like any other request.
   - The trajectory shows the denial, and the review fails only when claude ends the turn on it.
-- **`copilot`:** runs `copilot -p <prompt> -s --available-tools=view,rg,glob --deny-tool=write --deny-tool=shell --disable-builtin-mcps`. Last-resort fallback, so prefer codex/claude. Its limits:
+- **`copilot`:** runs `copilot -p <prompt> -s --available-tools=view,rg,glob --deny-tool=write --deny-tool=shell --disable-builtin-mcps`, plus one `--add-dir` per companion page's skill directory. Last-resort fallback, so prefer codex/claude. Its limits:
   - The read-only tool allow-list lets it read and grep files, but it cannot shell out, write, reach MCP servers, or spawn subagents.
   - No shell means no `git diff` and no typecheck, so name the files to read.
   - It does not stream JSON, so there is no liveness signal, no trajectory in the report, and no tool-call check on its verdict. It has no schema flag, so only the prompt asks it for the JSON object.
