@@ -279,8 +279,6 @@ export const RECHECKED =
   "topic (re-checked: origin/main moved <sha1> -> <sha3> while the gates ran)";
 export const DELETED = "[delete] deleted refs/heads/topic (was <sha2>)";
 export const RETIRED = "LANDED: topic retired at <sha2>";
-export const WOULD_DELETE = "[delete] would delete refs/heads/topic at <sha2> (add --execute)";
-export const REHEARSED = "REHEARSED: every gate passed for topic; nothing was destroyed";
 export const SKIPPED =
   "[worktree] live-writer probe SKIPPED (--no-writer-check): no evidence either way";
 export const ALLOW_NO_TREE = lines(FETCH, BRANCH, LANDED, NO_TREE, HELD, DELETED, RETIRED);

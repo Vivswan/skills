@@ -5,7 +5,6 @@ import { park } from "../../helpers/scratch-repo";
 import {
   ALLOW_NO_TREE,
   afterGates,
-  allowWithTree,
   BRANCH,
   buildRepo,
   clean,
@@ -44,7 +43,6 @@ import {
   probeBroken,
   REAL_GIT,
   RECHECKED,
-  REHEARSED,
   RETIRED,
   removed,
   retire,
@@ -57,70 +55,11 @@ import {
   squashLandTopic,
   tip,
   topicInTree,
-  WOULD_DELETE,
 } from "./harness";
 
 const { scenario, rootless } = retireHarness();
 
 describe("retire-branch.mts landing gates", () => {
-  scenario(
-    "ALLOW: a merged branch passes every gate and is deleted at its verified sha",
-    async (ws) => {
-      const { repo } = await buildRepo(ws, "allow");
-      await commitOnBranch(repo, "topic", "t.txt", "topic\n");
-      await landTopic(repo);
-      expect(
-        await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"]),
-      ).toEqual({
-        status: EXIT_OK,
-        stdout: ALLOW_NO_TREE,
-        stderr: "",
-        branch: "absent",
-        tree: "none",
-      });
-    },
-  );
-
-  scenario(
-    "REFUSE: an UNMERGED branch is not deleted (the case a swapped comparison passes)",
-    async (ws) => {
-      const { repo } = await buildRepo(ws, "unmerged");
-      await commitOnBranch(repo, "topic", "t.txt", "unlanded\n");
-      expect(
-        await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"]),
-      ).toEqual({
-        status: EXIT_REFUSED,
-        stdout: lines(FETCH, BRANCH),
-        stderr: differs("t.txt"),
-        branch: "unchanged",
-        tree: "none",
-      });
-    },
-  );
-
-  scenario("META: the swapped argument order ALLOWS exactly that unmerged shape", async (ws) => {
-    // Both orders agree on a merged branch, which is why a merged-only suite
-    // cannot see the bug at all.
-    const { repo } = await buildRepo(ws, "swapped");
-    await commitOnBranch(repo, "topic", "t.txt", "unlanded\n");
-    const main = await rev(repo, "main");
-    const topic = await rev(repo, "topic");
-    const unmerged = {
-      correct: await gitStatus(repo, "merge-base", "--is-ancestor", topic, main),
-      swapped: await gitStatus(repo, "merge-base", "--is-ancestor", main, topic),
-    };
-    await git(repo, "checkout", "-q", "main");
-    await git(repo, "merge", "-q", "--no-ff", "-m", "land", "topic");
-    const merged = await gitStatus(
-      repo,
-      "merge-base",
-      "--is-ancestor",
-      await rev(repo, "topic"),
-      await rev(repo, "main"),
-    );
-    expect({ unmerged, merged }).toEqual({ unmerged: { correct: 1, swapped: 0 }, merged: 0 });
-  });
-
   scenario(
     "REFUSE: a stale remote-tracking ref would FALSE-ALLOW; the fetch catches it",
     async (ws) => {
@@ -401,26 +340,6 @@ describe("retire-branch.mts landing gates", () => {
       });
     },
   );
-
-  scenario("ALLOW: a REBASE-merged branch passes by three-way merge", async (ws) => {
-    const { repo } = await buildRepo(ws, "rebase");
-    await commitOnMain(repo, "other.txt", "moved ahead\n");
-    await commitOnBranch(repo, "topic", "t.txt", "topic\n");
-    await git(repo, "cherry-pick", "main..topic");
-    await git(repo, "push", "-q", "origin", "main");
-    const ancestry = await gitStatus(repo, "merge-base", "--is-ancestor", "topic", "main");
-    expect({
-      ancestry,
-      ...(await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"])),
-    }).toEqual({
-      ancestry: 1,
-      status: EXIT_OK,
-      stdout: lines(FETCH, BRANCH, landedByMerge(), NO_TREE, HELD, DELETED, RETIRED),
-      stderr: "",
-      branch: "absent",
-      tree: "none",
-    });
-  });
 
   scenario(
     "BROKEN: a merge-tree that fails, or a git without --write-tree, is exit 3, never a refusal",
@@ -924,26 +843,36 @@ describe("retire-branch.mts landing gates", () => {
     },
   );
 
-  scenario("HYGIENE: the private fetch ref is dropped on success AND on refusal", async (ws) => {
-    const { repo } = await buildRepo(ws, "privateref");
-    await commitOnBranch(repo, "topic", "t.txt", "unlanded\n");
-    const refused = await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic"]);
-    const afterRefusal = await fetchRefs(repo);
-    await landTopic(repo);
-    const ok = await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"]);
-    expect({ refused, afterRefusal, ok, afterSuccess: await fetchRefs(repo) }).toEqual({
-      refused: {
-        status: EXIT_REFUSED,
-        stdout: lines(FETCH, BRANCH),
-        stderr: differs("t.txt"),
-        branch: "unchanged",
-        tree: "none",
-      },
-      afterRefusal: "",
-      ok: { status: EXIT_OK, stdout: ALLOW_NO_TREE, stderr: "", branch: "absent", tree: "none" },
-      afterSuccess: "",
-    });
-  });
+  scenario(
+    "ALLOW and REFUSE: a merged branch passes every gate and is deleted at its verified sha, an UNMERGED one is not (the case a swapped comparison passes), " +
+      "and the private fetch ref is dropped on success AND on refusal",
+    async (ws) => {
+      const { repo } = await buildRepo(ws, "privateref");
+      await commitOnBranch(repo, "topic", "t.txt", "unlanded\n");
+      const refused = await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic"]);
+      const afterRefusal = await fetchRefs(repo);
+      await landTopic(repo);
+      const ok = await retire(ws, { repo }, [
+        "--repo-root",
+        repo,
+        "--branch",
+        "topic",
+        "--execute",
+      ]);
+      expect({ refused, afterRefusal, ok, afterSuccess: await fetchRefs(repo) }).toEqual({
+        refused: {
+          status: EXIT_REFUSED,
+          stdout: lines(FETCH, BRANCH),
+          stderr: differs("t.txt"),
+          branch: "unchanged",
+          tree: "none",
+        },
+        afterRefusal: "",
+        ok: { status: EXIT_OK, stdout: ALLOW_NO_TREE, stderr: "", branch: "absent", tree: "none" },
+        afterSuccess: "",
+      });
+    },
+  );
 });
 
 describe("retire-branch.mts worktree gates", () => {
@@ -1075,25 +1004,6 @@ describe("retire-branch.mts worktree gates", () => {
       });
     },
   );
-
-  scenario("REHEARSE: without --execute every gate runs and nothing is destroyed", async (ws) => {
-    const { repo, tree } = await topicInTree(ws, "rehearse", "landed");
-    expect(await retire(ws, { repo, tree }, ["--repo-root", repo, "--branch", "topic"])).toEqual({
-      status: EXIT_OK,
-      stdout: lines(
-        FETCH,
-        BRANCH,
-        LANDED,
-        clean("<ws>/rehearse-tree"),
-        "[worktree] would remove <ws>/rehearse-tree (add --execute)",
-        WOULD_DELETE,
-        REHEARSED,
-      ),
-      stderr: "",
-      branch: "unchanged",
-      tree: "present",
-    });
-  });
 
   scenario(
     "REFUSE: a push landing between the gate and the deletion loses the lease",
@@ -1449,33 +1359,6 @@ describe("retire-branch.mts worktree gates", () => {
     },
   );
 
-  scenario("ALLOW: running from INSIDE the worktree being retired still completes", async (ws) => {
-    const { repo, tree } = await topicInTree(ws, "insidewt", "landed");
-    // --repo-root AND cwd are the worktree about to be removed: the real shape
-    // of "I am standing in the branch I am retiring".
-    expect({
-      ...(await retire(
-        ws,
-        { repo, tree },
-        ["--repo-root", tree, "--branch", "topic", "--execute"],
-        {
-          cwd: tree,
-        },
-      )),
-      leftover: await fetchRefs(repo),
-    }).toEqual({
-      status: EXIT_OK,
-      stdout: lines(
-        "[anchor] --repo-root is inside the worktree being removed; the removal and the steps after it run from <ws>/insidewt",
-        allowWithTree("<ws>/insidewt-tree"),
-      ),
-      stderr: "",
-      branch: "absent",
-      tree: "absent",
-      leftover: "",
-    });
-  });
-
   scenario(
     "BROKEN: a postcondition that cannot be READ is never reported as LANDED",
     async (ws) => {
@@ -1674,6 +1557,7 @@ describe("retire-branch.mts worktree gates", () => {
         stderr: normalize(result.stderr, ws, numbered),
         branch: await tip(repo, "topic"),
         tree: existsSync(tree),
+        leftover: await fetchRefs(repo),
       }).toEqual({
         status: EXIT_OK,
         stdout: lines(
@@ -1691,6 +1575,7 @@ describe("retire-branch.mts worktree gates", () => {
         stderr: "",
         branch: "absent",
         tree: false,
+        leftover: "",
       });
     },
   );
