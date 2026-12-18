@@ -155,7 +155,8 @@ For every form:
 
 - **The opening blocks:**
   - **Blocks show, prose tells.** The opening blocks are the flow as it ran and a real capture, complete enough to stand alone, each only when the change moved it.
-  - **A capture is an actual command with its actual output,** or for a page or a config the lines as `sed -n` prints them.
+  - **A capture is an actual command with its actual output,** or for a config the lines as `sed -n` prints them.
+  - **A page change is shown, never dumped,** since a fence holds machine text (the `/working-text` skill): pick what shows this change at a glance and reads clean. The specimens closing [`references/shape-before-after.md`](references/shape-before-after.md) are four PRs that did.
   - **Never manufacture output,** or add a block only to satisfy a format.
   - **Where nothing runs,** the block is a diagram, a table, or the contract shape itself.
   - **The measured shape's `## Problem` is the one prose opening.**
@@ -269,7 +270,7 @@ Over the cap means cut, not justify. Move detail down into part two, which has r
 Publishing over the cap is the user's call. What usually drifts:
 
 - **Every claim still true.**
-  - The opening blocks are still accurate: the After flow and the After capture are the code, the page, or the config, as it is now.
+  - The opening blocks are still accurate: the After blocks are the code, the page, or the config, as it is now.
   - The Proof and Results numbers are the final run's.
   - Every file named as current still exists under that name.
 - **A moved facet left out, or an unmoved one shown.**

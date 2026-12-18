@@ -10,7 +10,7 @@ Use it when something runs and its output or its flow moved. The filled example 
 step -> step -> step
 ```
 
-<!-- the real capture, complete enough to stand alone, only when it changed: a command and its output, or, for a page or a config, the lines as sed -n prints them -->
+<!-- the real capture, complete enough to stand alone, only when it changed: a command and its output, or, for a config, the lines as sed -n prints them. A page change is shown, never dumped: whatever reads best, a table, a flow, or the changed sentence quoted -->
 
 ```text
 $ command
@@ -124,3 +124,21 @@ END_COMMIT_OVERRIDE
 ````
 
 The block closing the details section is the commit-override rule at work ([`release-please.md`](release-please.md)): this specimen's merge carries two breaks, so one `BREAKING CHANGE` footer lists them on two lines.
+
+## Specimens: a page change
+
+A page prints nothing itself, so show whatever fits the change. When the page changes what a tool prints, the tool's real output belongs too.
+
+Four PRs from this repository, each fitting a different kind of change:
+
+- **One sentence** ([#533]): the sentence as it was and as it is.
+- **A rule across several pages** ([#525]): a flow, a table of each change with its page, and one sentence quoted.
+- **What a page tells a tool to print** ([#523]): the flow, a table of each page's change, and one real output line.
+- **A page cut down and reorganized** ([#534]): its size before and after, and where each rule moved.
+
+They are specimens, not a menu: pick by the change in front of you.
+
+[#533]: https://github.com/Vivswan/skills/pull/533
+[#525]: https://github.com/Vivswan/skills/pull/525
+[#523]: https://github.com/Vivswan/skills/pull/523
+[#534]: https://github.com/Vivswan/skills/pull/534

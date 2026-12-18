@@ -12,7 +12,7 @@ before: step -> step
 after:  step -> new step -> step
 ```
 
-<!-- the real capture of the new capability, complete enough to stand alone: a command and its output, or, for a page or a config, the lines as sed -n prints them -->
+<!-- the real capture of the new capability, complete enough to stand alone: a command and its output, or, for a config, the lines as sed -n prints them. A page change is shown, never dumped: whatever reads best, a table, a flow, or the new sentence quoted -->
 
 ```text
 $ command
