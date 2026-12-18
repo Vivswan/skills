@@ -52,7 +52,7 @@ The `--pr` form needs gh 2.97 or later: its raw reads ask gh for escape sequence
 The needle file carries:
 
 - **The author's real identifiers**, one per line, every spelling the author has published under: the name, employer, login, username, email, and machine name.
-- **The provenance phrases** a real-data fixture carries: the words that say a figure was measured or recorded from a real session or log. The `/orchestrator-mode` skill's `references/fleet-monitor.md` lists the two literal strings, at `skills/orchestrator-mode/references/fleet-monitor.md` in this repository for an installation of this skill alone.
+- **The provenance phrases** a real-data fixture carries: the words that say a figure was measured or recorded from a real session or log. The `/orchestrator-mode` skill's `references/under-either-gate.md`, PII at Every Report and Landing, lists the two literal strings, at `skills/orchestrator-mode/references/under-either-gate.md` in this repository for an installation of this skill alone.
 
 `--fixture` names a real-data fixture the PR replaces, one flag per replaced fixture, and is left out otherwise. Each old file at the merge base adds every full-precision ratio and 4+ digit integer to the needles, and each whole new file at the head is read, so an old figure cannot ride into the new fixture, the body, or a comment.
 
@@ -115,6 +115,24 @@ Between rounds, never poll. Where the `/watch-github` skill is installed, the PR
 - **Local runs before a push are targeted.**
   - The typecheck, where the language has one, plus the tests the change and its proof touch, with an explicit timeout on a long run, and a process stopped by the PID you spawned, never by pattern.
   - The full suite and the lint-plus-build sweep are CI's to judge, never run locally when CI runs them anyway.
+- **A push waits for its commit.** A push chained with `;` ran after its commit had failed, and GitHub closed the PR as empty, so a topic push is chained with `&&` behind the commit and the targeted runs, and runs only when HEAD holds a commit the base lacks.
+
+  ```bash
+  bun install --frozen-lockfile && bun run hooks \
+    && git commit -m "<subject>" && <the targeted runs> \
+    && test "$(git rev-list --count <base-remote>/<base>..HEAD)" -ge 1 \
+    && git push -u origin <branch>
+  ```
+
+  - **The first line** is this repository's install and hook setup, idempotent, and a consumer substitutes its own: a worktree recreated without `node_modules` fails the hook's typecheck otherwise, and a failed install stops the chain before the commit.
+  - **The count** reads empty when the base ref does not resolve, so `test` fails and nothing is pushed, where comparing two `rev-parse` outputs would have passed.
+  - **The landing itself**, a merge or a direct push to the mainline, stays the separate exit-conditioned command Who Merges defines: the `&&` above hangs on exit codes that are verdicts, the commit's and the runs', never on a gate's log.
+
+  A PR GitHub closed as empty is reopened once the real commit is pushed, by its own command after the chain has succeeded, and never replaced by a new PR:
+
+  ```bash
+  gh pr reopen <n>
+  ```
 - **The pre-commit hook is a check-only gate:** what it may and may not do is the `/code-standards` skill's "Hooks check, never commit" standard.
 - **CI tiers.** A repository keeps three:
   - pre-commit: static checks
