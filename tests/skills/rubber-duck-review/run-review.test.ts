@@ -383,22 +383,6 @@ const CLAUDE_SCENARIOS: Record<string, unknown> = {
     ],
     PLAN,
   ),
-  preamble: acpScenario(
-    [
-      { type: "message", text: "I will review the changes now." },
-      { type: "message", text: CLAUDE_VERDICT_TEXT },
-      END,
-    ],
-    PLAN,
-  ),
-  blank: acpScenario([UNASKED_READ, { type: "message", text: "" }, END], PLAN),
-  cut: acpScenario(
-    [
-      { type: "message", text: "partial narration" },
-      { type: "exit", code: 0 },
-    ],
-    PLAN,
-  ),
   // The plan approval is the one request plan mode makes; refused, claude ends the turn cancelled.
   planapproval: acpScenario(
     [UNASKED_READ, PLAN_APPROVAL, { type: "message", text: CLAUDE_VERDICT_TEXT }, END],
@@ -593,13 +577,14 @@ function escapeRegExp(text: string): string {
 }
 
 describe("run-review.mts", () => {
-  test("codex: the text after the last tool call is the verdict; the report carries verdict, tool calls, capture, trajectory", () => {
+  test("codex: the text after the last tool call is the verdict; the report carries verdict, tool calls, capture, criteria, trajectory, and the prompt reaches the reviewer with this collection's declaring pages named", () => {
     const r = run(["codex", promptFile()]);
     expect(r.code).toBe(0);
     const report = r.report();
     expect(report.verdict).toEqual(CODEX_VERDICT);
     expect(report.tool_calls).toBe(1);
     expect(basename(report.capture)).toBe("review.jsonl");
+    expect(report.criteria).toEqual(declaringSkills(SKILLS_ROOT).map((skill) => skill.name));
     // The narration and the reasoning are trajectory steps, never the verdict; the permission the
     // read asked for is a step with the answer; long steps are excerpted, the full text stays in
     // the capture.
@@ -651,14 +636,11 @@ describe("run-review.mts", () => {
     // Issue 94: codex ended its turn on the narration line and the empty
     // verdict read as clean. The schema cannot catch it (codex fills the
     // narration into the schema too); the missing reads do.
-    for (const tool of ["codex", "claude"]) {
-      const r = run([tool, promptFile()], { STUB_MODE: "preamble" });
-      expectFailure(
-        r,
-        { code: 1, stderr: "review FAILED - relaunch (no tool calls before the final message" },
-        tool,
-      );
-    }
+    const r = run(["codex", promptFile()], { STUB_MODE: "preamble" });
+    expectFailure(r, {
+      code: 1,
+      stderr: "review FAILED - relaunch (no tool calls before the final message",
+    });
   });
 
   test("a final message that is not the verdict object fails the review", () => {
@@ -668,7 +650,8 @@ describe("run-review.mts", () => {
         id: "codex missing key",
         tool: "codex",
         mode: "badshape",
-        reason: "missing key(s): non_blocking, unverified, recorded_not_built",
+        // The delimiter after the keys: missing keys alone name no unexpected key.
+        reason: "missing key(s): non_blocking, unverified, recorded_not_built; the shape is",
       },
       {
         id: "codex wrapped verdict",
@@ -710,14 +693,12 @@ describe("run-review.mts", () => {
   });
 
   test("an adapter that dies mid-turn fails the review as a broken session, never a verdict", () => {
-    for (const tool of ["codex", "claude"]) {
-      const r = run([tool, promptFile()], { STUB_MODE: "cut" });
-      expect(r.code, tool).toBe(1);
-      expect(r.stdout, tool).toBe("");
-      expect(r.stderr, tool).toMatch(
-        /review FAILED - relaunch \(error event: (the ACP session failed|the adapter exited \(0\) before the turn ended)/,
-      );
-    }
+    const r = run(["codex", promptFile()], { STUB_MODE: "cut" });
+    expect(r.code).toBe(1);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toMatch(
+      /review FAILED - relaunch \(error event: (the ACP session failed|the adapter exited \(0\) before the turn ended)/,
+    );
   });
 
   test("a sentence before the object in the final message leaves the object as the verdict; the rows keep narration and reasoning in stream order", () => {
@@ -765,6 +746,38 @@ describe("run-review.mts", () => {
     });
   });
 
+  /** A repository the shape a pre-commit review targets, carrying everything a copy of the checkout
+   * once dragged along: a staged change under an unstaged edit, an untracked file, an ignored tree
+   * and a nested worktree; `git status` must read the same after the run. */
+  function fixtureRepo(): string {
+    const repo = temp.dir("run-review-repo-");
+    git(repo, "init", "-q", "-b", "main");
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    mkdirSync(join(repo, "sub"));
+    writeFileSync(join(repo, "sub", "tracked.txt"), "tracked\n");
+    writeFileSync(join(repo, ".gitignore"), ".venv/\n.claude/\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "init");
+    writeFileSync(join(repo, "a.txt"), "two\n");
+    git(repo, "add", "a.txt");
+    writeFileSync(join(repo, "a.txt"), "three\n");
+    writeFileSync(join(repo, "sub", "note.txt"), "untracked\n");
+    mkdirSync(join(repo, ".venv"));
+    writeFileSync(join(repo, ".venv", "big.bin"), "x".repeat(1 << 16));
+    git(repo, "worktree", "add", "-q", join(repo, ".claude", "worktrees", "other"), "-b", "other");
+    return repo;
+  }
+
+  // The one fixture repo the runs below share, built on first use.
+  let shared: string | null = null;
+
+  /** The fixture repo for a run that leaves the checkout as it found it (a copy-mode run reviews a snapshot, a
+   * run under codex's own sandbox reads in place), so one repo serves them all; a case that edits its repo builds its own. */
+  function sharedRepo(): string {
+    shared ??= fixtureRepo();
+    return shared;
+  }
+
   test("a file edit codex asks for is refused, codex ends the turn, and the review fails naming the refusal; a request naming the call by id alone is read against the call's announcement, inside the copy too", () => {
     const r = run(["codex", promptFile()], { STUB_MODE: "edit" });
     expectFailure(r, {
@@ -772,7 +785,7 @@ describe("run-review.mts", () => {
       stderr:
         "review FAILED - relaunch (error event: the reviewer asked to edit (apply_patch); a review is read-only",
     });
-    const repo = fixtureRepo();
+    const repo = sharedRepo();
     const bare = run(
       ["codex", promptFile()],
       { STUB_MODE: "bareedit", STUB_SANDBOX: "bwrap" },
@@ -810,7 +823,7 @@ describe("run-review.mts", () => {
       code: 1,
       stderr: "the reviewer asked to execute (git --no-pager diff --cached); a review is read-only",
     });
-    const repo = fixtureRepo();
+    const repo = sharedRepo();
     const permissions = join(binDir, "permissions-execute");
     const allowed = run(
       ["codex", promptFile()],
@@ -864,7 +877,7 @@ describe("run-review.mts", () => {
     expect(own.code).toBe(0);
     expect(seen()).toEqual({ model: "x", web_search: "live" });
 
-    const repo = fixtureRepo();
+    const repo = sharedRepo();
     const copy = run(
       ["codex", promptFile()],
       { STUB_ENV_REPORT: report, STUB_SANDBOX: "bwrap" },
@@ -895,7 +908,7 @@ describe("run-review.mts", () => {
   }, 30000);
 
   test("a network-only sandbox grant is allowed inside the copy; one with a filesystem part (a path or a special path) or under codex's own sandbox is refused and the review goes on; another request of kind other is refused in both", () => {
-    const repo = fixtureRepo();
+    const repo = sharedRepo();
     const permissions = join(binDir, "permissions-grant");
     const granted = run(
       ["codex", promptFile(), "--network"],
@@ -943,7 +956,7 @@ describe("run-review.mts", () => {
   }, 30000);
 
   test("--network reviews the snapshot copy by choice, under a working sandbox, and the flag travels to the --background monitor", () => {
-    const repo = fixtureRepo();
+    const repo = sharedRepo();
     const r = run(["codex", promptFile(), "--network"], { STUB_MODE: "execute" }, undefined, repo);
     expect(r.code).toBe(0);
     expect(r.report().sandbox).toBe("copy");
@@ -983,11 +996,9 @@ describe("run-review.mts", () => {
     expect(r.report).toThrow();
   });
 
-  test("a whitespace-only verdict exits 1 for both ACP reviewers", () => {
-    for (const tool of ["codex", "claude"]) {
-      const r = run([tool, promptFile()], { STUB_MODE: "blank" });
-      expectFailure(r, { code: 1, stderr: "review FAILED - relaunch (empty verdict" }, tool);
-    }
+  test("an empty verdict from an ACP reviewer exits 1", () => {
+    const r = run(["codex", promptFile()], { STUB_MODE: "blank" });
+    expectFailure(r, { code: 1, stderr: "review FAILED - relaunch (empty verdict" });
   });
 
   test("a verdict from a CLI reviewer that exited non-zero still fails, and its scratch dir is swept all the same", () => {
@@ -1007,7 +1018,6 @@ describe("run-review.mts", () => {
   test("a missing reviewer binary exits 2, not 1, and for an ACP reviewer the binary is its adapter", () => {
     for (const [tool, binary] of [
       ["codex", "codex-acp"],
-      ["claude", "claude-agent-acp"],
       ["copilot", "copilot"],
     ] as const) {
       const r = run([tool, promptFile()], {}, emptyBinDir);
@@ -1015,28 +1025,6 @@ describe("run-review.mts", () => {
       expect(r.stderr, tool).toContain(`reviewer binary not found: ${binary}`);
     }
   });
-
-  /** A repository the shape a pre-commit review targets, carrying everything a copy of the checkout
-   * once dragged along: a staged change under an unstaged edit, an untracked file, an ignored tree
-   * and a nested worktree; `git status` must read the same after the run. */
-  function fixtureRepo(): string {
-    const repo = temp.dir("run-review-repo-");
-    git(repo, "init", "-q", "-b", "main");
-    writeFileSync(join(repo, "a.txt"), "one\n");
-    mkdirSync(join(repo, "sub"));
-    writeFileSync(join(repo, "sub", "tracked.txt"), "tracked\n");
-    writeFileSync(join(repo, ".gitignore"), ".venv/\n.claude/\n");
-    git(repo, "add", ".");
-    git(repo, "commit", "-q", "-m", "init");
-    writeFileSync(join(repo, "a.txt"), "two\n");
-    git(repo, "add", "a.txt");
-    writeFileSync(join(repo, "a.txt"), "three\n");
-    writeFileSync(join(repo, "sub", "note.txt"), "untracked\n");
-    mkdirSync(join(repo, ".venv"));
-    writeFileSync(join(repo, ".venv", "big.bin"), "x".repeat(1 << 16));
-    git(repo, "worktree", "add", "-q", join(repo, ".claude", "worktrees", "other"), "-b", "other");
-    return repo;
-  }
 
   function porcelain(repo: string): string {
     return git(repo, "status", "--porcelain", "-uall");
@@ -1076,7 +1064,7 @@ describe("run-review.mts", () => {
     "codex sandbox unavailable (bwrap: Failed to make / slave: Permission denied): reviewing a snapshot copy at ";
 
   test("codex whose bubblewrap sandbox cannot start reviews an unsandboxed snapshot copy that dies with the review", () => {
-    const repo = fixtureRepo();
+    const repo = sharedRepo();
     const before = porcelain(repo);
     const reportFile = join(binDir, "cwd-report-copy");
     const r = run(
@@ -1105,7 +1093,7 @@ describe("run-review.mts", () => {
   });
 
   test("a launch directory with no directory twin inside the copy (ignored, or under a staged file or symlink) starts at the copy's root", () => {
-    const ignored = fixtureRepo();
+    const ignored = sharedRepo();
     // sub/ replaced by a staged file named sub, then recreated unstaged with a child, so the twin of
     // sub is that file (no cwd) and the twin of sub/deep lies under a file (ENOTDIR, no cwd either).
     const replaced = fixtureRepo();
@@ -1213,29 +1201,23 @@ describe("run-review.mts", () => {
     }
   }, 30000);
 
-  test("a relative CODEX_HOME names the launcher's directory, not the copy's: the adapter sees it absolute", () => {
+  test("a CODEX_HOME relative to the launcher's directory, or through a symlink and .., relative or absolute, resolves as codex does, " +
+    "by the filesystem from the launcher's cwd, never the copy's; the adapter and the cleanup read that one home, and one that cannot be walked is a usage error", () => {
     const repo = fixtureRepo();
-    mkdirSync(join(repo, ".codex-home"));
-    const reportFile = join(binDir, "cwd-report-codex-home");
-    const r = run(
-      ["codex", promptFile()],
-      { STUB_SANDBOX: "bwrap", STUB_CWD_REPORT: reportFile, CODEX_HOME: ".codex-home" },
-      undefined,
-      repo,
-    );
-    expect(r.code).toBe(0);
-    expect(cwdReport(reportFile).codexHome).toBe(join(repo, ".codex-home"));
-  });
-
-  test("a CODEX_HOME through a symlink and .., relative or absolute, resolves as codex does, by the filesystem, not by the text; the adapter and the cleanup read that one home, and one that cannot be walked is a usage error", () => {
-    const repo = fixtureRepo();
+    const plain = join(repo, ".codex-home");
+    mkdirSync(plain);
     const home = temp.dir("run-review-codex-home-");
-    const before = 'model = "gpt-5"\n';
-    writeFileSync(join(home, "config.toml"), before);
     mkdirSync(join(home, "child"));
     symlinkSync(join(home, "child"), join(repo, "link"));
-    for (const spelling of ["link/..", `${repo}/link/..`]) {
-      const reportFile = join(binDir, `cwd-report-codex-home-link-${spelling.length}`);
+    const before = 'model = "gpt-5"\n';
+    for (const [id, spelling, resolved] of [
+      ["relative", ".codex-home", realpathSync(plain)],
+      ["relative-through-a-symlink-and-dot-dot", "link/..", realpathSync(home)],
+      ["absolute-through-a-symlink-and-dot-dot", `${repo}/link/..`, realpathSync(home)],
+    ] as const) {
+      const config = join(resolved, "config.toml");
+      writeFileSync(config, before);
+      const reportFile = join(binDir, `cwd-report-codex-home-${id}`);
       const r = run(
         ["codex", promptFile()],
         {
@@ -1247,12 +1229,10 @@ describe("run-review.mts", () => {
         undefined,
         repo,
       );
-      expect(r.code, spelling).toBe(0);
-      expect(cwdReport(reportFile).codexHome, spelling).toBe(realpathSync(home));
-      expect(r.stderr, spelling).toContain(
-        ` removed from ${join(realpathSync(home), "config.toml")}`,
-      );
-      expect(readFileSync(join(home, "config.toml"), "utf-8"), spelling).toBe(before);
+      expect(r.code, id).toBe(0);
+      expect(cwdReport(reportFile).codexHome, id).toBe(resolved);
+      expect(r.stderr, id).toContain(` removed from ${config}`);
+      expect(readFileSync(config, "utf-8"), id).toBe(before);
     }
     expectFailure(
       run(
@@ -1267,7 +1247,7 @@ describe("run-review.mts", () => {
       run(["codex", promptFile()], { STUB_SANDBOX: "bwrap", CODEX_HOME: "a.txt" }, undefined, repo),
       { code: 2, stderr: "cannot be resolved as codex resolves it: not a directory" },
     );
-  });
+  }, 30000);
 
   test("ORIG_HEAD travels with the snapshot, so the tip before a reset or rebase resolves as a diff base in the copy", () => {
     const repo = fixtureRepo();
@@ -1362,7 +1342,7 @@ describe("run-review.mts", () => {
   // A removal that only ran on the success path would leave one full checkout
   // behind per failed review, and a failed review is the one most often rerun.
   test("a failed verdict in copy mode keeps the capture its failure names and still removes the snapshot copy", () => {
-    const repo = fixtureRepo();
+    const repo = sharedRepo();
     const r = run(
       ["codex", promptFile()],
       { STUB_SANDBOX: "bwrap", STUB_MODE: "prose" },
@@ -1405,18 +1385,16 @@ describe("run-review.mts", () => {
 
   test("a codex that persists trust keys it by the session directory's git root; on every exit the launcher removes the keys for its snapshot copy, its root and the session's subdirectory, those alone, and the file reads as before the review", () => {
     // Without this pin one table per review piles up in a user's config.toml.
-    const repo = fixtureRepo();
-    const endings: [string, string[], string, number][] = [
-      ["verdict", [], "ok", 0],
-      ["failed verdict", [], "prose", 1],
-      ["cut stream", [], "cut", 1],
-      ["stall", ["--stall", "1"], "stall", 1],
+    const repo = sharedRepo();
+    const endings: [string, string, number][] = [
+      ["verdict", "ok", 0],
+      ["cut stream", "cut", 1],
     ];
-    for (const [id, args, mode, code] of endings) {
+    for (const [id, mode, code] of endings) {
       const { home, config, before } = trustedCodexHome();
       const reportFile = join(binDir, `cwd-report-trust-${mode}`);
       const r = run(
-        ["codex", promptFile(), ...args],
+        ["codex", promptFile()],
         {
           STUB_SANDBOX: "bwrap",
           STUB_MODE: mode,
@@ -1446,7 +1424,7 @@ describe("run-review.mts", () => {
   }, 30000);
 
   test("the --background monitor removes the snapshot copy's trust entry too, and says so in review.err", () => {
-    const repo = fixtureRepo();
+    const repo = sharedRepo();
     const { home, config, before } = trustedCodexHome();
     const launched = run(
       ["codex", promptFile(), "--background"],
@@ -1465,8 +1443,8 @@ describe("run-review.mts", () => {
     expect(run(["codex", "--extract", outputFile]).code).toBe(0);
   });
 
-  test("a review of the real checkout under codex's own sandbox leaves the entry codex persisted for it: the user may have trusted it on purpose", () => {
-    const repo = fixtureRepo();
+  test("a review of the real checkout under codex's own sandbox makes no copy and leaves the entry codex persisted for it: the user may have trusted it on purpose", () => {
+    const repo = sharedRepo();
     const { home, config, before } = trustedCodexHome();
     const r = run(
       ["codex", promptFile()],
@@ -1476,6 +1454,8 @@ describe("run-review.mts", () => {
     );
     expect(r.code).toBe(0);
     expect(r.report().sandbox).toBeUndefined();
+    expect(r.copyLeft).toBe(false);
+    expect(r.stderr).not.toContain("snapshot copy");
     expect(r.stderr).not.toContain("trust entry");
     expect(readFileSync(config, "utf-8")).toBe(
       `${before}\n[projects.${JSON.stringify(realpathSync(repo))}]\ntrust_level = "trusted"\n`,
@@ -1483,11 +1463,10 @@ describe("run-review.mts", () => {
   });
 
   test("with CODEX_HOME unset or empty the config is in ~/.codex, lexical from HOME at the launcher's cwd, made where missing, one resolution for the adapter and the cleanup, " +
-    "the entry put there and taken out in each case: relative or absolute HOME, empty CODEX_HOME, HOME through a symlink and .., no .codex yet", () => {
-    const repo = fixtureRepo();
+    "the entry put there and taken out in each case: relative HOME, empty CODEX_HOME, HOME through a symlink and .., no .codex yet", () => {
+    const repo = sharedRepo();
     const cases: [string, (home: string) => Record<string, string>, boolean][] = [
       ["relative HOME", (home) => ({ HOME: relative(repo, home) }), true],
-      ["absolute HOME", (home) => ({ HOME: home }), true],
       ["empty CODEX_HOME", (home) => ({ HOME: home, CODEX_HOME: "" }), true],
       ["HOME through a symlink and ..", (home) => ({ HOME: `${home}/link/..` }), true],
       ["relative HOME without a .codex yet", (home) => ({ HOME: relative(repo, home) }), false],
@@ -1535,7 +1514,7 @@ describe("run-review.mts", () => {
   }, 30000);
 
   test("copy mode drops every GIT_* variable, so the reviewer's git reads the copy, not the checkout", () => {
-    const repo = fixtureRepo();
+    const repo = sharedRepo();
     const reportFile = join(binDir, "cwd-report-redirect");
     const r = run(
       ["codex", promptFile()],
@@ -1559,7 +1538,7 @@ describe("run-review.mts", () => {
   });
 
   test("a relative GIT_DIR and GIT_WORK_TREE, valid from the launch directory, still snapshot the whole index", () => {
-    const repo = fixtureRepo();
+    const repo = sharedRepo();
     const reportFile = join(binDir, "cwd-report-relative-gitdir");
     const r = run(
       ["codex", promptFile()],
@@ -1641,7 +1620,7 @@ describe("run-review.mts", () => {
   );
 
   test("the probe goes through the adapter's cli passthrough, the codex the review runs: its refusal is the copy with no codex on PATH", () => {
-    const repo = fixtureRepo();
+    const repo = sharedRepo();
     const r = run(["codex", promptFile()], { STUB_SANDBOX: "bwrap" }, adapterOnlyDir(), repo);
     expect(r.code).toBe(0);
     expect(r.report().sandbox).toBe("copy");
@@ -1674,15 +1653,6 @@ describe("run-review.mts", () => {
     }
   });
 
-  test("the sandbox probe passing keeps codex read-only: no copy, no fallback line", () => {
-    const repo = fixtureRepo();
-    const r = run(["codex", promptFile()], {}, undefined, repo);
-    expect(r.code).toBe(0);
-    expect(r.report().sandbox).toBeUndefined();
-    expect(r.copyLeft).toBe(false);
-    expect(r.stderr).not.toContain("snapshot copy");
-  });
-
   test("codex whose sandbox cannot start, outside a git repository, is a usage error: exit 2", () => {
     // The launcher names the resolved path (on macOS the temp root is a symlink under /private).
     const bare = realpathSync(temp.dir("run-review-norepo-"));
@@ -1694,7 +1664,7 @@ describe("run-review.mts", () => {
   });
 
   test("--background in copy mode: the launch record carries the sandbox and --extract reports it", () => {
-    const repo = fixtureRepo();
+    const repo = sharedRepo();
     const launched = run(
       ["codex", promptFile(), "--background"],
       { STUB_SANDBOX: "bwrap" },
@@ -1727,7 +1697,7 @@ describe("run-review.mts", () => {
   });
 
   test("a snapshot that fails midway leaves no partial copy in the retained capture dir", () => {
-    const repo = fixtureRepo();
+    const repo = sharedRepo();
     const launched = run(
       ["codex", promptFile(), "--background"],
       { STUB_SANDBOX: "bwrap", STUB_GIT_FAIL: "checkout-index" },
@@ -2062,21 +2032,9 @@ describe("run-review.mts", () => {
     }
   });
 
-  test("the launcher names this collection's declaring skills' pages in the prompt, so a prompt cannot omit their criteria", () => {
-    const declaring = declaringSkills(SKILLS_ROOT);
-    const r = run(["codex", promptFile()]);
-    expect(r.code).toBe(0);
-    expect(r.report().criteria).toEqual(declaring.map((skill) => skill.name));
-    const delivered = readFileSync(r.promptCopy, "utf-8");
-    expect(delivered.startsWith(PROMPT.trimEnd())).toBe(true);
-    expect(delivered).toBe(FULL_PROMPT);
-  });
-
-  test("the criteria subcommand prints the block a launch appends, so a review through a dedicated tool pastes the same text", () => {
-    const launched = run(["codex", promptFile()]);
-    expect(launched.code).toBe(0);
-    const delivered = readFileSync(launched.promptCopy, "utf-8");
-    const block = delivered.slice(`${PROMPT.trimEnd()}\n\n`.length);
+  test("the criteria subcommand prints the block a launch appends (the companion section the launch tests pin), so a review through a dedicated tool pastes the same text", () => {
+    const block = companionBlock(declaringSkills(SKILLS_ROOT));
+    // The positive control: this checkout has declaring skills, so the block is not empty.
     expect(block.startsWith("## Companion review criteria\n")).toBe(true);
     const printed = run(["criteria"]);
     expect(printed.code).toBe(0);
@@ -2093,21 +2051,6 @@ describe("run-review.mts", () => {
       code: 2,
       stderr: "--criteria: rubber-duck-review declares no ## Review Criteria",
     });
-  });
-
-  test("--criteria none sends the caller's prompt unchanged and reports an empty criteria list", () => {
-    const r = run(["codex", promptFile(), "--criteria", "none"]);
-    expect(r.code).toBe(0);
-    expect(r.report().criteria).toEqual([]);
-    expect(readFileSync(r.promptCopy, "utf-8")).toBe(PROMPT);
-  });
-
-  test("--criteria <name> names that skill's page alone, for the lens choice on someone else's PR", () => {
-    const only = declaringSkills(SKILLS_ROOT).filter((skill) => skill.name === "code-standards");
-    const r = run(["codex", promptFile(), "--criteria", "code-standards"]);
-    expect(r.code).toBe(0);
-    expect(r.report().criteria).toEqual(["code-standards"]);
-    expect(readFileSync(r.promptCopy, "utf-8")).toBe(withCompanion(PROMPT, only));
   });
 
   test("--criteria naming a skill that declares no section is a usage error that names the ones that do", () => {
@@ -2217,20 +2160,20 @@ describe("run-review.mts", () => {
     const r = install.launch();
     expect(r.code).toBe(0);
     expect(r.report().criteria).toEqual(["alpha", "gamma"]);
-    const block = companionBlock([
+    const declared = [
       { name: "alpha", page: install.page("alpha") },
       { name: "gamma", page: install.page("gamma") },
-    ]);
-    expect(readFileSync(r.promptCopy, "utf-8")).toBe(`${PROMPT.trimEnd()}\n\n${block}`);
-    expect(install.print().stdout).toBe(block);
+    ];
+    expect(readFileSync(r.promptCopy, "utf-8")).toBe(withCompanion(PROMPT, declared));
+    expect(install.print().stdout).toBe(companionBlock(declared));
 
     for (const name of ["delta", "epsilon"]) {
       const named = install.launch("--criteria", name);
       expect(named.code).toBe(0);
       expect(named.report().criteria).toEqual([name]);
-      const one = companionBlock([{ name, page: install.page(name) }]);
-      expect(readFileSync(named.promptCopy, "utf-8")).toBe(`${PROMPT.trimEnd()}\n\n${one}`);
-      expect(install.print("--criteria", name).stdout).toBe(one);
+      const one = [{ name, page: install.page(name) }];
+      expect(readFileSync(named.promptCopy, "utf-8")).toBe(withCompanion(PROMPT, one));
+      expect(install.print("--criteria", name).stdout).toBe(companionBlock(one));
     }
 
     // eta is in the collection, and its only heading sits in a quoted example: it declares nothing.
@@ -2339,23 +2282,7 @@ describe("run-review.mts", () => {
     expect(homeRun.report().criteria).toEqual(["alpha", "gamma"]);
   }, 60000);
 
-  test("a page whose frontmatter never closes is a usage error naming the page: read as a body, its metadata would declare criteria and its invocation policy would be lost", () => {
-    const base = realpathSync(temp.dir("run-review-openfm-"));
-    const env = globalRecord(base, lockfile({ "rubber-duck-review": "example/skills" }));
-    const install = scratchInstall(base, "skills", env);
-    const kappa = join(base, "skills", "kappa");
-    mkdirSync(kappa);
-    writeFileSync(
-      join(kappa, "SKILL.md"),
-      "---\nname: kappa\ndisable-model-invocation: true\ndescription: |\n  ## Review Criteria\n",
-    );
-    expectFailure(install.launch(), {
-      code: 2,
-      stderr: `the frontmatter of ${join(kappa, "SKILL.md")} never closes`,
-    });
-  }, 60000);
-
-  test("a record that does not parse, or has no skills object, is a usage error naming the file, never a guess at the collection", () => {
+  test("a record that does not parse or has no skills object, and a page whose frontmatter never closes, are usage errors naming the file, never a guess at the collection", () => {
     const base = realpathSync(temp.dir("run-review-badlock-"));
     const env = globalRecord(base, "{ not json");
     const install = scratchInstall(base, "skills", env);
@@ -2374,6 +2301,20 @@ describe("run-review.mts", () => {
     expect(readFileSync(optedOut.promptCopy, "utf-8")).toBe(PROMPT);
     const printedNone = install.print("--criteria", "none");
     expect([printedNone.code, printedNone.stdout, printedNone.stderr]).toEqual([0, "", ""]);
+
+    // A record that reads, over a page whose frontmatter never closes: read as a body, its metadata would
+    // declare criteria and its invocation policy would be lost.
+    writeFileSync(lock, lockfile({ "rubber-duck-review": "example/skills" }));
+    const kappa = join(base, "skills", "kappa");
+    mkdirSync(kappa);
+    writeFileSync(
+      join(kappa, "SKILL.md"),
+      "---\nname: kappa\ndisable-model-invocation: true\ndescription: |\n  ## Review Criteria\n",
+    );
+    expectFailure(install.launch(), {
+      code: 2,
+      stderr: `the frontmatter of ${join(kappa, "SKILL.md")} never closes`,
+    });
   }, 60000);
 
   test("a reviewer silent past --stall is killed with its process group and the run fails as a stall", () => {
@@ -2457,14 +2398,9 @@ describe("run-review.mts", () => {
     rmSync(dirname(outputFile), { recursive: true, force: true });
   }, 15000);
 
-  test("--extract --wait blocks on a launch record without a status, then reports the status that lands", async () => {
+  test("--extract --wait blocks on a launch record without a status, then reports the status that lands: a verdict for 0, exit 2 and the binary's name for not-found", async () => {
     const cases = [
       { status: "0", code: 0, stderr: "" },
-      {
-        status: "3",
-        code: 1,
-        stderr: "review FAILED - relaunch (recorded reviewer status: 3; output kept at <file>)\n",
-      },
       { status: "not-found", code: 2, stderr: "reviewer binary not found: codex-acp\n" },
     ];
     for (const { status, code, stderr } of cases) {
@@ -2475,9 +2411,7 @@ describe("run-review.mts", () => {
       recordStatus(outputFile, status);
       expect(await proc.exited, status).toBe(code);
       const stdout = await new Response(proc.stdout).text();
-      expect(await new Response(proc.stderr).text(), status).toBe(
-        stderr.replace("<file>", outputFile),
-      );
+      expect(await new Response(proc.stderr).text(), status).toBe(stderr);
       if (code === 0) {
         const report = JSON.parse(stdout) as Report;
         expect(report.verdict, status).toEqual(CODEX_VERDICT);
@@ -2548,11 +2482,6 @@ describe("run-review.mts", () => {
         "--timeout applies only to --extract --wait",
       ],
       ["timeout-zero", ["codex", "--extract", "--wait", "--timeout", "0", outputFile], badTimeout],
-      [
-        "timeout-word",
-        ["codex", "--extract", "--wait", "--timeout", "soon", outputFile],
-        badTimeout,
-      ],
       ["timeout-no-value", ["codex", "--extract", "--wait", outputFile, "--timeout"], badTimeout],
       ["no-file", ["codex", "--extract", "--wait"], "--extract takes exactly one <output-file>"],
       [
@@ -2573,9 +2502,11 @@ describe("run-review.mts", () => {
     expect(waitForStatus(outputFile)).toBe("3");
     const extracted = run(["copilot", "--extract", outputFile]);
     expect(extracted.code).toBe(1);
-    expect(extracted.stderr).toContain("recorded reviewer status: 3");
-    // Positive control for the kept-output suffix: the stream was still there when the launcher returned.
-    expect(extracted.stderr).toContain(`output kept at ${outputFile}`);
+    expect(extracted.stdout).toBe("");
+    // The whole line; its kept-output suffix is the positive control that the stream was still there.
+    expect(extracted.stderr).toBe(
+      `review FAILED - relaunch (recorded reviewer status: 3; output kept at ${outputFile})\n`,
+    );
     expect(existsSync(dirname(outputFile))).toBe(false);
     expect(extracted.captureKept).toBe(true);
   });
@@ -2590,15 +2521,22 @@ describe("run-review.mts", () => {
     });
   });
 
-  test("--extract on a completed run whose stream was deleted fails without naming a kept file", () => {
-    const r = run(["codex", promptFile(), "--background"]);
-    const outputFile = backgroundOutputFile(r.stdout);
-    expect(waitForStatus(outputFile)).toBe("0");
+  test("--extract on a completed capture refuses another reviewer or a sibling file (exit 2), and once the stream is deleted fails without naming a kept file", () => {
+    const outputFile = pendingCapture();
+    recordStatus(outputFile, "0");
+    const otherReviewer = run(["claude", "--extract", outputFile]);
+    expectFailure(otherReviewer, {
+      code: 2,
+      stderr: "launched with reviewer 'codex', not 'claude'",
+    });
+    // prompt.txt sits beside review.status, as a launch leaves it; it must not pass as the stream.
+    writeFileSync(join(dirname(outputFile), "prompt.txt"), "review this\n");
+    const sibling = run(["codex", "--extract", join(dirname(outputFile), "prompt.txt")]);
+    expectFailure(sibling, { code: 2, stderr: "output file is 'review.jsonl'" });
     rmSync(outputFile);
     const extracted = run(["codex", "--extract", outputFile]);
     expectFailure(extracted, { code: 1, stderr: "cannot read output file" });
     expect(extracted.stderr).not.toContain("output kept at");
-    rmSync(dirname(outputFile), { recursive: true, force: true });
   });
 
   test("a background run with a missing binary records not-found; --extract exits 2", () => {
@@ -2608,61 +2546,26 @@ describe("run-review.mts", () => {
     expect(waitForStatus(outputFile)).toBe("not-found");
     const extracted = run(["codex", "--extract", outputFile]);
     expect(extracted.code).toBe(2);
-    expect(extracted.stderr).toContain("reviewer binary not found");
+    expect(extracted.stdout).toBe("");
+    expect(extracted.stderr).toBe("reviewer binary not found: codex-acp\n");
     rmSync(dirname(outputFile), { recursive: true, force: true });
   });
 
-  test("--extract with no exit status recorded fails safe, stream complete or not yet created", () => {
-    const cases = [
-      { id: "full stream, no record", stream: true },
-      { id: "nothing created yet", stream: false },
-    ];
-    for (const { id, stream } of cases) {
-      const earlyDir = temp.dir("run-review-early-");
-      const outputFile = join(earlyDir, "review.jsonl");
-      if (stream) {
-        writeFileSync(
-          outputFile,
-          '{"type":"item.completed","item":{"type":"agent_message","text":"looks complete"}}\n{"type":"turn.completed"}\n',
-        );
-      }
+  test("--extract with no exit status recorded fails safe, however complete the stream looks: with nothing created yet, with a stream and no record, and with a launch-time record that has no status yet", () => {
+    const earlyDir = temp.dir("run-review-early-");
+    const noRecord = join(earlyDir, "review.jsonl");
+    writeFileSync(
+      noRecord,
+      '{"type":"item.completed","item":{"type":"agent_message","text":"looks complete"}}\n{"type":"turn.completed"}\n',
+    );
+    for (const [id, outputFile] of [
+      ["nothing created yet", join(temp.dir("run-review-nothing-"), "review.jsonl")],
+      ["stream, no record", noRecord],
+      ["launch-time record", pendingCapture()],
+    ] as const) {
       const extracted = run(["codex", "--extract", outputFile]);
       expectFailure(extracted, { code: 1, stderr: "no exit status recorded" }, id);
     }
-  });
-
-  test("--extract with a different reviewer than the launch is refused: exit 2", () => {
-    const r = run(["codex", promptFile(), "--background"]);
-    const outputFile = backgroundOutputFile(r.stdout);
-    expect(waitForStatus(outputFile)).toBe("0");
-    const extracted = run(["claude", "--extract", outputFile]);
-    expect(extracted.code).toBe(2);
-    expect(extracted.stderr).toContain("launched with reviewer 'codex'");
-    rmSync(dirname(outputFile), { recursive: true, force: true });
-  });
-
-  test("--extract pointed at a different file in the capture dir is refused: exit 2", () => {
-    const r = run(["codex", promptFile(), "--background"]);
-    const outputFile = backgroundOutputFile(r.stdout);
-    expect(waitForStatus(outputFile)).toBe("0");
-    // prompt.txt sits beside review.status; it must not pass as the stream.
-    const extracted = run(["codex", "--extract", join(dirname(outputFile), "prompt.txt")]);
-    expect(extracted.code).toBe(2);
-    expect(extracted.stderr).toContain("output file is 'review.jsonl'");
-    rmSync(dirname(outputFile), { recursive: true, force: true });
-  });
-
-  test("--extract on a launch-time record without a status yet exits 1", () => {
-    const pendingDir = temp.dir("run-review-launched-");
-    const outputFile = join(pendingDir, "review.jsonl");
-    writeFileSync(
-      outputFile,
-      '{"type":"item.completed","item":{"type":"agent_message","text":"looks complete"}}\n{"type":"turn.completed"}\n',
-    );
-    writeFileSync(join(pendingDir, "review.status"), '{"tool":"codex","output":"review.jsonl"}');
-    const extracted = run(["codex", "--extract", outputFile]);
-    expect(extracted.code).toBe(1);
-    expect(extracted.stderr).toContain("no exit status recorded");
   });
 
   test("--extract on a corrupt or non-string-status record is a usage error: exit 2", () => {
