@@ -193,6 +193,8 @@ export class Scenario {
     const env: Record<string, string> = {
       ...(process.env as Record<string, string>),
       SESSION_EVENTS_DIR: this.dir,
+      // The fake inbox drops nothing, so no daemon waits the gap out; the one test of the gap passes "" to keep it.
+      SESSION_EVENTS_DELIVERY_GAP_MS: "0",
       ...this.program.env(this),
       ...options.env,
     };
