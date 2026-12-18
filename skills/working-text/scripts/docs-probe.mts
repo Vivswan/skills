@@ -21,7 +21,6 @@ import { createHash } from "node:crypto";
 import {
   copyFileSync,
   cpSync,
-  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -75,9 +74,13 @@ function bundleFingerprint(scripts: string, manifest: string): string {
 
 function buildPaths(source: string) {
   // An entry may sit below scripts/: the skill root is the parent of the scripts/ with the
-  // manifest beside it.
+  // manifest beside it. Every ancestor of a running script is a directory, so ENOENT is the one
+  // absence. A manifest that cannot be read (EACCES, ELOOP) is thrown, never walked past.
   let scripts = dirname(source);
-  while (basename(scripts) !== "scripts" || !existsSync(join(dirname(scripts), "package.json"))) {
+  while (
+    basename(scripts) !== "scripts" ||
+    statSync(join(dirname(scripts), "package.json"), { throwIfNoEntry: false }) === undefined
+  ) {
     if (dirname(scripts) === scripts) {
       console.error(
         `${source}: no scripts/ directory with a package.json beside it above the script`,
@@ -400,6 +403,23 @@ export function pathCandidate(token: string): string | null {
   return path.includes("/") && EXTENSION.test(path) ? path : null;
 }
 
+/** ENOENT and ENOTDIR: nothing is at the path. Any other error (EACCES, ELOOP) is a path that could not be read, which no reading here takes as absent. */
+function isAbsence(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+/** Whether anything sits at `path`, following links. A path that cannot be read throws. */
+function pathPresent(path: string): boolean {
+  try {
+    statSync(path);
+    return true;
+  } catch (error) {
+    if (isAbsence(error)) return false;
+    throw error;
+  }
+}
+
 /** True when `file` is `root` or sits under it, judged by the relative path so the host's separator does not matter. */
 function withinRoot(root: string, file: string): boolean {
   const rel = relative(resolve(root), file);
@@ -431,12 +451,31 @@ function verdict(
 ): "ok" | "missing" | "foreign" | "outside" {
   const dirs =
     path.startsWith("./") || path.startsWith("../") ? [pageDir] : bases(root, pageDir, extra);
-  const hits = dirs.map((base) => resolve(base, path)).filter((file) => existsSync(file));
+  // A candidate under a base that cannot be read (EACCES on a sibling tree) is "not this base" while
+  // another base may hold the file; those errors are thrown only when no readable base does, so a
+  // failed reading is never a "missing" finding.
+  const unreadable: string[] = [];
+  const present = (file: string): boolean => {
+    try {
+      statSync(file);
+      return true;
+    } catch (error) {
+      if (!isAbsence(error))
+        unreadable.push(error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  };
+  const hits = dirs.map((base) => resolve(base, path)).filter(present);
   if (hits.some((file) => withinRoot(root, file))) return "ok";
   if (hits.length > 0) return "outside";
   const first = path.split("/")[0] ?? "";
   const anchored =
-    first === "." || first === ".." || dirs.some((base) => existsSync(resolve(base, first)));
+    first === "." || first === ".." || dirs.some((base) => present(resolve(base, first)));
+  if (unreadable.length > 0) {
+    throw new Error(
+      `${path}: under no readable base, and a candidate could not be read: ${unreadable.join(", ")}`,
+    );
+  }
   return anchored ? "missing" : "foreign";
 }
 
@@ -505,7 +544,7 @@ function linkFindings(
     const resolved = resolve(pageDir, target);
     if (!withinRoot(options.root, resolved)) {
       findings.push({ file, line, message: `link target ${target} escapes the repository` });
-    } else if (!existsSync(resolved)) {
+    } else if (!pathPresent(resolved)) {
       findings.push({ file, line, message: `link target ${target} does not exist` });
     }
   }
@@ -535,7 +574,12 @@ interface CliOptions {
 /** Symlinked temp dirs (macOS /var -> /private/var) would otherwise make the page label a ../ chain. */
 function realpath(path: string): string {
   const absolute = resolve(path);
-  return existsSync(absolute) ? realpathSync.native(absolute) : absolute;
+  try {
+    return realpathSync.native(absolute);
+  } catch (error) {
+    if (isAbsence(error)) return absolute;
+    throw error;
+  }
 }
 
 function realDirectory(flag: string, path: string): string {

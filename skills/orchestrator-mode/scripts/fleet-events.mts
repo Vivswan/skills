@@ -16,7 +16,6 @@ import {
   constants,
   copyFileSync,
   cpSync,
-  existsSync,
   fstatSync,
   linkSync,
   mkdirSync,
@@ -77,9 +76,13 @@ function bundleFingerprint(scripts: string, manifest: string): string {
 
 function buildPaths(source: string) {
   // An entry may sit below scripts/: the skill root is the parent of the scripts/ with the
-  // manifest beside it.
+  // manifest beside it. Every ancestor of a running script is a directory, so ENOENT is the one
+  // absence. A manifest that cannot be read (EACCES, ELOOP) is thrown, never walked past.
   let scripts = dirname(source);
-  while (basename(scripts) !== "scripts" || !existsSync(join(dirname(scripts), "package.json"))) {
+  while (
+    basename(scripts) !== "scripts" ||
+    statSync(join(dirname(scripts), "package.json"), { throwIfNoEntry: false }) === undefined
+  ) {
     if (dirname(scripts) === scripts) {
       console.error(
         `${source}: no scripts/ directory with a package.json beside it above the script`,
@@ -568,6 +571,30 @@ function emptyReading(): Omit<Target, keyof typeof CONFIG.shape> {
   };
 }
 
+/** The `session` target's transcript paths, by the session id under the user's home. A session this
+ * home has not written, and a lookup that could not read a candidate, are this target's usage error. */
+function sessionTargetPaths(): { sessionFile: string; subagentsDir: string } {
+  const sessionId = process.env.CLAUDE_CODE_SESSION_ID;
+  if (sessionId === undefined || sessionId === "") {
+    throw new UsageError(
+      "CLAUDE_CODE_SESSION_ID is unset: not a Claude Code session; pass the session directory instead",
+    );
+  }
+  const home = homedir();
+  let found: ReturnType<typeof locateSession>;
+  try {
+    found = locateSession(sessionId, home, process.cwd());
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
+  if (found === null) {
+    throw new UsageError(
+      `no transcript ${sessionId}.jsonl under ${projectsRoot(home)}: CLAUDE_CODE_SESSION_ID names a session this home has not written`,
+    );
+  }
+  return found;
+}
+
 /** `session` resolves here, in the CLI process, by the session id under the user's home; a path must be an existing absolute directory. */
 function parseTarget(args: string[]): Target {
   const [text, ...flags] = args;
@@ -576,21 +603,8 @@ function parseTarget(args: string[]): Target {
   let form: Target["form"];
   let paths: { sessionFile: string; subagentsDir: string };
   if (text === "session") {
-    const sessionId = process.env.CLAUDE_CODE_SESSION_ID;
-    if (sessionId === undefined || sessionId === "") {
-      throw new UsageError(
-        "CLAUDE_CODE_SESSION_ID is unset: not a Claude Code session; pass the session directory instead",
-      );
-    }
     form = "session";
-    const home = homedir();
-    const found = locateSession(sessionId, home, process.cwd());
-    if (found === null) {
-      throw new UsageError(
-        `no transcript ${sessionId}.jsonl under ${projectsRoot(home)}: CLAUDE_CODE_SESSION_ID names a session this home has not written`,
-      );
-    }
-    paths = found;
+    paths = sessionTargetPaths();
   } else {
     const dir = text as string;
     if (!isAbsolute(dir))

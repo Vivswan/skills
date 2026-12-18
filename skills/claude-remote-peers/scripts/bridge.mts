@@ -7,7 +7,7 @@
 // the other machine at the path it has at home, because a reply goes to the absolute
 // socket path found in the message's `from` field.
 
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { $ } from "bun";
 
@@ -53,7 +53,13 @@ const sshCommand = [
 
 const remote = await pickRemoteSession(await listLiveRemoteSessions(), args.remotePid);
 const remoteSocket = remote.messagingSocketPath;
-if (existsSync(remoteSocket)) {
+let socketTaken: boolean;
+try {
+  socketTaken = socketPresent(remoteSocket);
+} catch (error) {
+  fail(`cannot read ${remoteSocket}: ${String(error)}`);
+}
+if (socketTaken) {
   fail(
     `${remoteSocket} already exists on this machine (a local session has the same pid as the remote one, or a stale forward is left over); restart one session or remove the socket`,
   );
@@ -96,6 +102,21 @@ function requireEnv(name: string): string {
   const value = process.env[name];
   if (!value) fail(`${name} is not set; run this from a Claude Code session's shell`);
   return value;
+}
+
+// Whether anything sits at `path`, by lstat: a socket is never followed, and a dangling link there
+// is in the way as a socket would be. ENOENT and ENOTDIR are the two absences. Any other error
+// (EACCES, ELOOP) is thrown, never read as a free path: the setup reports it through fail, the
+// wait through shutdown.
+function socketPresent(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    throw error;
+  }
 }
 
 // The lookup runs as a python program fed on stdin, so the remote account's login shell
@@ -226,11 +247,21 @@ async function reverseForwardUp(): Promise<boolean> {
   );
 }
 
-function forwardsTimeoutReason(): string {
-  if (existsSync(remoteSocket)) {
+function forwardsTimeoutReason(localBound: boolean): string {
+  if (localBound) {
     return `reverse forward did not bind ${localSocket} on ${args.destination} within 60 s (ssh is up, so the socket is not visible at that path there: a different /tmp view, or a bind still pending)`;
   }
   return `forwarded socket ${remoteSocket} never appeared within 60 s`;
+}
+
+// One reading of the -L socket per tick, so the timeout reason names what the tick saw. A path
+// that cannot be read ends the bridge with the reason, as a failed probe of the -R side does.
+async function localSocketBound(): Promise<boolean> {
+  try {
+    return socketPresent(remoteSocket);
+  } catch (error) {
+    return shutdown(`cannot read ${remoteSocket}: ${String(error)}`, 1);
+  }
 }
 
 // ssh creates the -L socket before it learns whether the server accepted the -R, so the
@@ -242,8 +273,9 @@ async function waitForForwards() {
     if (shuttingDown) await new Promise(() => {}); // a signal began teardown; it ends the process
     if (tunnel.exitCode !== null)
       await shutdown(`ssh exited (${tunnel.exitCode}) before the forwards came up`, 1);
-    if (existsSync(remoteSocket) && (await reverseForwardUp()) && tunnel.exitCode === null) return;
-    if (Date.now() > deadline) await shutdown(forwardsTimeoutReason(), 1);
+    const localBound = await localSocketBound();
+    if (localBound && (await reverseForwardUp()) && tunnel.exitCode === null) return;
+    if (Date.now() > deadline) await shutdown(forwardsTimeoutReason(localBound), 1);
     await Bun.sleep(500);
   }
 }
@@ -253,7 +285,9 @@ async function shutdown(reason: string, exitCode: number): Promise<never> {
   shuttingDown = true;
   console.log(`\n${reason}: tearing down bridge`);
   tunnel.kill();
-  rmSync(remoteSocket, { force: true });
+  // Both halves run whatever the other did: a local socket that cannot be removed (its directory
+  // lost its permission) must not leave the remote one behind.
+  const localCleanup = removeLocalSocket();
   const remoteCleanup =
     await $`${sshCommand} ${args.destination} ${`rm -f ${shellQuote(localSocket)}`}`
       .quiet()
@@ -262,10 +296,23 @@ async function shutdown(reason: string, exitCode: number): Promise<never> {
     console.error(
       `remote cleanup failed (ssh exit ${remoteCleanup.exitCode}); remove ${localSocket} on ${args.destination} by hand`,
     );
-    process.exit(1);
   }
+  if (localCleanup !== null) {
+    console.error(`local cleanup failed (${localCleanup}); remove ${remoteSocket} by hand`);
+  }
+  if (remoteCleanup.exitCode !== 0 || localCleanup !== null) process.exit(1);
   console.log("cleanup done");
   process.exit(exitCode);
+}
+
+// `force` forgives a socket that is already gone, nothing else; what else went wrong is returned.
+function removeLocalSocket(): string | null {
+  try {
+    rmSync(remoteSocket, { force: true });
+    return null;
+  } catch (error) {
+    return String(error);
+  }
 }
 
 // Paths inside a command string are parsed again by the remote login shell, so they are

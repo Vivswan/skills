@@ -29,7 +29,6 @@ import {
   closeSync,
   copyFileSync,
   cpSync,
-  existsSync,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -49,7 +48,13 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { AcpEnd, PermissionPolicy, ToolCallFacts } from "./acp.mts";
-import { removeTree, snapshotRepository, withoutGitEnv } from "./copy-mode.mts";
+import {
+  isAbsence,
+  pathPresent,
+  removeTree,
+  snapshotRepository,
+  withoutGitEnv,
+} from "./copy-mode.mts";
 import type { Criteria } from "./criteria.mts";
 import { removeTrustEntries } from "./trust-entry.mts";
 import type { Extraction, Tool } from "./verdict.mts";
@@ -105,9 +110,13 @@ function bundleFingerprint(scripts: string, manifest: string): string {
 
 function buildPaths(source: string) {
   // An entry may sit below scripts/: the skill root is the parent of the scripts/ with the
-  // manifest beside it.
+  // manifest beside it. Every ancestor of a running script is a directory, so ENOENT is the one
+  // absence. A manifest that cannot be read (EACCES, ELOOP) is thrown, never walked past.
   let scripts = dirname(source);
-  while (basename(scripts) !== "scripts" || !existsSync(join(dirname(scripts), "package.json"))) {
+  while (
+    basename(scripts) !== "scripts" ||
+    statSync(join(dirname(scripts), "package.json"), { throwIfNoEntry: false }) === undefined
+  ) {
     if (dirname(scripts) === scripts) {
       console.error(
         `${source}: no scripts/ directory with a package.json beside it above the script`,
@@ -350,9 +359,17 @@ function usageError(message: string): never {
 }
 
 /** A dir `prepare` minted: the prefix, and the marker it left inside. The marker is the proof, so a
- * prefix-named dir made by hand is never one. */
+ * prefix-named dir made by hand is never one: the marker is the regular file `prepare` wrote, and a
+ * link there, dangling or not, is no marker. A marker that cannot be read is thrown, never read as
+ * absent: each caller reports it its own way. */
 function isMintedDir(dir: string): boolean {
-  return basename(dir).startsWith(PROMPT_DIR_PREFIX) && existsSync(join(dir, MINT_MARKER));
+  if (!basename(dir).startsWith(PROMPT_DIR_PREFIX)) return false;
+  try {
+    return lstatSync(join(dir, MINT_MARKER)).isFile();
+  } catch (error) {
+    if (isAbsence(error)) return false;
+    throw error;
+  }
 }
 
 /** The tmp dir is shared with other sessions' live reviews, so age decides first and a symlink
@@ -381,14 +398,15 @@ function purgeStaleScratch(keep: { except: string | null }): void {
     const dir = join(root, entry.name);
     if (dir === keep.except) continue;
     let mtimeMs: number;
+    let stale: boolean;
     try {
       mtimeMs = lstatSync(dir).mtimeMs;
+      const age = now - mtimeMs;
+      stale = age > SCRATCH_RETENTION_MS || (age > PROMPT_DIR_RETENTION_MS && isMintedDir(dir));
     } catch (error) {
       process.stderr.write(`stale scratch purge skipped ${dir}: ${String(error)}\n`);
       continue;
     }
-    const age = now - mtimeMs;
-    const stale = age > SCRATCH_RETENTION_MS || (age > PROMPT_DIR_RETENTION_MS && isMintedDir(dir));
     if (stale) purge(dir);
     else kept.push({ dir, mtimeMs });
   }
@@ -449,7 +467,13 @@ function requireMintedPrompt(promptFile: string): string {
     usageError(
       `prompt file must live in a directory minted by \`run-review.mts prepare <section>\`, got ${promptFile}`,
     );
-  if (!isMintedDir(dir)) notMinted();
+  let minted: boolean;
+  try {
+    minted = isMintedDir(dir);
+  } catch (error) {
+    usageError(`cannot read prompt file ${promptFile}: ${String(error)}`);
+  }
+  if (!minted) notMinted();
   let dirStat: ReturnType<typeof lstatSync>;
   let stat: ReturnType<typeof lstatSync>;
   try {
@@ -735,11 +759,18 @@ function reportVerdict(
     process.exitCode = 0;
     return;
   }
-  // Name the capture only when it is there to read: an --extract whose
-  // stream was already deleted must not point at a path that is gone.
-  const kept = existsSync(outputFile) ? `; output kept at ${outputFile}` : "";
-  process.stderr.write(`review FAILED - relaunch (${extraction.reason}${kept})\n`);
+  process.stderr.write(`review FAILED - relaunch (${extraction.reason}${keptNote(outputFile)})\n`);
   process.exitCode = 1;
+}
+
+/** Names the capture only when it is there to read: an --extract whose stream was already deleted
+ * must not point at a path that is gone. One that cannot be read is named with the error. */
+function keptNote(outputFile: string): string {
+  try {
+    return pathPresent(outputFile) ? `; output kept at ${outputFile}` : "";
+  } catch (error) {
+    return `; output at ${outputFile} could not be read: ${String(error)}`;
+  }
 }
 
 interface Scratch {

@@ -1,7 +1,7 @@
 // The process half of a fleet reading: every process attributed to the worktree it runs in, by
 // lsof cwd and never by argv, which a shell pipeline or a wrapper can misreport.
 
-import { existsSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { parse } from "node:path";
 import { type RunResult, run } from "./git.mts";
 
@@ -132,11 +132,12 @@ export async function attributeProcesses(
 ): Promise<{ processesByWorktree: Map<string, ProcessRow[]>; lsofLine: LsofLine }> {
   const realPathByWorktree = new Map<string, string>();
   for (const worktreePath of worktreePaths) {
-    if (!existsSync(worktreePath)) continue;
     try {
       realPathByWorktree.set(worktreePath, realpathSync(worktreePath));
     } catch {
-      // raced deletion between existsSync and realpathSync: row goes ok:false
+      // A worktree that vanished or cannot be read gets no processes, as before. Where the same
+      // path gets a git row (every path in a sweep, an unclaimed one in fleet-events), that row
+      // carries the reason.
     }
   }
 

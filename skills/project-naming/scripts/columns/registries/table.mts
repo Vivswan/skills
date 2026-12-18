@@ -7,7 +7,6 @@ import { createHash } from "node:crypto";
 import {
   copyFileSync,
   cpSync,
-  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -41,9 +40,13 @@ function bundleFingerprint(scripts: string, manifest: string): string {
 
 function buildPaths(source: string) {
   // An entry may sit below scripts/: the skill root is the parent of the scripts/ with the
-  // manifest beside it.
+  // manifest beside it. Every ancestor of a running script is a directory, so ENOENT is the one
+  // absence. A manifest that cannot be read (EACCES, ELOOP) is thrown, never walked past.
   let scripts = dirname(source);
-  while (basename(scripts) !== "scripts" || !existsSync(join(dirname(scripts), "package.json"))) {
+  while (
+    basename(scripts) !== "scripts" ||
+    statSync(join(dirname(scripts), "package.json"), { throwIfNoEntry: false }) === undefined
+  ) {
     if (dirname(scripts) === scripts) {
       console.error(
         `${source}: no scripts/ directory with a package.json beside it above the script`,

@@ -8,7 +8,6 @@ import { createHash } from "node:crypto";
 import {
   copyFileSync,
   cpSync,
-  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -59,9 +58,13 @@ function bundleFingerprint(scripts: string, manifest: string): string {
 
 function buildPaths(source: string) {
   // An entry may sit below scripts/: the skill root is the parent of the scripts/ with the
-  // manifest beside it.
+  // manifest beside it. Every ancestor of a running script is a directory, so ENOENT is the one
+  // absence. A manifest that cannot be read (EACCES, ELOOP) is thrown, never walked past.
   let scripts = dirname(source);
-  while (basename(scripts) !== "scripts" || !existsSync(join(dirname(scripts), "package.json"))) {
+  while (
+    basename(scripts) !== "scripts" ||
+    statSync(join(dirname(scripts), "package.json"), { throwIfNoEntry: false }) === undefined
+  ) {
     if (dirname(scripts) === scripts) {
       console.error(
         `${source}: no scripts/ directory with a package.json beside it above the script`,
@@ -196,7 +199,7 @@ const { DEFAULT_CONFIG, readArchitecture, renderArchitectureMermaid } = await im
   "./declaration.mts"
 );
 const { readPage } = await import("./page.mts");
-const { pathLabel } = await import("./paths.mts");
+const { pathLabel, statIfPresent } = await import("./paths.mts");
 
 const REGION_NAME = /^[a-z0-9-]+$/;
 
@@ -272,13 +275,13 @@ if (import.meta.main) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(2);
   }
-  const pageLabel = pathLabel(options.root, options.page);
-  const configLabel = pathLabel(options.root, options.config);
-  if (!existsSync(options.page)) {
-    console.error(`render-architecture-map: ${pageLabel} does not exist`);
-    process.exit(2);
-  }
   try {
+    const pageLabel = pathLabel(options.root, options.page);
+    const configLabel = pathLabel(options.root, options.config);
+    if (statIfPresent(options.page) === undefined) {
+      console.error(`render-architecture-map: ${pageLabel} does not exist`);
+      process.exit(2);
+    }
     const current = readFileSync(options.page, "utf8");
     const map = renderArchitectureMermaid(readArchitecture(options.config, configLabel));
     const next = spliceMap(current, options.region, map);

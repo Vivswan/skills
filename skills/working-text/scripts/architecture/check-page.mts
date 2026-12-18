@@ -17,7 +17,6 @@ import { createHash } from "node:crypto";
 import {
   copyFileSync,
   cpSync,
-  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -67,9 +66,13 @@ function bundleFingerprint(scripts: string, manifest: string): string {
 
 function buildPaths(source: string) {
   // An entry may sit below scripts/: the skill root is the parent of the scripts/ with the
-  // manifest beside it.
+  // manifest beside it. Every ancestor of a running script is a directory, so ENOENT is the one
+  // absence. A manifest that cannot be read (EACCES, ELOOP) is thrown, never walked past.
   let scripts = dirname(source);
-  while (basename(scripts) !== "scripts" || !existsSync(join(dirname(scripts), "package.json"))) {
+  while (
+    basename(scripts) !== "scripts" ||
+    statSync(join(dirname(scripts), "package.json"), { throwIfNoEntry: false }) === undefined
+  ) {
     if (dirname(scripts) === scripts) {
       console.error(
         `${source}: no scripts/ directory with a package.json beside it above the script`,
@@ -201,7 +204,7 @@ if (import.meta.main && (await ensureBuilt(import.meta.path))) process.exit();
 // Loaded below the guard: a static import is hoisted above it and would resolve on the source path.
 
 const { DEMONSTRATED, readPage } = await import("./page.mts");
-const { pathLabel, withinRoot } = await import("./paths.mts");
+const { pathLabel, statIfPresent, withinRoot } = await import("./paths.mts");
 const { parseModule, resolveImport, SOURCE_EXTENSIONS } = await import("./sources.mts");
 
 const exportOriginsByFile = new Map<string, ReadonlyMap<string, string>>();
@@ -413,7 +416,8 @@ function codeProblems(
   if (segment.path.split("/").includes("..") || !withinRoot(root, file)) {
     return [`"${label}": ${segment.path} escapes the repository`];
   }
-  if (!existsSync(file)) {
+  const stat = statIfPresent(file);
+  if (stat === undefined) {
     if (missing.has(segment.path)) return [];
     missing.add(segment.path);
     return [`"${label}": ${segment.path} does not exist`];
@@ -427,7 +431,7 @@ function codeProblems(
       continue;
     }
     const name = symbol.replace(/\(\)$/, "");
-    if (segment.path.endsWith("/") || statSync(file).isDirectory()) {
+    if (segment.path.endsWith("/") || stat.isDirectory()) {
       problems.push(`"${label}": ${segment.path} is a directory, so it exports no ${name}`);
     } else if (!exportedNames(file).has(name)) {
       problems.push(`"${label}": ${segment.path} exports no ${name}`);
@@ -548,9 +552,12 @@ function linkProblems(at: string, links: readonly string[], options: PageCheckOp
     const resolved = resolveLink(link, options);
     if ("problem" in resolved) {
       problems.push(`${at}: ${resolved.problem}`);
-    } else if (!existsSync(resolved.file)) {
+      continue;
+    }
+    const stat = statIfPresent(resolved.file);
+    if (stat === undefined) {
       problems.push(`${at}: "${link}" names a file that does not exist`);
-    } else if (statSync(resolved.file).isDirectory()) {
+    } else if (stat.isDirectory()) {
       problems.push(`${at}: "${link}" names a directory, not a test or scenario file`);
     }
   }
@@ -639,12 +646,12 @@ if (import.meta.main) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(2);
   }
-  const pageLabel = pathLabel(options.root, options.pagePath);
-  if (!existsSync(options.pagePath)) {
-    console.error(`check-architecture-page: ${pageLabel} does not exist`);
-    process.exit(2);
-  }
   try {
+    const pageLabel = pathLabel(options.root, options.pagePath);
+    if (statIfPresent(options.pagePath) === undefined) {
+      console.error(`check-architecture-page: ${pageLabel} does not exist`);
+      process.exit(2);
+    }
     const markdown = readFileSync(options.pagePath, "utf8");
     const problems = diagramProblems(markdown, options);
     const counts = conceptCounts(markdown);
