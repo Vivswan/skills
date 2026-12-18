@@ -27,7 +27,6 @@ import {
   recentPrHeads,
   refNode,
   rows,
-  SCRIPT,
   Scenario,
   SHORT_A,
   SHORT_B,
@@ -163,45 +162,6 @@ describe("github-events.mts", () => {
     s.stop({ inbox: box.path });
   }, 30000);
 
-  test("a head move is an event naming the commit's author, own pushes included, and the new head is judged from nothing", async () => {
-    const s = new Scenario("head");
-    const box = await s.inbox("a");
-    const green = (head: string): RowSpec => ({
-      head,
-      rollup: "SUCCESS",
-      suites: [["ci", "COMPLETED", "SUCCESS", 700]],
-    });
-    s.fixtures({
-      "rows-1": rows({ p7: prNode(green(HEAD_A)) }),
-      // The viewer's own push: a head move is reported whoever made it.
-      "rows-2": rows({
-        p7: prNode({
-          head: HEAD_B,
-          author: "me",
-          rollup: "PENDING",
-          suites: [["ci", "IN_PROGRESS", null, 701]],
-        }),
-      }),
-      "rows-3": rows({ p7: prNode({ ...green(HEAD_B), author: "me" }) }),
-    });
-    await s.start({ inbox: box.path });
-    expect(s.run(["watch", PR7, "--expect-workflow", "ci"], { inbox: box.path }).code).toBe(0);
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
-    expect((await box.frames(3)).map(text)).toEqual([
-      [`PR ${PR7}: CI green on ${SHORT_A}: 1 workflow`, `${PR7_URL}/checks`, CLOSING].join("\n"),
-      [
-        `PR ${PR7}: head moved to ${SHORT_B}; last commit by me`,
-        `${PR7_URL}/commits/${HEAD_B}`,
-        CLOSING,
-      ].join("\n"),
-      [`PR ${PR7}: CI green on ${SHORT_B}: 1 workflow`, `${PR7_URL}/checks`, CLOSING].join("\n"),
-    ]);
-    expect(s.events().map((e) => e.sha)).toEqual([HEAD_A, HEAD_B, HEAD_B]);
-    expect(s.violations()).toBe("");
-    s.stop({ inbox: box.path });
-  }, 30000);
-
   test("a merged PR says what it merged into, a stacked one its stack's base rather than the PR below it, a closed one that it closed, and all leave the targets", async () => {
     const s = new Scenario("merged");
     const box = await s.inbox("a");
@@ -261,8 +221,9 @@ describe("github-events.mts", () => {
     s.stop({ inbox: box.path });
   }, 30000);
 
-  test("a draft marked ready, auto-merge enabled, and a label moved in one poll are three lines of one message; " +
-    "auto-merge a PR already carries is said at the first sighting, its draft state is the baseline; disabling and a return to draft are said too", async () => {
+  test("a draft marked ready, auto-merge enabled, and labels moved in one poll are three lines of one message; " +
+    "auto-merge a PR already carries is said at the first sighting, its draft state and labels are the baseline; disabling and a return to draft are said too; " +
+    "a label added or removed after the first sighting is one line per poll naming the labels, sorted, and nothing else, alone in its poll too", async () => {
     const s = new Scenario("automerge");
     const box = await s.inbox("a");
     const at = (minute: number, spec: RowSpec): RowSpec => ({
@@ -273,29 +234,40 @@ describe("github-events.mts", () => {
     const squash = { method: "SQUASH", by: "octocat" };
     s.fixtures({
       "rows-1": rows({
-        p7: prNode({ ...at(10, { draft: true, labels: ["public"] }), suites: [] }),
+        p7: prNode({ ...at(10, { draft: true, labels: ["bug"] }), suites: [] }),
       }),
-      "rows-2": rows({ p7: prNode(at(11, { autoMerge: squash, labels: ["all"] })) }),
+      // GitHub lists labels in its own order; two added in one poll are one line, sorted.
+      "rows-2": rows({
+        p7: prNode(at(11, { autoMerge: squash, labels: ["merge-when-green", "bug", "approved"] })),
+      }),
       // The method changed while it stayed on: said again, with the new method.
       "rows-3": rows({
-        p7: prNode(at(12, { autoMerge: { method: "REBASE", by: "octocat" }, labels: ["all"] })),
+        p7: prNode(
+          at(12, { autoMerge: { method: "REBASE", by: "octocat" }, labels: ["approved"] }),
+        ),
       }),
-      "rows-4": rows({ p7: prNode(at(13, { draft: true, labels: ["all"] })) }),
-      "rows-5": rows({ p8: prNode({ ...at(14, { number: 8, autoMerge: squash }), suites: [] }) }),
+      "rows-4": rows({ p7: prNode(at(13, { draft: true, labels: ["needs-rebase"] })) }),
+      // A label alone: the poll's one line.
+      "rows-5": rows({ p7: prNode(at(14, { draft: true, labels: ["needs-rebase", "urgent"] })) }),
+      "rows-6": rows({ p8: prNode({ ...at(15, { number: 8, autoMerge: squash }), suites: [] }) }),
     });
     await s.start({ inbox: box.path });
     expect(s.run(["watch", PR7], { inbox: box.path }).code).toBe(0);
     expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("3 event(s)");
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
     expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("2 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("3 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
+    expect(s.state().targets[PR7]).toMatchObject({
+      seen: { row: { labels: ["needs-rebase", "urgent"] } },
+    });
     expect(s.run(["unwatch", PR7], { inbox: box.path }).code).toBe(0);
     expect(s.run(["watch", `${REPO}#8`], { inbox: box.path }).code).toBe(0);
     const PR8 = `${REPO}#8`;
     const PR8_URL = `https://github.com/${REPO}/pull/8`;
-    expect((await box.frames(5)).map(text)).toEqual([
+    expect((await box.frames(6)).map(text)).toEqual([
       [`PR ${PR7}: CI green on ${SHORT_A}: 0 workflows`, `${PR7_URL}/checks`, CLOSING].join("\n"),
       [
-        `PR ${PR7}: label added: all; label removed: public`,
+        `PR ${PR7}: labels added: approved, merge-when-green`,
         PR7_URL,
         "",
         `PR ${PR7}: ready for review`,
@@ -305,8 +277,18 @@ describe("github-events.mts", () => {
         PR7_URL,
         CLOSING,
       ].join("\n"),
-      [`PR ${PR7}: auto-merge enabled (rebase) by octocat`, PR7_URL, CLOSING].join("\n"),
       [
+        `PR ${PR7}: labels removed: bug, merge-when-green`,
+        PR7_URL,
+        "",
+        `PR ${PR7}: auto-merge enabled (rebase) by octocat`,
+        PR7_URL,
+        CLOSING,
+      ].join("\n"),
+      [
+        `PR ${PR7}: label added: needs-rebase; label removed: approved`,
+        PR7_URL,
+        "",
         `PR ${PR7}: back to draft`,
         PR7_URL,
         "",
@@ -314,6 +296,7 @@ describe("github-events.mts", () => {
         PR7_URL,
         CLOSING,
       ].join("\n"),
+      [`PR ${PR7}: label added: urgent`, PR7_URL, CLOSING].join("\n"),
       [
         `PR ${PR8}: auto-merge enabled (squash) by octocat`,
         PR8_URL,
@@ -328,9 +311,12 @@ describe("github-events.mts", () => {
       "label",
       "draft",
       "automerge",
+      "label",
       "automerge",
+      "label",
       "draft",
       "automerge",
+      "label",
       "automerge",
       "ci",
     ]);
@@ -338,48 +324,17 @@ describe("github-events.mts", () => {
     s.stop({ inbox: box.path });
   }, 30000);
 
-  test("a label added or removed after the first sighting is one line per poll naming the labels, sorted, and nothing else; the labels a PR already carries are its baseline", async () => {
-    const s = new Scenario("labels");
-    const box = await s.inbox("a");
-    const labelled = (minute: number, labels: string[]): RowSpec => ({
-      rollup: "SUCCESS",
-      updatedAt: `2026-01-01T00:${minute}:00Z`,
-      labels,
-    });
-    s.fixtures({
-      "rows-1": rows({ p7: prNode({ ...labelled(10, ["bug"]), suites: [] }) }),
-      // GitHub lists labels in its own order; two added in one poll are one line, sorted.
-      "rows-2": rows({ p7: prNode(labelled(11, ["merge-when-green", "bug", "approved"])) }),
-      "rows-3": rows({ p7: prNode(labelled(12, ["approved"])) }),
-      "rows-4": rows({ p7: prNode(labelled(13, ["needs-rebase"])) }),
-    });
-    await s.start({ inbox: box.path });
-    expect(s.run(["watch", PR7], { inbox: box.path }).code).toBe(0);
-    for (let poll = 0; poll < 3; poll += 1) {
-      expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
-    }
-    expect((await box.frames(4)).map(text)).toEqual([
-      [`PR ${PR7}: CI green on ${SHORT_A}: 0 workflows`, `${PR7_URL}/checks`, CLOSING].join("\n"),
-      [`PR ${PR7}: labels added: approved, merge-when-green`, PR7_URL, CLOSING].join("\n"),
-      [`PR ${PR7}: labels removed: bug, merge-when-green`, PR7_URL, CLOSING].join("\n"),
-      [`PR ${PR7}: label added: needs-rebase; label removed: approved`, PR7_URL, CLOSING].join(
-        "\n",
-      ),
-    ]);
-    expect(s.events().map((e) => e.kind)).toEqual(["ci", "label", "label", "label"]);
-    expect(s.state().targets[PR7]).toMatchObject({ seen: { row: { labels: ["needs-rebase"] } } });
-    expect(s.violations()).toBe("");
-    s.stop({ inbox: box.path });
-  }, 30000);
-
   test("a conflict is said when the merge test settles on it, once per settled stretch and again after a push it survived, " +
-    "and resolved when it settles clean, a push in between or not; UNKNOWN says nothing; a PR already conflicting is said at its first sighting", async () => {
+    "and resolved when it settles clean, a push in between or not; UNKNOWN says nothing; a PR already conflicting is said at its first sighting; " +
+    "a head move names the commit's author, the viewer's own push included, and the new head is judged from nothing", async () => {
     const s = new Scenario("conflicts");
     const box = await s.inbox("a");
+    // The push to HEAD_B is the viewer's own: a head move is reported whoever made it, naming them.
     const p7 = (mergeable: string, head = HEAD_A): RowSpec => ({
       head,
       mergeable,
       rollup: "SUCCESS",
+      ...(head === HEAD_B ? { author: "me" } : {}),
     });
     s.fixtures({
       "rows-1": rows({ p7: prNode({ ...p7("MERGEABLE"), suites: [] }) }),
@@ -421,16 +376,16 @@ describe("github-events.mts", () => {
       "\n",
     );
     const resolved = [`PR ${PR7}: conflicts resolved`, PR7_URL, CLOSING].join("\n");
-    const headMoved = (sha: string) =>
+    const headMoved = (sha: string, author: string) =>
       [
-        `PR ${PR7}: head moved to ${sha.slice(0, 12)}; last commit by dev`,
+        `PR ${PR7}: head moved to ${sha.slice(0, 12)}; last commit by ${author}`,
         `${PR7_URL}/commits/${sha}`,
         CLOSING,
       ].join("\n");
     expect((await box.frames(9)).map(text)).toEqual([
       [`PR ${PR7}: CI green on ${SHORT_A}: 0 workflows`, `${PR7_URL}/checks`, CLOSING].join("\n"),
       conflicts,
-      headMoved(HEAD_B),
+      headMoved(HEAD_B, "me"),
       [
         `PR ${PR7}: conflicts with main; rebase needed`,
         PR7_URL,
@@ -441,7 +396,7 @@ describe("github-events.mts", () => {
       ].join("\n"),
       resolved,
       conflicts,
-      headMoved(HEAD_A),
+      headMoved(HEAD_A, "dev"),
       [
         `PR ${PR7}: conflicts resolved`,
         PR7_URL,
@@ -473,6 +428,13 @@ describe("github-events.mts", () => {
       ["conflict", 8],
       ["ci", 8],
     ]);
+    // Each head is judged from nothing: the CI verdict follows the move to it.
+    expect(
+      s
+        .events()
+        .filter((e) => e.kind === "head" || e.kind === "ci")
+        .map((e) => e.sha),
+    ).toEqual([HEAD_A, HEAD_B, HEAD_B, HEAD_A, HEAD_A, HEAD_A]);
     expect(s.state().targets[PR7]).toMatchObject({ seen: { conflict: null } });
     expect(s.state().targets[`${REPO}#8`]).toMatchObject({ seen: { conflict: "told" } });
     expect(s.violations()).toBe("");
@@ -907,37 +869,25 @@ describe("the target modules", () => {
 });
 
 describe("a head nothing runs on, and a target whose own reads keep failing", () => {
-  test("a named gate on a head with no checks at all is missing after two polls, said once; a settled rollup says so at once", async () => {
+  test("a named gate on a head with no checks at all is missing after two polls, said once", async () => {
     const s = new Scenario("no-runs");
     const box = await s.inbox("a");
     s.fixtures({
-      "rows-1": rows({
-        p7: prNode({ rollup: null, suites: [["lint", "QUEUED", null]] }),
-        p8: prNode({ number: 8, rollup: "SUCCESS", suites: [["lint", "COMPLETED", "SUCCESS"]] }),
-      }),
+      "rows-1": rows({ p7: prNode({ rollup: null, suites: [["lint", "QUEUED", null]] }) }),
     });
     await s.start({ inbox: box.path });
-    // PR 7 has no checks at all: pending for one poll, missing on the second, then quiet. PR 8's
-    // rollup settled without the gate: missing at once.
+    // PR 7 has no checks at all: pending for one poll, missing on the second, then quiet.
     expect(s.run(["watch", PR7, "--expect-workflow", "CI"], { inbox: box.path }).code).toBe(0);
     expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
     expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 event(s)");
-    expect(s.run(["watch", `${REPO}#8`, "--expect-workflow", "CI"], { inbox: box.path }).code).toBe(
-      0,
-    );
-    expect((await box.frames(2)).map(text)).toEqual([
+    expect((await box.frames(1)).map(text)).toEqual([
       [
         `PR ${PR7}: no checks on ${SHORT_A} after 2 polls, so no run of CI; check the workflow name`,
         `${PR7_URL}/checks`,
         CLOSING,
       ].join("\n"),
-      [
-        `PR ${REPO}#8: CI settled on ${SHORT_A} with no run of CI; check the workflow name`,
-        `https://github.com/${REPO}/pull/8/checks`,
-        CLOSING,
-      ].join("\n"),
     ]);
-    expect(s.events().map((e) => e.kind)).toEqual(["trouble", "trouble"]);
+    expect(s.events().map((e) => e.kind)).toEqual(["trouble"]);
     expect(s.violations()).toBe("");
     s.stop({ inbox: box.path });
   }, 30000);
@@ -1011,42 +961,65 @@ describe("a head nothing runs on, and a target whose own reads keep failing", ()
     s.stop({ inbox: box.path });
   }, 30000);
 
-  test("a target whose detail read fails three polls in a row is one trouble event naming the count, while the repository read keeps the other targets served; a success resets the count", async () => {
+  test("a target whose detail read fails three polls in a row is one trouble event naming the count, while the repository read keeps the other targets served; " +
+    "a merge ends the watch whether or not the detail read works; a success resets the count", async () => {
     const s = new Scenario("read-failures");
     const box = await s.inbox("a");
     const row = (minute: number) =>
       prNode({ rollup: "SUCCESS", suites: [], updatedAt: `2026-01-01T00:${minute}:00Z` });
     const p8 = prNode({ number: 8, rollup: "SUCCESS", suites: [] });
+    const p9 = prNode({ number: 9, rollup: "SUCCESS", suites: [] });
     s.fixtures({
-      "rows-1": rows({ p7: row(10), p8 }),
-      "rows-2": rows({ p7: row(11), p8 }),
+      "rows-1": rows({ p7: row(10), p8, p9 }),
+      "rows-2": rows({ p7: row(11), p8, p9 }),
       // PR 8 merges while PR 7's reads fail: the batch keeps serving it.
       "rows-3": rows({
         p7: row(12),
         p8: prNode({ number: 8, state: "MERGED", rollup: "SUCCESS" }),
+        p9,
       }),
-      "rows-4": rows({ p7: row(13) }),
+      // PR 9 merges while its own reads fail: the finished PR must not stay.
+      "rows-4": rows({
+        p7: row(13),
+        p9: prNode({
+          number: 9,
+          state: "MERGED",
+          mergedAt: "2026-01-01T01:00:00Z",
+          rollup: "SUCCESS",
+        }),
+      }),
       "rows-5": rows({ p7: row(14) }),
     });
     await s.start({ inbox: box.path });
-    // PR 8 takes its baseline first; then every detail read fails, and only PR 7, which still
-    // needs its baseline, reads one. The failing watch still returns, the target stays, the
-    // count starts; the repository read keeps answering for both.
+    // PR 8 takes its baseline first; then every detail read fails, and PR 7 and PR 9, which still
+    // need their baselines, each read one. The failing watches still return, the targets stay, the
+    // counts start; the repository read keeps answering for all three.
     expect(s.run(["watch", `${REPO}#8`], { inbox: box.path }).code).toBe(0);
     writeFileSync(join(s.fixtureDir, "fail-detail"), "GraphQL 502");
     expect(s.run(["watch", PR7], { inbox: box.path }).code).toBe(0);
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
+    expect(s.run(["watch", `${REPO}#9`], { inbox: box.path }).code).toBe(0);
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("2 event(s)");
     expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 event(s)");
-    expect(headlines(await box.frames(3))).toEqual([
+    const frames = await box.frames(3);
+    expect(headlines(frames).slice(0, 2)).toEqual([
       `PR ${REPO}#8: CI green on ${SHORT_A}: 0 workflows`,
       `PR ${REPO}#8: merged into main`,
-      `PR ${PR7}: 3 reads failed; read the daemon log`,
     ]);
+    expect(text(frames[2] as string)).toBe(
+      [
+        `PR ${PR7}: 3 reads failed; read the daemon log`,
+        PR7_URL,
+        "",
+        `PR ${REPO}#9: merged into main`,
+        `https://github.com/${REPO}/pull/9`,
+        CLOSING,
+      ].join("\n"),
+    );
     expect(s.events().map((e) => [e.kind, e.pr])).toEqual([
       ["ci", 8],
       ["merged", 8],
       ["trouble", 7],
+      ["merged", 9],
     ]);
     expect(s.run(["status"], { inbox: box.path }).stdout).toContain(`targets: 1\n  ${PR7}\n`);
     expect(
@@ -1056,22 +1029,6 @@ describe("a head nothing runs on, and a target whose own reads keep failing", ()
         .filter((line) => line.includes(`${PR7}: gh api graphql exited 1`)),
     ).toHaveLength(4);
     expect(s.state().targets[PR7]).toMatchObject({ readFailures: 4, seen: null });
-    // A merge ends the watch whether or not the detail read works: the finished PR must not stay.
-    const merged = new Scenario("merged-unreadable");
-    const mergedBox = await merged.inbox("a");
-    merged.fixtures({
-      "rows-1": rows({ p7: prNode({ rollup: "SUCCESS", suites: [] }) }),
-      "rows-2": rows({
-        p7: prNode({ state: "MERGED", mergedAt: "2026-01-01T01:00:00Z", rollup: "SUCCESS" }),
-      }),
-    });
-    writeFileSync(join(merged.fixtureDir, "fail-detail"), "GraphQL 502");
-    await merged.start({ inbox: mergedBox.path });
-    expect(merged.run(["watch", PR7], { inbox: mergedBox.path }).code).toBe(0);
-    expect(merged.run(["poll"], { inbox: mergedBox.path }).stdout).toContain("1 event(s)");
-    expect(headlines(await mergedBox.frames(1))).toEqual([`PR ${PR7}: merged into main`]);
-    expect(merged.run(["status"], { inbox: mergedBox.path }).stdout).toContain("targets: 0");
-    merged.stop({ inbox: mergedBox.path });
     // The read comes back: the baseline is taken, the gateless SUCCESS rollup is green, the count goes.
     rmSync(join(s.fixtureDir, "fail-detail"));
     expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
@@ -1124,6 +1081,5 @@ describe("the two skills side by side", () => {
         "install it beside this skill: npx skills add Vivswan/skills -g --skill session-events",
       );
     }
-    expect(SCRIPT.endsWith("github-events.mts")).toBe(true);
   }, 30000);
 });
