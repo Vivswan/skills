@@ -1854,7 +1854,7 @@ describe("run-review.mts", () => {
   });
 
   test("past 100 finished reviews the oldest go, age aside; a running review and a prompt dir never do, nor count toward the 100, so a hundred newer ones leave every finished review: counted, they had the next prepare purge each, verdict too", () => {
-    // One machine held 776 rubber-duck-* dirs under 24 h old; age alone never bounds a busy day.
+    // A busy day can leave 500 rubber-duck-* dirs under 24 h old. Age alone never bounds the count.
     const privateTmp = temp.dir("run-review-cap-");
     const hoursAgo = (h: number) => new Date(Date.now() - h * 60 * 60 * 1000);
     // recordStatus writes the exit status as a string; the extractor rejects a number.
