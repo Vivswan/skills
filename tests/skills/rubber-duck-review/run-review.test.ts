@@ -1126,7 +1126,7 @@ describe("run-review.mts", () => {
     expectFailure(shown, { code: 1, stderr: unreadFailure([alpha]) });
   }, 30000);
 
-  test("a page's section is what one Markdown parse finds under its root heading: a commented example before it, closing hashes, and an indented or setext heading that ends it read as Markdown reads them", () => {
+  test("a page's section is what one Markdown parse finds under its root heading: a commented example before it, closing hashes, an emphasized heading, and an indented or setext heading that ends it read as Markdown reads them", () => {
     const base = temp.dir("run-review-sections-");
     const install = scratchInstall(base);
     const pages: Record<string, { text: string; section: string[] }> = {
@@ -1146,6 +1146,10 @@ describe("run-review.mts", () => {
         text: "# Nu\n\n## Review Criteria\n\n- a nu rule\n\nAfter\n-----\n\nnot criteria\n",
         section: ["- a nu rule"],
       },
+      omicron: {
+        text: "# Omicron\n\n## Review *Criteria*\n\n- an omicron rule\n",
+        section: ["- an omicron rule"],
+      },
     };
     for (const [name, { text }] of Object.entries(pages)) {
       mkdirSync(join(base, "skills", name));
@@ -1159,6 +1163,26 @@ describe("run-review.mts", () => {
     expect(recorded).toEqual(
       Object.fromEntries(Object.entries(pages).map(([name, { section }]) => [name, section])),
     );
+  }, 30000);
+
+  test("a --background monitor reviews the pages its launch record names and parses none: a page emptied once the launch returned still completes the review, judged by the recorded lines", () => {
+    const install = scratchInstall(temp.dir("run-review-monitor-"));
+    const alpha = { name: "alpha", page: install.page("alpha") };
+    const original = readFileSync(alpha.page, "utf-8");
+    const script = join(
+      dirname(dirname(alpha.page)),
+      "rubber-duck-review",
+      "scripts",
+      "run-review.mts",
+    );
+    const turn = [shell(`cat ${alpha.page}`, original), VERDICT_STEP, END];
+    const args = ["codex", promptFile(), "--background", "--criteria", "alpha"];
+    const launched = harness.launch({ args, script, scenario: acpScenario(turn) });
+    writeFileSync(alpha.page, "# Alpha\n\n## Review Criteria\n\n## After\n\nnot criteria\n");
+    const outputFile = backgroundOutputFile(launched.stdout);
+    expect(waitForStatus(outputFile)).toBe("0");
+    expect(recordedPages(outputFile)[0]?.section).toEqual(["- an alpha rule"]);
+    expect(run(["codex", "--extract", outputFile]).code).toBe(0);
   }, 30000);
 
   test("a selected page with no lines under its Review Criteria heading is refused at launch, naming it, and a record holding an empty section is no capture", () => {
@@ -1176,7 +1200,8 @@ describe("run-review.mts", () => {
 
     const dir = temp.dir("run-review-empty-record-");
     writeFileSync(join(dir, "review.jsonl"), COMPLETE_CODEX_STREAM);
-    const page = { name: "xi", page: join(base, "skills", "xi", "SKILL.md"), section: [] };
+    const skill = join(base, "skills", "xi");
+    const page = { name: "xi", page: join(skill, "SKILL.md"), dir: skill, section: [] };
     const record = { tool: "codex", output: "review.jsonl", criteria: [page], status: "0" };
     writeFileSync(join(dir, "review.status"), JSON.stringify(record));
     expectFailure(run(["codex", "--extract", join(dir, "review.jsonl")]), {
@@ -2421,6 +2446,19 @@ describe("run-review.mts", () => {
     expectFailure(run(["codex", "--extract", "--criteria", "none", pendingCapture()]), {
       code: 2,
       stderr: "--criteria applies only to a launch",
+    });
+    const capture = dirname(pendingCapture());
+    const monitor = [
+      "codex",
+      join(capture, "prompt.txt"),
+      "--capture",
+      capture,
+      "--criteria",
+      "none",
+    ];
+    expectFailure(run(monitor), {
+      code: 2,
+      stderr: "--criteria applies to a launch: --capture reviews the pages its launch record names",
     });
   });
 

@@ -217,6 +217,10 @@ export interface Criteria {
   section: string[];
 }
 
+/** What a launch carries of a selected page, from the prompt it names it in to the launch record a --background
+ * monitor and --extract read it back from. */
+export type CompanionPage = Pick<Criteria, "name" | "page" | "dir" | "section">;
+
 /** A page's frontmatter (the YAML between its opening `---` lines, null without one) and the
  * Markdown body after it, whatever the line endings. A frontmatter that never closes is refused,
  * since read as a body its metadata would declare criteria and its invocation policy would be lost. */
@@ -250,9 +254,6 @@ function userInvokeOnly(frontmatter: string | null, pagePath: string): boolean {
  * fence or an HTML comment, and a `## <Context> Review Criteria` declare nothing. The section is the source from that
  * heading to the next root heading of depth one or two, closing hashes, indentation, and setext forms included. */
 function criteriaSection(body: string): string[] | null {
-  // A body without the heading's text cannot declare it, and the parse is the launch's slowest step.
-  if (!body.includes(CRITERIA_HEADING)) return null;
-
   const nodes = fromMarkdown(body).children;
   const at = nodes.findIndex(
     (node) => node.type === "heading" && node.depth === 2 && textOf(node) === CRITERIA_HEADING,
@@ -473,14 +474,14 @@ export function selectCriteria(spec: string | null): Criteria[] {
 
 /** The block a launch appends to the prompt: the pages to read, never their text, so the prompt
  * stays short and the reviewer reads each skill's own words. Empty under `--criteria none`. */
-export function companionBlock(criteria: Criteria[]): string {
+export function companionBlock(criteria: readonly CompanionPage[]): string {
   if (criteria.length === 0) return "";
 
   const pages = criteria.map(({ name, page }) => `- ${name}: ${page}`);
   return `${COMPANION_HEADING}\n${COMPANION_INSTRUCTION}\n${pages.join("\n")}\n`;
 }
 
-export function withCriteria(prompt: string, criteria: Criteria[]): string {
+export function withCriteria(prompt: string, criteria: readonly CompanionPage[]): string {
   const block = companionBlock(criteria);
   if (block === "") return prompt;
 
@@ -489,6 +490,6 @@ export function withCriteria(prompt: string, criteria: Criteria[]): string {
 
 /** The directories a reviewer must reach for the named pages: each page's skill directory, which holds the
  * references/ a page may point at, once each. Empty under `--criteria none`. */
-export function skillDirs(criteria: Criteria[]): string[] {
+export function skillDirs(criteria: readonly CompanionPage[]): string[] {
   return [...new Set(criteria.map(({ dir }) => dir))];
 }
