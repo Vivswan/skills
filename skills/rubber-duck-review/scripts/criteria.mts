@@ -179,6 +179,8 @@ if (import.meta.main && (await ensureBuilt(import.meta.path))) process.exit();
 // Loaded below the guard: a static import is hoisted above it and would resolve on the source path.
 
 const { isEnoent, isRecord } = await import("./verdict.mts");
+const { fromMarkdown } = await import("mdast-util-from-markdown");
+const { toString: textOf } = await import("mdast-util-to-string");
 
 const SKILL_DIR = dirname(dirname(realpathSync(fileURLToPath(import.meta.url))));
 const SKILLS_ROOT = dirname(SKILL_DIR);
@@ -187,15 +189,6 @@ const CRITERIA_HEADING = "Review Criteria";
 const COMPANION_HEADING = "## Companion review criteria";
 const COMPANION_INSTRUCTION =
   "Read the `## Review Criteria` section of each page below and apply it as part of this review:";
-
-/** The section's own heading line, trailing blanks allowed. */
-const SECTION_HEADING = new RegExp(`^## ${CRITERIA_HEADING}[ \\t]*$`);
-
-/** A heading of level one or two, which ends the section. */
-const SECTION_END = /^#{1,2}[ \t]/;
-
-/** A code fence's opening or closing run of backticks or tildes, inside which no line is a heading. */
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
 /** A page, a record, or a `--criteria` name this module refuses; run-review.mts reports it as its usage error. */
 export class CriteriaError extends Error {}
@@ -252,44 +245,24 @@ function userInvokeOnly(frontmatter: string | null, pagePath: string): boolean {
   return isRecord(parsed) && parsed["disable-model-invocation"] === true;
 }
 
-/** Whether the body declares the `## Review Criteria` heading at its root: rendered, with every
- * container dropped, so a quoted or listed example, a sample inside a code fence, a `## <Context>
- * Review Criteria`, trailing spaces, or CRLF endings read as a reader would. */
-function declaresCriteria(body: string): boolean {
-  // Only a heading emits the marker; a table cell, an HTML comment, or any other text never can.
-  const marker = (text: string) => `\u0000${text}\u0000`;
-  const rendered = Bun.markdown.render(body, {
-    heading: (text, { level }) => (level === 2 ? marker(text) : ""),
-    blockquote: () => "",
-    list: () => "",
-    listItem: () => "",
-  });
+/** The body's `## Review Criteria` section as its distinct non-blank lines, trimmed, or null when it declares none.
+ * One Markdown parse answers both: the heading must sit at the root, so a quoted or listed example, a sample in a code
+ * fence or an HTML comment, and a `## <Context> Review Criteria` declare nothing. The section is the source from that
+ * heading to the next root heading of depth one or two, closing hashes, indentation, and setext forms included. */
+function criteriaSection(body: string): string[] | null {
+  // A body without the heading's text cannot declare it, and the parse is the launch's slowest step.
+  if (!body.includes(CRITERIA_HEADING)) return null;
 
-  return rendered.includes(marker(CRITERIA_HEADING));
-}
+  const nodes = fromMarkdown(body).children;
+  const at = nodes.findIndex(
+    (node) => node.type === "heading" && node.depth === 2 && textOf(node) === CRITERIA_HEADING,
+  );
+  if (at === -1) return null;
 
-/** The fence still open after a line: the run that opens one when none is, none once the line closes the open one. */
-function fenceAfter(fence: string | null, line: string): string | null {
-  const marker = FENCE.exec(line)?.[1];
-  if (marker === undefined) return fence;
-  if (fence === null) return marker;
-  return marker[0] === fence[0] && marker.length >= fence.length ? null : fence;
-}
-
-/** The `## Review Criteria` section's distinct non-blank lines, trimmed, from its heading to the next heading of level
- * one or two; a fenced line never opens or ends it. Empty when the scan finds no lines under the heading. */
-function sectionLines(body: string): string[] {
-  const lines = new Set<string>();
-  let inSection = false;
-  let fence: string | null = null;
-  for (const line of body.split("\n")) {
-    const plain = fence === null && !FENCE.test(line);
-    fence = fenceAfter(fence, line);
-    if (plain && !inSection && SECTION_HEADING.test(line)) inSection = true;
-    else if (plain && inSection && SECTION_END.test(line)) break;
-    else if (inSection && line.trim() !== "") lines.add(line.trim());
-  }
-  return [...lines];
+  const end = nodes.slice(at + 1).find((node) => node.type === "heading" && node.depth <= 2);
+  const source = body.slice(nodes[at]?.position?.end.offset, end?.position?.start.offset);
+  const lines = source.split("\n").map((line) => line.trim());
+  return [...new Set(lines.filter((line) => line !== ""))];
 }
 
 /** Where the skills CLI keeps its records (its dist/cli.mjs, getLocalLockPath and getSkillLockPath):
@@ -442,7 +415,8 @@ function installedCriteria(): Criteria[] {
       refuse(`cannot read ${pagePath}: ${String(error)}`);
     }
     const { frontmatter, body } = splitPage(page, pagePath);
-    if (!declaresCriteria(body)) continue;
+    const section = criteriaSection(body);
+    if (section === null) continue;
 
     const ours = collection !== "none" && collection.has(name);
     found.push({
@@ -451,7 +425,7 @@ function installedCriteria(): Criteria[] {
       dir: realpathSync(join(SKILLS_ROOT, name)),
       ours,
       userOnly: userInvokeOnly(frontmatter, pagePath),
-      section: sectionLines(body),
+      section,
     });
   }
   return found;

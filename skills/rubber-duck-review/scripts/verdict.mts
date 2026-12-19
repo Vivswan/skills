@@ -223,7 +223,7 @@ interface ToolCall {
   /** The kind and raw input, each from the latest message that carried it. */
   facts: Record<string, unknown>;
 
-  /** The output its messages carried, in stream order. */
+  /** Its terminal output deltas, then the content text of the message that completed it. */
   output: string;
 
   /** The review answered the call's permission request with a refusal. */
@@ -439,19 +439,23 @@ function readsTheChange(update: Record<string, unknown>): boolean {
   return !(typeof rawInput?.server === "string" && typeof rawInput?.tool === "string");
 }
 
-/** The output one tool_call or tool_call_update carries: its content's text blocks, where claude's Read and Bash
- * results arrive, then its terminal output delta, where codex's commands stream theirs. */
-function outputOf(update: Record<string, unknown>): string {
+/** A message's content text blocks: where claude-agent-acp sends a call's result on the update that completes it, and
+ * a command's description before then. */
+function contentText(update: Record<string, unknown>): string {
   const content = Array.isArray(update.content) ? update.content : [];
   const texts = content.map((block) =>
     isRecord(block) && block.type === "content" && isRecord(block.content)
       ? block.content.text
       : null,
   );
+  return texts.filter((text): text is string => typeof text === "string").join("\n");
+}
+
+/** A message's terminal output delta, where codex-acp streams a command's output over the call's updates. */
+function terminalOutput(update: Record<string, unknown>): string {
   const meta = isRecord(update._meta) ? update._meta : {};
   const delta = isRecord(meta.terminal_output_delta) ? meta.terminal_output_delta.data : null;
-  const blocks = texts.filter((text): text is string => typeof text === "string").join("\n");
-  return typeof delta === "string" ? blocks + delta : blocks;
+  return typeof delta === "string" ? delta : "";
 }
 
 /** The section lines a counted read's output holds join those earlier reads showed, and a page whose every line has
@@ -475,8 +479,9 @@ function toolCall(reading: Reading, id: string): ToolCall {
 }
 
 /** A tool_call or tool_call_update: the fields it carries replace the call's earlier ones, since an adapter sends only
- * what changed, and its output joins the call's. The call counts as a read once a message reports it completed, the
- * review never refused it, and it reads the change. Its output then credits the pages. */
+ * what changed. Its output is every terminal delta and the content of the message that completes it, never a content
+ * block before then. The call counts as a read once completed, never refused, and reading the change, and its output
+ * then credits the pages. */
 function settleToolCall(reading: Reading, update: Record<string, unknown>): void {
   if (typeof update.toolCallId !== "string") return;
 
@@ -484,8 +489,11 @@ function settleToolCall(reading: Reading, update: Record<string, unknown>): void
   for (const field of ["kind", "rawInput"]) {
     if (update[field] !== undefined && update[field] !== null) call.facts[field] = update[field];
   }
-  call.output += outputOf(update);
-  if (update.status !== "completed" || call.refused || !readsTheChange(call.facts)) return;
+  call.output += terminalOutput(update);
+  if (update.status !== "completed") return;
+
+  call.output += contentText(update);
+  if (call.refused || !readsTheChange(call.facts)) return;
 
   reading.checkoutReadsThisTurn += 1;
   creditPages(reading, call.output);

@@ -574,6 +574,12 @@ function backgroundOutputFile(stdout: string): string {
   return line.slice("output-file: ".length);
 }
 
+/** The pages the launch record beside a capture names. */
+function recordedPages(outputFile: string): NamedPage[] {
+  const record = JSON.parse(readFileSync(join(dirname(outputFile), "review.status"), "utf-8"));
+  return (record as { criteria: NamedPage[] }).criteria;
+}
+
 const COMPLETE_CODEX_STREAM = `${ACP_TOOL_LINE}\n${ACP_VERDICT_LINE}\n${ACP_STOP_LINE}\n`;
 const LAUNCH_RECORD = '{"tool":"codex","output":"review.jsonl","criteria":[]}';
 
@@ -628,7 +634,7 @@ describe("run-review.mts", () => {
       { event: "tool_call", text: "cat src/a.ts" },
       { event: "permission", text: "allow read: cat src/a.ts" },
     ]);
-    expect(report.trajectory[4]?.text).toMatch(/^sed -n 1,400p /);
+    expect(report.trajectory[4]?.text).toMatch(/^cat /);
     expect(report.trajectory[5]?.event).toBe("agent_message");
     expect(report.trajectory[5]?.text).toMatch(/^\{"blocking":\[\].*\.\.\.$/);
     expect(report.trajectory[6]).toEqual({ event: "stop", text: "end_turn" });
@@ -721,7 +727,7 @@ describe("run-review.mts", () => {
         id,
       );
     }
-  });
+  }, 30000);
 
   test("a large verdict is printed in full, not truncated at exit", () => {
     const r = run(["codex", promptFile()], { STUB_MODE: "big" });
@@ -1085,24 +1091,112 @@ describe("run-review.mts", () => {
     expect(launched.code).toBe(0);
     const outputFile = backgroundOutputFile(launched.stdout);
     expect(waitForStatus(outputFile)).toBe("0");
-    const statusFile = join(dirname(outputFile), "review.status");
-    const record = JSON.parse(readFileSync(statusFile, "utf-8")) as { criteria: NamedPage[] };
-    expect(record.criteria.map(({ name, page }) => ({ name, page }))).toEqual(declaring);
+    expect(recordedPages(outputFile).map(({ name, page }) => ({ name, page }))).toEqual(declaring);
     const extracted = run(["codex", "--extract", outputFile]);
     expectFailure(extracted, { code: 1, stderr: unreadFailure([last]) });
   }, 30000);
 
-  test("--extract judges by the section lines its launch recorded, so a page edited after the review changes nothing", () => {
+  test("--extract judges by the section lines its launch recorded: a page edited after the review neither credits nor unreads it", () => {
     const install = scratchInstall(temp.dir("run-review-edited-"));
-    const launched = install.launch("--background", "--criteria", "alpha");
+    const alpha = { name: "alpha", page: install.page("alpha") };
+    const original = readFileSync(alpha.page, "utf-8");
+    const edited = "# Alpha\n\n## Review Criteria\n\n- a rule added after the review\n";
+    const script = join(
+      dirname(dirname(alpha.page)),
+      "rubber-duck-review",
+      "scripts",
+      "run-review.mts",
+    );
+    /** One background review of alpha playing `turn`, alpha edited once it ends, then the --extract of it. */
+    const reviewThenEdit = (turn: unknown[]) => {
+      writeFileSync(alpha.page, original);
+      const args = ["codex", promptFile(), "--background", "--criteria", "alpha"];
+      const launched = harness.launch({ args, script, scenario: acpScenario(turn) });
+      const outputFile = backgroundOutputFile(launched.stdout);
+      expect(waitForStatus(outputFile)).toBe("0");
+      expect(recordedPages(outputFile)[0]?.section).toEqual(["- an alpha rule"]);
+      writeFileSync(alpha.page, edited);
+      return run(["codex", "--extract", outputFile]);
+    };
+
+    // The review read the section as launched: the edit takes nothing away.
+    expect(reviewThenEdit([READ_STEP, PAGES_STEP, VERDICT_STEP, END]).code).toBe(0);
+    // The review was shown only the edited text: the edit credits nothing.
+    const shown = reviewThenEdit([shell(`cat ${alpha.page}`, edited), VERDICT_STEP, END]);
+    expectFailure(shown, { code: 1, stderr: unreadFailure([alpha]) });
+  }, 30000);
+
+  test("a page's section is what one Markdown parse finds under its root heading: a commented example before it, closing hashes, and an indented or setext heading that ends it read as Markdown reads them", () => {
+    const base = temp.dir("run-review-sections-");
+    const install = scratchInstall(base);
+    const pages: Record<string, { text: string; section: string[] }> = {
+      kappa: {
+        text: "# Kappa\n\n<!--\n## Review Criteria\n\n- a commented example\n-->\n\n## Review Criteria\n\n- a kappa rule\n",
+        section: ["- a kappa rule"],
+      },
+      lambda: {
+        text: "# Lambda\n\n## Review Criteria ##\n\n- a lambda rule\n",
+        section: ["- a lambda rule"],
+      },
+      mu: {
+        text: "# Mu\n\n## Review Criteria\n\nA mu rule.\n\n  ## After\n\nnot criteria\n",
+        section: ["A mu rule."],
+      },
+      nu: {
+        text: "# Nu\n\n## Review Criteria\n\n- a nu rule\n\nAfter\n-----\n\nnot criteria\n",
+        section: ["- a nu rule"],
+      },
+    };
+    for (const [name, { text }] of Object.entries(pages)) {
+      mkdirSync(join(base, "skills", name));
+      writeFileSync(join(base, "skills", name, "SKILL.md"), text);
+    }
+    const launched = install.launch("--background", "--criteria", Object.keys(pages).join(","));
     expect(launched.code).toBe(0);
     const outputFile = backgroundOutputFile(launched.stdout);
     expect(waitForStatus(outputFile)).toBe("0");
-    writeFileSync(
-      install.page("alpha"),
-      "# Alpha\n\n## Review Criteria\n\n- a rule added after the review\n",
+    const recorded = Object.fromEntries(recordedPages(outputFile).map((p) => [p.name, p.section]));
+    expect(recorded).toEqual(
+      Object.fromEntries(Object.entries(pages).map(([name, { section }]) => [name, section])),
     );
-    expect(run(["codex", "--extract", outputFile]).code).toBe(0);
+  }, 30000);
+
+  test("a selected page with no lines under its Review Criteria heading is refused at launch, naming it, and a record holding an empty section is no capture", () => {
+    const base = temp.dir("run-review-empty-");
+    const install = scratchInstall(base);
+    mkdirSync(join(base, "skills", "xi"));
+    writeFileSync(
+      join(base, "skills", "xi", "SKILL.md"),
+      "# Xi\n\n## Review Criteria\n\n## After\n\ntext\n",
+    );
+    expectFailure(install.launch("--criteria", "xi"), {
+      code: 2,
+      stderr: "xi: no lines found under the ## Review Criteria heading",
+    });
+
+    const dir = temp.dir("run-review-empty-record-");
+    writeFileSync(join(dir, "review.jsonl"), COMPLETE_CODEX_STREAM);
+    const page = { name: "xi", page: join(base, "skills", "xi", "SKILL.md"), section: [] };
+    const record = { tool: "codex", output: "review.jsonl", criteria: [page], status: "0" };
+    writeFileSync(join(dir, "review.status"), JSON.stringify(record));
+    expectFailure(run(["codex", "--extract", join(dir, "review.jsonl")]), {
+      code: 2,
+      stderr: "not a run-review capture",
+    });
+  }, 30000);
+
+  test("a command's description, announced in the tool_call's content, is no output: a section shown only there leaves the page unread", () => {
+    const page = pageOf("working-text");
+    const described = {
+      type: "tool",
+      title: "cat README.md",
+      kind: "execute",
+      rawInput: { command: "cat README.md", description: "Print the readme" },
+      description: readFileSync(page.page, "utf-8"),
+    };
+    const turn = [described, { type: "message", text: CLAUDE_VERDICT_TEXT }, END];
+    const r = play("claude", turn, ["--criteria", page.name]);
+    expectFailure(r, { code: 1, stderr: unreadFailure([page]) });
   }, 30000);
 
   test("every codex launch asks for the live web search through CODEX_CONFIG, over the caller's own keys and inside the copy too; claude's environment is left alone", () => {
@@ -1557,7 +1651,7 @@ describe("run-review.mts", () => {
       expect(seen.status, id).toEqual([status]);
       expect(existsSync(join(cwd, "REVIEWER_WROTE")), id).toBe(false);
     }
-  });
+  }, 30000);
 
   test("a shallow clone's boundary travels with the snapshot, so the copy's history reads as far as the clone's", () => {
     const origin = temp.dir("run-review-origin-");

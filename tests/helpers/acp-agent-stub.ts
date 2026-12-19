@@ -26,7 +26,8 @@ import * as acp from "@agentclientprotocol/sdk";
 
 /** A tool call, as Step shows it. onReject "complete" reports a refused call completed and goes on, an adapter that
  * says nothing of the refusal, and settle "later" leaves the call in progress until a SettleStep. The output goes as
- * claude-agent-acp sends it, a content text block, or with terminal set as codex-acp streams it, in chunks deltas. */
+ * claude-agent-acp sends it, a content text block, or with terminal set as codex-acp streams it, in chunks deltas. A
+ * description rides on the tool_call's content, as claude-agent-acp announces a Bash command's. */
 interface ToolStep {
   type: "tool";
   title: string;
@@ -40,6 +41,7 @@ interface ToolStep {
   settle?: "later";
   terminal?: boolean;
   chunks?: number;
+  description?: string;
 }
 
 /** A tool step per page the prompt's companion block names, skip's left out: via read (the default) one Read each, its
@@ -256,6 +258,9 @@ async function runTool(step: ToolStep): Promise<boolean> {
           _meta: { terminal_info: { terminal_id: toolCallId } },
         }
       : {}),
+    ...(step.description === undefined
+      ? {}
+      : { content: [{ type: "content", content: { type: "text", text: step.description } }] }),
   });
   if (step.permission === true) {
     const answer: acp.RequestPermissionResponse = await client.request(
@@ -335,7 +340,7 @@ function pageSteps(step: PagesStep): ToolStep[] {
     .map(({ page }) => page);
   if (step.via === "shell") {
     if (pages.length === 0) return [];
-    const command = `sed -n 1,400p ${pages.join(" ")}`;
+    const command = `cat ${pages.join(" ")}`;
     const output = pages.map((page) => readFileSync(page, "utf8")).join("");
     const rawInput = { command, cwd: process.cwd() };
     const settle = step.settle;
