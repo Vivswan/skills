@@ -271,6 +271,9 @@ interface Reading {
   /** Mid-stream malformed lines are skippable noise; a malformed final line means the stream was truncated mid-write. */
   lastLineMalformed: boolean;
 
+  /** ACP: a permission line named no tool call, so its answer cannot be tied to the call it refused. */
+  permissionUnlinked: boolean;
+
   /** ACP: the agent's text since the last tool call, the final message once the turn ends. */
   message: string;
 
@@ -544,7 +547,8 @@ function readAcpStop(reading: Reading, stopReason: string): void {
 }
 
 /** A permission request with the review's answer: a step, and a refusal that names the request and keeps its tool
- * call from ever counting as a read. */
+ * call from ever counting as a read. A line naming no tool call leaves the capture unusable, since acp.mts always
+ * names it. */
 function readPermission(reading: Reading, event: Record<string, unknown>): void {
   flushSegments(reading);
   const kind = typeof event.kind === "string" ? event.kind : "other";
@@ -553,10 +557,14 @@ function readPermission(reading: Reading, event: Record<string, unknown>): void 
     event: "permission",
     text: excerpt(`${event.answer} ${kind}: ${title}`),
   });
+  if (typeof event.toolCallId !== "string") {
+    reading.permissionUnlinked = true;
+    return;
+  }
   if (event.answer !== "deny") return;
 
   reading.refused = `the reviewer asked to ${kind} (${title}); a review is read-only`;
-  if (typeof event.toolCallId === "string") toolCall(reading, event.toolCallId).refused = true;
+  toolCall(reading, event.toolCallId).refused = true;
 }
 
 /** One line of the capture acp.mts writes: a session update, a permission request with the review's answer, the stop,
@@ -590,6 +598,7 @@ function readStream(raw: string, pages: readonly NamedPage[]): Reading {
     pagesReadBeforeVerdict: new Set(),
     calls: new Map(),
     lastLineMalformed: false,
+    permissionUnlinked: false,
     message: "",
     segments: [],
     refused: null,
@@ -622,6 +631,8 @@ function judgeReading(raw: string, reading: Reading): Extraction {
   if (reading.lastLineMalformed) {
     return { ok: false, reason: "malformed trailing line (stream truncated mid-write)" };
   }
+  if (reading.permissionUnlinked)
+    return { ok: false, reason: "malformed permission line (no toolCallId)" };
   if (verdict === null) {
     return {
       ok: false,

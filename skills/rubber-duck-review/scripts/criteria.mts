@@ -180,7 +180,9 @@ if (import.meta.main && (await ensureBuilt(import.meta.path))) process.exit();
 
 const { isEnoent, isRecord } = await import("./verdict.mts");
 const { fromMarkdown } = await import("mdast-util-from-markdown");
+const { gfmFromMarkdown } = await import("mdast-util-gfm");
 const { toString: textOf } = await import("mdast-util-to-string");
+const { gfm } = await import("micromark-extension-gfm");
 
 const SKILL_DIR = dirname(dirname(realpathSync(fileURLToPath(import.meta.url))));
 const SKILLS_ROOT = dirname(SKILL_DIR);
@@ -250,11 +252,12 @@ function userInvokeOnly(frontmatter: string | null, pagePath: string): boolean {
 }
 
 /** The body's `## Review Criteria` section as its distinct non-blank lines, trimmed, or null when it declares none.
- * One Markdown parse answers both: the heading must sit at the root, so a quoted or listed example, a sample in a code
+ * One GitHub-flavored Markdown parse answers both: the heading must sit at the root, so a quoted or listed example, a sample in a code
  * fence or an HTML comment, and a `## <Context> Review Criteria` declare nothing. The section is the source from that
  * heading to the next root heading of depth one or two, closing hashes, indentation, and setext forms included. */
 function criteriaSection(body: string): string[] | null {
-  const nodes = fromMarkdown(body).children;
+  const parsed = fromMarkdown(body, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
+  const nodes = parsed.children;
   const at = nodes.findIndex(
     (node) => node.type === "heading" && node.depth === 2 && textOf(node) === CRITERIA_HEADING,
   );
@@ -415,7 +418,8 @@ function installedCriteria(): Criteria[] {
       if (isEnoent(error) || (isRecord(error) && error.code === "ENOTDIR")) continue;
       refuse(`cannot read ${pagePath}: ${String(error)}`);
     }
-    const { frontmatter, body } = splitPage(page, pagePath);
+    // A leading BOM goes before anything reads the text: the parse skips it, so a slice by its offsets would not.
+    const { frontmatter, body } = splitPage(page.replace(/^\uFEFF/, ""), pagePath);
     const section = criteriaSection(body);
     if (section === null) continue;
 

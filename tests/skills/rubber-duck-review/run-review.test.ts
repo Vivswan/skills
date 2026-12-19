@@ -1126,9 +1126,26 @@ describe("run-review.mts", () => {
     expectFailure(shown, { code: 1, stderr: unreadFailure([alpha]) });
   }, 30000);
 
-  test("a page's section is what one Markdown parse finds under its root heading: a commented example before it, closing hashes, an emphasized heading, and an indented or setext heading that ends it read as Markdown reads them", () => {
+  /** Installs `pages` beside a scratch copy of this skill, names them all in one background launch, and checks the
+   * section lines its launch record keeps for each. */
+  function expectSections(pages: Record<string, { text: string; section: string[] }>): void {
     const base = temp.dir("run-review-sections-");
     const install = scratchInstall(base);
+    for (const [name, { text }] of Object.entries(pages)) {
+      mkdirSync(join(base, "skills", name));
+      writeFileSync(join(base, "skills", name, "SKILL.md"), text);
+    }
+    const launched = install.launch("--background", "--criteria", Object.keys(pages).join(","));
+    expect(launched.code).toBe(0);
+    const outputFile = backgroundOutputFile(launched.stdout);
+    expect(waitForStatus(outputFile)).toBe("0");
+    const recorded = Object.fromEntries(recordedPages(outputFile).map((p) => [p.name, p.section]));
+    expect(recorded).toEqual(
+      Object.fromEntries(Object.entries(pages).map(([name, { section }]) => [name, section])),
+    );
+  }
+
+  test("a page's section is what one Markdown parse finds under its root heading: a commented example before it, closing hashes, an emphasized heading, and an indented or setext heading that ends it read as Markdown reads them", () => {
     const pages: Record<string, { text: string; section: string[] }> = {
       kappa: {
         text: "# Kappa\n\n<!--\n## Review Criteria\n\n- a commented example\n-->\n\n## Review Criteria\n\n- a kappa rule\n",
@@ -1151,18 +1168,17 @@ describe("run-review.mts", () => {
         section: ["- an omicron rule"],
       },
     };
-    for (const [name, { text }] of Object.entries(pages)) {
-      mkdirSync(join(base, "skills", name));
-      writeFileSync(join(base, "skills", name, "SKILL.md"), text);
-    }
-    const launched = install.launch("--background", "--criteria", Object.keys(pages).join(","));
-    expect(launched.code).toBe(0);
-    const outputFile = backgroundOutputFile(launched.stdout);
-    expect(waitForStatus(outputFile)).toBe("0");
-    const recorded = Object.fromEntries(recordedPages(outputFile).map((p) => [p.name, p.section]));
-    expect(recorded).toEqual(
-      Object.fromEntries(Object.entries(pages).map(([name, { section }]) => [name, section])),
-    );
+    expectSections(pages);
+  }, 30000);
+
+  test("a page reads as GitHub-flavored Markdown, its BOM aside: a struck-through heading declares the section, and a leading BOM shifts no line of it", () => {
+    expectSections({
+      pi: { text: "# Pi\n\n## Review ~~Criteria~~\n\n- a pi rule\n", section: ["- a pi rule"] },
+      rho: {
+        text: "\uFEFF# Rho\n\n## Review Criteria\n\n- a rho rule\n",
+        section: ["- a rho rule"],
+      },
+    });
   }, 30000);
 
   test("a --background monitor reviews the pages its launch record names and parses none: a page emptied once the launch returned still completes the review, judged by the recorded lines", () => {
@@ -2978,6 +2994,43 @@ describe("run-review.mts", () => {
     );
     expect(existsSync(dirname(outputFile))).toBe(false);
     expect(extracted.captureKept).toBe(true);
+  });
+
+  test("a permission line naming no tool call leaves the capture unusable: its answer could not be tied to the read it refused", () => {
+    const permission = (toolCallId?: string) =>
+      JSON.stringify({
+        event: "permission",
+        toolCallId,
+        kind: "read",
+        title: "Read src/a.ts",
+        answer: "deny",
+      });
+    const completed = acpUpdate({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "call-1",
+      status: "completed",
+    });
+    const announced = ACP_TOOL_LINE.split("\n")[0];
+    const record = JSON.stringify({
+      tool: "codex",
+      output: "review.jsonl",
+      criteria: [],
+      status: "0",
+    });
+    for (const [id, line, reason] of [
+      ["linked", permission("call-1"), "no read of the change before the final message"],
+      ["unlinked", permission(), "malformed permission line (no toolCallId)"],
+    ] as const) {
+      const dir = temp.dir("run-review-unlinked-");
+      const stream = [announced, line, completed, ACP_VERDICT_LINE, ACP_STOP_LINE].join("\n");
+      writeFileSync(join(dir, "review.jsonl"), `${stream}\n`);
+      writeFileSync(join(dir, "review.status"), record);
+      expectFailure(
+        run(["codex", "--extract", join(dir, "review.jsonl")]),
+        { code: 1, stderr: `review FAILED - relaunch (${reason}` },
+        id,
+      );
+    }
   });
 
   test("a capture whose last line was cut mid-write fails the review even after a stop line", () => {

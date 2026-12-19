@@ -30,11 +30,11 @@ This page owns the output side of `scripts/run-review.mts`: the launch pitfalls 
   - A `--background` launch also exits 0, printing only the output path and PID.
   - Its verdict comes from `--extract`.
 - **Exit 1** (`review FAILED - relaunch`): that is no review at all, never a clean pass. Relaunch it.
-  - It means the reviewer was killed as stalled, the stream was empty, cut mid-turn, truncated on its final line, held a failed turn or an error with no verdict after it, ended in a message that is not the verdict object, ended in a verdict with no tool call before it (a preamble), or the reviewer exited non-zero.
+  - It means the reviewer was killed as stalled, the stream was empty, cut mid-turn, truncated on its final line, held a permission line naming no tool call, held a failed turn or an error with no verdict after it, ended in a message that is not the verdict object, ended in a verdict with no tool call before it (a preamble), or the reviewer exited non-zero.
   - While the captured stream still exists, the failure message names its path.
   - A verdict with tool calls but no read of the change before it exits 1 the same way, as `no read of the change before the final message`: only a file read, a local search, or a shell command is a read of the change, never a web search, a fetch, or an MCP tool call alone. Name the files to read and relaunch.
   - A read counts once it completed, before the final message began, and the review did not refuse it.
-  - A verdict before which a page the `## Companion review criteria` section named went unread exits 1 the same way, as `no read of the companion page(s) before the final message`, naming each page. Relaunch.
+  - A verdict that read the change but left a page the `## Companion review criteria` section named unread exits 1 the same way, as `no read of the companion page(s) before the final message`, naming each page. Relaunch.
   - A page is read once every non-blank line of its `## Review Criteria` section has appeared in the output of a counted read, in one call or across several. copilot's verdict is never checked for pages.
 - **Exit 2**: fix the invocation or install the missing reviewer binary. Nothing was reviewed.
 

@@ -816,9 +816,10 @@ function scratchPaths(dir: string, tool: Tool): Scratch {
  * --extract cannot be pointed at another reviewer's stream (or a non-stream
  * file) and read it with the wrong rules. Written without `status` at launch;
  * rewritten with it on completion. `sandbox: "copy"` travels with it so an
- * --extract report says how the reviewer was confined, and each named page's
- * real path and section lines so --extract judges as the live run did, however
- * the page changed since. */
+ * --extract report says how the reviewer was confined. Each named page travels
+ * too: its real path for the prompt, its skill dir for the claude and copilot
+ * grants a --background monitor makes, and its section lines so --extract
+ * judges as the live run did, however the page changed since. */
 function recordStatus(
   scratch: Scratch,
   tool: Tool,
