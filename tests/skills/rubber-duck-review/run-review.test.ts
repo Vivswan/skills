@@ -1046,7 +1046,7 @@ describe("run-review.mts", () => {
     }
   }, 30000);
 
-  test("a page is credited only by a path that resolves to it: a path or shell word merely holding the page's credits nothing, a quoted, brace-listed, or operator-joined word that is the page does, and a skill's own folder as cwd credits its page alone", () => {
+  test("a page is credited only by a path resolving to it: a path or shell word merely holding it credits nothing, a quoted, brace-listed, or operator-joined word that is the page does, and a skill's own folder credits its page alone", () => {
     const page = pageOf("working-text");
     const cases = [
       {

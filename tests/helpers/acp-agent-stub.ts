@@ -24,6 +24,8 @@ import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 
+/** A tool call, as Step shows it. onReject "complete" reports a refused call completed and goes on, an adapter that
+ * says nothing of the refusal, and settle "later" leaves the call in progress until a SettleStep. */
 interface ToolStep {
   type: "tool";
   title: string;
@@ -37,7 +39,8 @@ interface ToolStep {
   settle?: "later";
 }
 
-/** A read of the pages the prompt's companion block names, as a reviewer that obeys it does. */
+/** A tool step per page the prompt's companion block names, skip's left out: via read (the default) one Read each as
+ * claude-agent-acp reports it, via shell one command naming them all as codex runs it; settle as a ToolStep's. */
 interface PagesStep {
   type: "pages";
   via?: "read" | "shell";
@@ -45,19 +48,18 @@ interface PagesStep {
   settle?: "later";
 }
 
-/** One step of a turn, run in order:
+/** Every call a ToolStep left in progress, reported completed. */
+interface SettleStep {
+  type: "settle";
+}
+
+/** One step of a turn, run in order (PagesStep and SettleStep say their own):
  *   { "type": "message", "text": "...", "chunks": 3 }      agent_message_chunk, the text split into chunks
  *   { "type": "thought", "text": "..." }                   agent_thought_chunk
  *   { "type": "tool", "title": "git diff", "kind": "execute", "permission": true, "output": "...",
  *     "onReject": "cancel", "askBare": false, "rawInput": { "type": "webSearch" } }
  *       tool_call, then session/request_permission when permission is set, by id alone when askBare is set; a
- *       rejection ends the turn (cancelled, codex), fails the call and goes on ("continue", claude), or reports the
- *       call completed and goes on ("complete", an adapter that says nothing of the refusal); rawInput as given,
- *       else { command: title }; settle "later" leaves the call in progress until a settle step
- *   { "type": "settle" }                                   every call left in progress reported completed
- *   { "type": "pages", "via": "read", "skip": ["name"] }  a tool step per page the prompt's companion block names,
- *       skip's left out: via read (the default) one Read each as claude-agent-acp reports it, via shell one command
- *       naming them all as codex runs it; settle as a tool step's
+ *       rejection ends the turn (cancelled, codex) or fails the call and goes on ("continue", claude); rawInput as given, else { command: title }
  *   { "type": "stop", "reason": "end_turn" }               the prompt's response; end_turn when no step says
  *   { "type": "exit", "code": 1 }                          the adapter dies mid-turn
  *   { "type": "sleep", "ms": 300 }                         silence */
@@ -66,7 +68,7 @@ type Step =
   | { type: "thought"; text: string }
   | ToolStep
   | PagesStep
-  | { type: "settle" }
+  | SettleStep
   | { type: "stop"; reason: acp.StopReason }
   | { type: "exit"; code: number }
   | { type: "sleep"; ms: number };
