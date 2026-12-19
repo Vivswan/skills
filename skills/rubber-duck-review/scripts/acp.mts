@@ -317,7 +317,8 @@ export function startAcpSession(session: AcpSession): AcpRun {
       const facts = permissionFacts(request.toolCall, announced);
       const answer = session.policy(facts);
       const outcome = chooseOption(request, answer);
-      session.capture({ event: "permission", ...facts, answer, outcome });
+      const { toolCallId } = request.toolCall;
+      session.capture({ event: "permission", toolCallId, ...facts, answer, outcome });
       return { outcome };
     })
     .onNotification(acp.methods.client.session.update, (ctx) => {
@@ -339,7 +340,7 @@ export function startAcpSession(session: AcpSession): AcpRun {
         opening,
       )) as NewSessionResponse;
       const modes = modeIds(opened);
-      session.capture({ event: "session", sessionId: opened.sessionId, modes });
+      session.capture({ event: "session", sessionId: opened.sessionId, cwd: opening.cwd, modes });
       if (!modes.includes(session.mode)) {
         const offered = modes.length === 0 ? "no modes" : modes.join(", ");
         return {

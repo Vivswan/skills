@@ -7,6 +7,8 @@
  *   stdin left open              -> a CLI reviewer blocks forever: 'ignore' for copilot, the protocol for an adapter
  *   a reviewer narrates first    -> an empty verdict reads as clean: a tool call must precede it
  *   a reviewer asks to write     -> the review refuses, the adapter ends the turn: the refusal is the failure's reason
+ *   a refused read went on       -> claude's turn ran on and the read counted at its announcement: a read counts once completed unrefused
+ *   a named page went unread     -> the criteria rode in unapplied: a counted read must name each page before the verdict
  *   predictable prompt path      -> one agent overwrites another's: prepare mints a private dir
  *   prompt dir outlives launch   -> launched prompt dirs piled up under tmp: the launch removes the one it accepted once read, prepare and a launch sweep minted ones past an hour, never the launch's own
  *   shared tmp dir               -> captures pile up: rubber-duck-* dirs older than 24 h are purged, and past 100 finished reviews the oldest go too
@@ -58,7 +60,7 @@ import {
 } from "./copy-mode.mts";
 import type { Criteria } from "./criteria.mts";
 import { removeTrustEntries } from "./trust-entry.mts";
-import type { Extraction, Tool } from "./verdict.mts";
+import type { Extraction, NamedPage, Tool } from "./verdict.mts";
 
 const USAGE = [
   "usage: run-review.mts <codex|claude|copilot> <prompt-file> [--background] [--network] [--stall <seconds>] [--criteria <names>|none]",
@@ -299,6 +301,9 @@ const PROMPT_DIR_PREFIX = "rubber-duck-prompt-";
 
 /** The launch record beside a capture; an exit status in it means the review ended. */
 const STATUS_FILE = "review.status";
+
+/** The named pages a launch record carries, as recordStatus writes them. */
+const RECORDED_PAGES = z.array(z.strictObject({ name: z.string(), page: z.string() }));
 
 /** A scratch dir older than this goes at the next prepare or launch. */
 const SCRATCH_RETENTION_MS = 24 * 60 * 60 * 1000;
@@ -748,7 +753,7 @@ function reportVerdict(
   extraction: Extraction,
   outputFile: string,
   sandbox?: "copy",
-  criteria: string[] = [],
+  criteria: readonly NamedPage[] = [],
 ): void {
   if (extraction.ok) {
     const { verdict, toolCalls, trajectory } = extraction.review;
@@ -757,7 +762,7 @@ function reportVerdict(
       tool_calls: toolCalls,
       capture: outputFile,
       ...(sandbox === undefined ? {} : { sandbox }),
-      criteria,
+      criteria: criteria.map(({ name }) => name),
       trajectory,
     };
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
@@ -798,11 +803,12 @@ function scratchPaths(dir: string, tool: Tool): Scratch {
  * --extract cannot be pointed at another reviewer's stream (or a non-stream
  * file) and read it with the wrong rules. Written without `status` at launch;
  * rewritten with it on completion. `sandbox: "copy"` travels with it so an
- * --extract report says how the reviewer was confined. */
+ * --extract report says how the reviewer was confined, and each named page's
+ * real path so --extract holds the capture to the same pages. */
 function recordStatus(
   scratch: Scratch,
   tool: Tool,
-  fields: { criteria: string[]; status?: string; sandbox?: "copy" },
+  fields: { criteria: readonly NamedPage[]; status?: string; sandbox?: "copy" },
 ): void {
   // Write-then-rename: a concurrent --extract must never observe a truncated
   // record (writeFileSync truncates before writing).
@@ -812,7 +818,7 @@ function recordStatus(
     JSON.stringify({
       tool,
       output: basename(scratch.outFile),
-      criteria: fields.criteria,
+      criteria: fields.criteria.map(({ name, page }) => ({ name, page })),
       ...(fields.sandbox === undefined ? {} : { sandbox: fields.sandbox }),
       ...(fields.status === undefined ? {} : { status: fields.status }),
     }),
@@ -856,7 +862,7 @@ interface CopyMode {
 interface Run {
   tool: Tool;
   scratch: Scratch;
-  criteria: string[];
+  criteria: readonly NamedPage[];
   sandbox: "copy" | undefined;
   stallSeconds: number;
   fds: CaptureFds;
@@ -1005,7 +1011,7 @@ function runCliReviewer(
   rules: Rules,
   hooks: ReviewerHooks,
 ): ReturnType<typeof spawn> | null {
-  const criteria = rules.criteria.map((entry) => entry.name);
+  const { criteria } = rules;
   const fds = openCaptureFds(scratch);
   recordStatus(scratch, tool, { criteria });
   const warn = warner(fds);
@@ -1127,7 +1133,7 @@ function runAcpReviewer(
   rules: Rules,
   hooks: ReviewerHooks,
 ): ReturnType<typeof spawn> | null {
-  const criteria = rules.criteria.map((entry) => entry.name);
+  const { criteria } = rules;
   const fds = openCaptureFds(scratch);
   const sandbox = launch.sandbox === "copy" ? "copy" : undefined;
   recordStatus(scratch, tool, { criteria, sandbox });
@@ -1294,7 +1300,7 @@ function runForeground(
     },
     onDone: (status) => {
       process.stderr.write(`reviewer exited (status=${status})\n`);
-      let extraction = extractVerdict(tool, readFileSync(scratch.outFile, "utf-8"));
+      let extraction = extractVerdict(tool, readFileSync(scratch.outFile, "utf-8"), rules.criteria);
       if (STALL_STATUS.test(status) || (status !== "0" && extraction.ok)) {
         extraction = {
           ok: false,
@@ -1310,7 +1316,7 @@ function runForeground(
         extraction,
         scratch.outFile,
         launch.sandbox === "copy" ? "copy" : undefined,
-        rules.criteria.map((entry) => entry.name),
+        rules.criteria,
       );
     },
   });
@@ -1325,7 +1331,7 @@ function runCapture(
   return runReviewer(reviewer, scratch, rules, {
     onSpawnError: (error) => {
       recordStatus(scratch, reviewer.tool, {
-        criteria: rules.criteria.map((entry) => entry.name),
+        criteria: rules.criteria,
         status: isEnoent(error) ? "not-found" : `spawn failed: ${String(error)}`,
       });
     },
@@ -1348,7 +1354,7 @@ function runBackground(
   // The launch record is what lets the monitor's --capture prove its
   // provenance (and what --extract reads while the run is still pending).
   recordStatus(scratch, tool, {
-    criteria: rules.criteria.map((entry) => entry.name),
+    criteria: rules.criteria,
     sandbox: launch.sandbox === "copy" ? "copy" : undefined,
   });
   // The monitor re-reads the snapshot, appends the criteria itself, and plans the launch itself, so it takes
@@ -1376,8 +1382,8 @@ function runBackground(
 }
 
 interface LaunchRecord {
-  /** The skills whose Review Criteria the launch appended to the prompt. */
-  criteria: string[];
+  /** The skills whose Review Criteria the launch appended to the prompt, each with its page's real path. */
+  criteria: NamedPage[];
 
   /** Absent until the monitor records the reviewer's exit. */
   status?: string;
@@ -1406,10 +1412,11 @@ function readLaunchRecord(tool: Tool, outputFile: string): LaunchRecord | null {
     notCapture();
   }
   if (!isRecord(parsed)) notCapture();
-  // A record from before the launcher appended criteria carries none; its capture still reads.
-  const { tool: recordedTool, output: recordedOutput, status, sandbox, criteria = [] } = parsed;
+  const { tool: recordedTool, output: recordedOutput, status, sandbox } = parsed;
   if (typeof recordedTool !== "string" || typeof recordedOutput !== "string") notCapture();
-  if (!Array.isArray(criteria) || criteria.some((name) => typeof name !== "string")) notCapture();
+  const pages = RECORDED_PAGES.safeParse(parsed.criteria);
+  if (!pages.success) notCapture();
+  const criteria = pages.data;
   if (recordedTool !== tool) {
     usageError(
       `this capture was launched with reviewer '${recordedTool}', not '${tool}'; extract with the same reviewer`,
@@ -1434,7 +1441,7 @@ function reportRecordedRun(
   outputFile: string,
   status: string,
   sandbox: "copy" | undefined,
-  criteria: string[],
+  criteria: NamedPage[],
 ): void {
   if (status === "not-found") {
     process.stderr.write(`reviewer binary not found: ${binaryOf(tool)}\n`);
@@ -1453,7 +1460,7 @@ function reportRecordedRun(
     reportVerdict({ ok: false, reason: `cannot read output file: ${String(error)}` }, outputFile);
     return;
   }
-  reportVerdict(extractVerdict(tool, raw), outputFile, sandbox, criteria);
+  reportVerdict(extractVerdict(tool, raw, criteria), outputFile, sandbox, criteria);
 }
 
 function extractRecorded(tool: Tool, outputFile: string): void {

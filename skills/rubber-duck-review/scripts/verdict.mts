@@ -1,8 +1,8 @@
 // The verdict a reviewer's capture carries, read and checked: the final message must be the object the
 // reviewer prompt's report format describes, and an ACP reviewer's turn must have read the change (a file read, a
-// local search, or a shell command) before it. codex's and claude's capture is the ACP session acp.mts
-// writes, copilot's is plain text. No IO; run-review.mts launches the reviewer, captures the stream, and
-// reports this.
+// local search, or a shell command, completed and not refused) and every companion page the prompt named before it.
+// codex's and claude's capture is the ACP session acp.mts writes, copilot's is plain text. No IO; run-review.mts
+// launches the reviewer, captures the stream, and reports this.
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -18,7 +18,7 @@ import {
   statSync,
   utimesSync,
 } from "node:fs";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { $ZodIssueUnrecognizedKeys, output as ZodOutput } from "zod/v4/core";
 
 // --- Self-build: as source, bundle into <skill>/.build/ and run it; as the bundle, do nothing.
@@ -210,6 +210,21 @@ export interface Review {
 
 export type Extraction = { ok: true; review: Review } | { ok: false; reason: string };
 
+/** A companion page the prompt told the reviewer to read: its skill's name and the page's real path. */
+export interface NamedPage {
+  name: string;
+  page: string;
+}
+
+/** A tool call as its messages have announced it so far, and whether the review refused its permission. */
+interface ToolCall {
+  /** The kind, title, locations, and raw input, each from the latest message that carried it. */
+  facts: Record<string, unknown>;
+
+  /** The review answered the call's permission request with a refusal. */
+  refused: boolean;
+}
+
 /** The reading of one stream so far, as the final judgment weighs it. */
 interface Reading {
   /** The rows the report prints, in stream order: tool calls, messages, and the errors among them. */
@@ -227,11 +242,26 @@ interface Reading {
   /** The count at the moment the winning message landed: what the report prints as tool_calls. */
   toolCallsBeforeVerdict: number;
 
-  /** Tool calls so far that read the change: a file read, a local search, or a shell command; a think, a web search or fetch, and an MCP tool call are none. */
+  /** Tool calls so far that read the change (readsTheChange), each counted once it completed unrefused. */
   checkoutReadsThisTurn: number;
 
   /** The count at the moment the winning message landed: what proves the reviewer read the change first. */
   checkoutReadsBeforeVerdict: number;
+
+  /** The companion pages the prompt named, each to be read before the verdict. */
+  pages: readonly NamedPage[];
+
+  /** The names of the pages a counted read named so far. */
+  pagesReadThisTurn: Set<string>;
+
+  /** The names at the moment the winning message landed: what proves the reviewer read each page first. */
+  pagesReadBeforeVerdict: Set<string>;
+
+  /** ACP: the session's working directory, from the capture's session line. A page under it may be named relative to it. */
+  cwd: string | null;
+
+  /** ACP: every tool call so far, by id. */
+  calls: Map<string, ToolCall>;
 
   /** Mid-stream malformed lines are skippable noise; a malformed final line means the stream was truncated mid-write. */
   lastLineMalformed: boolean;
@@ -404,21 +434,72 @@ function readsTheChange(update: Record<string, unknown>): boolean {
   return !(typeof rawInput?.server === "string" && typeof rawInput?.tool === "string");
 }
 
-/** One session update of the ACP capture: text accumulates, a tool call (codex's Guardian Review is a `think`, not a read) is a boundary and a count. */
+/** The call's texts that may name a path: its title (codex's search names its path there alone), its locations, and
+ * its raw input's file_path, path, and command (claude's Read and Grep, a shell command). */
+function namingTexts(facts: Record<string, unknown>): string[] {
+  const texts: unknown[] = [facts.title];
+  if (Array.isArray(facts.locations)) {
+    texts.push(...facts.locations.map((location) => (isRecord(location) ? location.path : null)));
+  }
+  if (isRecord(facts.rawInput)) {
+    texts.push(facts.rawInput.file_path, facts.rawInput.path, facts.rawInput.command);
+  }
+  return texts.filter((text): text is string => typeof text === "string");
+}
+
+/** Whether one of the call's texts holds the page's absolute path, or its path relative to the session's cwd when the
+ * page sits under it. A substring test, so a command that names the page among others counts for each. */
+function namesPage(facts: Record<string, unknown>, page: string, cwd: string | null): boolean {
+  const spellings = [page];
+  if (cwd !== null) {
+    const rel = relative(cwd, page);
+    if (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) spellings.push(rel);
+  }
+  return namingTexts(facts).some((text) => spellings.some((spelling) => text.includes(spelling)));
+}
+
+function toolCall(reading: Reading, id: string): ToolCall {
+  const known = reading.calls.get(id);
+  if (known !== undefined) return known;
+
+  const call: ToolCall = { facts: {}, refused: false };
+  reading.calls.set(id, call);
+  return call;
+}
+
+/** A tool_call or tool_call_update: the fields it carries replace the call's earlier ones, since an adapter sends only
+ * what changed. The call counts as a read once a message reports it completed, the review never refused it, and it
+ * reads the change. */
+function settleToolCall(reading: Reading, update: Record<string, unknown>): void {
+  if (typeof update.toolCallId !== "string") return;
+
+  const call = toolCall(reading, update.toolCallId);
+  for (const field of ["kind", "title", "locations", "rawInput"]) {
+    if (update[field] !== undefined && update[field] !== null) call.facts[field] = update[field];
+  }
+  if (update.status !== "completed" || call.refused || !readsTheChange(call.facts)) return;
+
+  reading.checkoutReadsThisTurn += 1;
+  for (const { name, page } of reading.pages) {
+    if (namesPage(call.facts, page, reading.cwd)) reading.pagesReadThisTurn.add(name);
+  }
+}
+
+/** One session update of the ACP capture: text accumulates, a tool call (codex's Guardian Review is a `think`, not a
+ * read) is a boundary and a count, and the call's updates settle whether it read anything. */
 function readAcpUpdate(reading: Reading, update: Record<string, unknown>): void {
   const content = isRecord(update.content) ? update.content : undefined;
   const text = content?.type === "text" && typeof content.text === "string" ? content.text : "";
   if (update.sessionUpdate === "agent_message_chunk") addText(reading, "agent_message", text);
   if (update.sessionUpdate === "agent_thought_chunk") addText(reading, "reasoning", text);
+  if (update.sessionUpdate === "tool_call_update") settleToolCall(reading, update);
   if (update.sessionUpdate !== "tool_call") return;
 
   flushText(reading);
   const title = typeof update.title === "string" ? update.title : "tool call";
   reading.trajectory.push({ event: "tool_call", text: excerpt(title) });
-  if (update.kind === "think") return;
-
-  reading.toolCallsThisTurn += 1;
-  if (readsTheChange(update)) reading.checkoutReadsThisTurn += 1;
+  if (update.kind !== "think") reading.toolCallsThisTurn += 1;
+  settleToolCall(reading, update);
 }
 
 /** The turn's end: end_turn makes the text since the last tool call the verdict; any other stop reason fails the
@@ -435,24 +516,33 @@ function readAcpStop(reading: Reading, stopReason: string): void {
   reading.verdict = message.trim() === "" ? "" : parseVerdictMessage(message);
   reading.toolCallsBeforeVerdict = reading.toolCallsThisTurn;
   reading.checkoutReadsBeforeVerdict = reading.checkoutReadsThisTurn;
+  reading.pagesReadBeforeVerdict = new Set(reading.pagesReadThisTurn);
   flushText(reading);
   reading.trajectory.push({ event: "stop", text: stopReason });
 }
 
-/** One line of the capture acp.mts writes: a session update, a permission request with the review's answer, the stop, or the failure. */
+/** A permission request with the review's answer: a step, and a refusal that names the request and keeps its tool
+ * call from ever counting as a read. */
+function readPermission(reading: Reading, event: Record<string, unknown>): void {
+  flushSegments(reading);
+  const kind = typeof event.kind === "string" ? event.kind : "other";
+  const title = typeof event.title === "string" ? event.title : "";
+  reading.trajectory.push({
+    event: "permission",
+    text: excerpt(`${event.answer} ${kind}: ${title}`),
+  });
+  if (event.answer !== "deny") return;
+
+  reading.refused = `the reviewer asked to ${kind} (${title}); a review is read-only`;
+  if (typeof event.toolCallId === "string") toolCall(reading, event.toolCallId).refused = true;
+}
+
+/** One line of the capture acp.mts writes: the session's opening, a session update, a permission request with the
+ * review's answer, the stop, or the failure. */
 function readAcpEvent(reading: Reading, event: Record<string, unknown>): void {
+  if (event.event === "session" && typeof event.cwd === "string") reading.cwd = event.cwd;
   if (event.event === "update" && isRecord(event.update)) readAcpUpdate(reading, event.update);
-  if (event.event === "permission") {
-    flushSegments(reading);
-    const kind = typeof event.kind === "string" ? event.kind : "other";
-    const title = typeof event.title === "string" ? event.title : "";
-    reading.trajectory.push({
-      event: "permission",
-      text: excerpt(`${event.answer} ${kind}: ${title}`),
-    });
-    if (event.answer === "deny")
-      reading.refused = `the reviewer asked to ${kind} (${title}); a review is read-only`;
-  }
+  if (event.event === "permission") readPermission(reading, event);
   if (event.event === "stop" && typeof event.stopReason === "string") {
     readAcpStop(reading, event.stopReason);
   }
@@ -464,7 +554,7 @@ function readAcpEvent(reading: Reading, event: Record<string, unknown>): void {
 
 /** The stream read event by event, one JSON object per line; a line that is not one is skipped and remembered
  * only when it is the last. */
-function readStream(raw: string): Reading {
+function readStream(raw: string, pages: readonly NamedPage[]): Reading {
   const reading: Reading = {
     trajectory: [],
     verdict: null,
@@ -473,6 +563,11 @@ function readStream(raw: string): Reading {
     toolCallsBeforeVerdict: 0,
     checkoutReadsThisTurn: 0,
     checkoutReadsBeforeVerdict: 0,
+    pages,
+    pagesReadThisTurn: new Set(),
+    pagesReadBeforeVerdict: new Set(),
+    cwd: null,
+    calls: new Map(),
     lastLineMalformed: false,
     message: "",
     segments: [],
@@ -524,15 +619,25 @@ function judgeReading(raw: string, reading: Reading): Extraction {
     return {
       ok: false,
       reason:
-        "no read of the change before the final message (only a file read, a local search, or a shell command counts; web searches, fetches, and MCP tool calls do not)",
+        "no read of the change before the final message (only a file read, a local search, or a shell command that completed unrefused counts; web searches, fetches, and MCP tool calls do not)",
+    };
+  }
+  const unread = reading.pages.filter(({ name }) => !reading.pagesReadBeforeVerdict.has(name));
+  if (unread.length > 0) {
+    const named = unread.map(({ name, page }) => `${name} (${page})`).join(", ");
+    return {
+      ok: false,
+      reason: `no read of the companion page(s) before the final message: ${named}`,
     };
   }
 
   return { ok: true, review: { verdict, toolCalls: toolCallsBeforeVerdict, trajectory } };
 }
 
-export function extractVerdict(tool: Tool, raw: string): Extraction {
+/** The review a capture holds, held to every companion page the prompt named. copilot's plain text has no tool calls,
+ * so its pages go unchecked. */
+export function extractVerdict(tool: Tool, raw: string, pages: readonly NamedPage[]): Extraction {
   if (tool === "copilot") return copilotVerdict(raw);
 
-  return judgeReading(raw, readStream(raw));
+  return judgeReading(raw, readStream(raw, pages));
 }

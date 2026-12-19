@@ -109,14 +109,14 @@ function acpUpdate(update: Record<string, unknown>): string {
   return JSON.stringify({ event: "update", update });
 }
 
-/** A codex read, as the capture holds it. */
-const ACP_TOOL_LINE = acpUpdate({
+/** A codex read, as the capture holds it: announced, then completed. */
+const ACP_TOOL_LINE = `${acpUpdate({
   sessionUpdate: "tool_call",
   toolCallId: "call-1",
   title: "cat src/a.ts",
   kind: "read",
   status: "in_progress",
-});
+})}\n${acpUpdate({ sessionUpdate: "tool_call_update", toolCallId: "call-1", status: "completed" })}`;
 
 /** The verdict as one message chunk. */
 const ACP_VERDICT_LINE = acpUpdate({
@@ -138,6 +138,12 @@ const READ_STEP = {
   permission: true,
   output: "one",
 };
+
+/** codex reading every page the prompt's companion block names, in one shell command. */
+const PAGES_STEP = { type: "pages", via: "shell" };
+
+/** claude reading every named page, one Read each. */
+const CLAUDE_PAGES_STEP = { type: "pages" };
 
 /** A command that asks: allowed inside the snapshot copy, refused under codex's own sandbox. */
 const EXEC_STEP = {
@@ -259,15 +265,17 @@ const CODEX_SCENARIOS: Record<string, unknown> = {
     { type: "thought", text: "thinking" },
     { type: "message", text: "intermediate narration" },
     READ_STEP,
+    PAGES_STEP,
     { type: "message", text: VERDICT_TEXT, chunks: 3 },
     END,
   ]),
   // A command: allowed inside the snapshot copy, refused under codex's own sandbox.
-  execute: acpScenario([EXEC_STEP, { type: "message", text: VERDICT_TEXT }, END]),
+  execute: acpScenario([EXEC_STEP, PAGES_STEP, { type: "message", text: VERDICT_TEXT }, END]),
   // A fact that lives on a provider's page: the web search beside a read of the change, and alone.
   websearch: acpScenario([
     WEB_SEARCH_STEP,
     READ_STEP,
+    PAGES_STEP,
     { type: "message", text: VERDICT_TEXT },
     END,
   ]),
@@ -275,16 +283,24 @@ const CODEX_SCENARIOS: Record<string, unknown> = {
   // An MCP lookup alone: a server answered, the change went unread.
   mcponly: acpScenario([MCP_STEP, { type: "message", text: VERDICT_TEXT }, END]),
   // A sandbox-permission grant: allowed inside the snapshot copy, refused under codex's own sandbox, the turn going on.
-  grant: acpScenario([READ_STEP, GRANT_STEP, { type: "message", text: VERDICT_TEXT }, END]),
+  grant: acpScenario([
+    READ_STEP,
+    PAGES_STEP,
+    GRANT_STEP,
+    { type: "message", text: VERDICT_TEXT },
+    END,
+  ]),
   // The same grant with a filesystem part: refused inside the copy too, since it would let edits through unasked.
   grantpath: acpScenario([
     READ_STEP,
+    PAGES_STEP,
     GRANT_PATH_STEP,
     { type: "message", text: VERDICT_TEXT },
     END,
   ]),
   granttoken: acpScenario([
     READ_STEP,
+    PAGES_STEP,
     GRANT_TOKEN_STEP,
     { type: "message", text: VERDICT_TEXT },
     END,
@@ -298,6 +314,7 @@ const CODEX_SCENARIOS: Record<string, unknown> = {
   // codex without a schema puts a sentence before the object, in the same message.
   narrated: acpScenario([
     READ_STEP,
+    PAGES_STEP,
     { type: "message", text: `Done reading; the change holds.${VERDICT_TEXT}` },
     END,
   ]),
@@ -306,6 +323,7 @@ const CODEX_SCENARIOS: Record<string, unknown> = {
     { type: "message", text: "I will read" },
     { type: "thought", text: "inspect a.ts" },
     READ_STEP,
+    PAGES_STEP,
     { type: "message", text: VERDICT_TEXT },
     END,
   ]),
@@ -330,6 +348,7 @@ const CODEX_SCENARIOS: Record<string, unknown> = {
   blank: acpScenario([READ_STEP, { type: "message", text: "" }, END]),
   big: acpScenario([
     READ_STEP,
+    PAGES_STEP,
     {
       type: "message",
       text: JSON.stringify({ ...CODEX_VERDICT, summary: "x".repeat(BIG_VERDICT_BYTES) }),
@@ -351,12 +370,14 @@ const CODEX_SCENARIOS: Record<string, unknown> = {
   trickle: acpScenario([
     ...Array.from({ length: 6 }, () => [THINK, { type: "sleep", ms: 300 }]).flat(),
     READ_STEP,
+    PAGES_STEP,
     { type: "message", text: VERDICT_TEXT },
     END,
   ]),
   slow: acpScenario([
     { type: "sleep", ms: 1000 },
     READ_STEP,
+    PAGES_STEP,
     { type: "message", text: VERDICT_TEXT },
     END,
   ]),
@@ -378,6 +399,7 @@ const CLAUDE_SCENARIOS: Record<string, unknown> = {
     [
       { type: "message", text: "looking around" },
       UNASKED_READ,
+      CLAUDE_PAGES_STEP,
       { type: "message", text: CLAUDE_VERDICT_TEXT },
       END,
     ],
@@ -549,7 +571,7 @@ function backgroundOutputFile(stdout: string): string {
 }
 
 const COMPLETE_CODEX_STREAM = `${ACP_TOOL_LINE}\n${ACP_VERDICT_LINE}\n${ACP_STOP_LINE}\n`;
-const LAUNCH_RECORD = '{"tool":"codex","output":"review.jsonl"}';
+const LAUNCH_RECORD = '{"tool":"codex","output":"review.jsonl","criteria":[]}';
 
 /** A capture dir as a --background launch leaves it: stream and launch
  * record present, no status yet. */
@@ -566,7 +588,7 @@ function recordStatus(outputFile: string, status: string): void {
   const statusFile = join(dirname(outputFile), "review.status");
   writeFileSync(
     `${statusFile}.tmp`,
-    JSON.stringify({ tool: "codex", output: "review.jsonl", status }),
+    JSON.stringify({ tool: "codex", output: "review.jsonl", criteria: [], status }),
   );
   renameSync(`${statusFile}.tmp`, statusFile);
 }
@@ -590,7 +612,7 @@ describe("run-review.mts", () => {
     expect(r.code).toBe(0);
     const report = r.report();
     expect(report.verdict).toEqual(CODEX_VERDICT);
-    expect(report.tool_calls).toBe(1);
+    expect(report.tool_calls).toBe(2);
     expect(basename(report.capture)).toBe("review.jsonl");
     expect(report.criteria).toEqual(declaringSkills(SKILLS_ROOT).map((skill) => skill.name));
     // The narration and the reasoning are trajectory steps, never the verdict; the permission the
@@ -602,10 +624,11 @@ describe("run-review.mts", () => {
       { event: "tool_call", text: "cat src/a.ts" },
       { event: "permission", text: "allow read: cat src/a.ts" },
     ]);
-    expect(report.trajectory[4]?.event).toBe("agent_message");
-    expect(report.trajectory[4]?.text).toMatch(/^\{"blocking":\[\].*\.\.\.$/);
-    expect(report.trajectory[5]).toEqual({ event: "stop", text: "end_turn" });
-    expect(report.trajectory).toHaveLength(6);
+    expect(report.trajectory[4]?.text).toMatch(/^sed -n 1,400p /);
+    expect(report.trajectory[5]?.event).toBe("agent_message");
+    expect(report.trajectory[5]?.text).toMatch(/^\{"blocking":\[\].*\.\.\.$/);
+    expect(report.trajectory[6]).toEqual({ event: "stop", text: "end_turn" });
+    expect(report.trajectory).toHaveLength(7);
     expect(readFileSync(r.promptCopy, "utf-8")).toBe(FULL_PROMPT);
     const statusLines = r.stderr.split("\n").filter(Boolean);
     expect(statusLines).toEqual(["review stream alive", "reviewer exited (status=0)"]);
@@ -616,10 +639,12 @@ describe("run-review.mts", () => {
     expect(r.code).toBe(0);
     const report = r.report();
     expect(report.verdict).toEqual(CLAUDE_VERDICT);
-    expect(report.tool_calls).toBe(1);
+    const pages = declaringSkills(SKILLS_ROOT);
+    expect(report.tool_calls).toBe(1 + pages.length);
     expect(report.trajectory.map((row) => row.event)).toEqual([
       "agent_message",
       "tool_call",
+      ...pages.map(() => "tool_call"),
       "agent_message",
       "stop",
     ]);
@@ -850,9 +875,9 @@ describe("run-review.mts", () => {
   test("a web search, a fetch, or an MCP tool call counts among the tool calls but is no read of the change: beside a read the verdict stands, alone it is refused for codex and claude alike", () => {
     const beside = run(["codex", promptFile()], { STUB_MODE: "websearch" });
     expect(beside.code).toBe(0);
-    expect(beside.report().tool_calls).toBe(2);
+    expect(beside.report().tool_calls).toBe(3);
     const refused =
-      "review FAILED - relaunch (no read of the change before the final message (only a file read, a local search, or a shell command counts; web searches, fetches, and MCP tool calls do not)";
+      "review FAILED - relaunch (no read of the change before the final message (only a file read, a local search, or a shell command that completed unrefused counts; web searches, fetches, and MCP tool calls do not)";
     for (const [tool, mode] of [
       ["codex", "searchonly"],
       ["codex", "mcponly"],
@@ -865,6 +890,137 @@ describe("run-review.mts", () => {
         mode,
       );
     }
+  }, 30000);
+
+  /** One ACP launch from `cwd` (the test's own when absent) playing `turn` under the reviewer's modes. */
+  function play(tool: "codex" | "claude", turn: unknown[], flags: string[] = [], cwd?: string) {
+    const scenario = acpScenario(turn, tool === "claude" ? PLAN : {});
+    return harness.launch({ args: [tool, promptFile(), ...flags], cwd, scenario });
+  }
+
+  /** The failure line of a verdict before which `pages` went unread. */
+  function unreadFailure(pages: { name: string; page: string }[]): string {
+    const named = pages.map(({ name, page }) => `${name} (${page})`).join(", ");
+    return `review FAILED - relaunch (no read of the companion page(s) before the final message: ${named};`;
+  }
+
+  test("every page the companion block names must be read before the verdict: a page codex's shell or claude's Read skipped fails the review naming it, while --criteria none and copilot check none", () => {
+    const declaring = declaringSkills(SKILLS_ROOT);
+    const [first, second] = declaring;
+    const last = declaring.at(-1);
+    if (first === undefined || second === undefined || last === undefined) {
+      throw new Error("the checkout declares fewer than two criteria pages");
+    }
+    const codexVerdict = { type: "message", text: VERDICT_TEXT };
+    const claudeVerdict = { type: "message", text: CLAUDE_VERDICT_TEXT };
+
+    expect(play("codex", [READ_STEP, PAGES_STEP, codexVerdict, END]).code).toBe(0);
+    expect(play("claude", [UNASKED_READ, CLAUDE_PAGES_STEP, claudeVerdict, END]).code).toBe(0);
+
+    const codexSkip = play("codex", [
+      READ_STEP,
+      { ...PAGES_STEP, skip: [last.name] },
+      codexVerdict,
+      END,
+    ]);
+    expectFailure(codexSkip, { code: 1, stderr: unreadFailure([last]) }, "codex");
+    const claudeSkip = play("claude", [
+      UNASKED_READ,
+      { ...CLAUDE_PAGES_STEP, skip: [first.name, second.name] },
+      claudeVerdict,
+      END,
+    ]);
+    expectFailure(claudeSkip, { code: 1, stderr: unreadFailure([first, second]) }, "claude");
+
+    const none = play("codex", [READ_STEP, codexVerdict, END], ["--criteria", "none"]);
+    expect(none.code).toBe(0);
+    expect(none.report().criteria).toEqual([]);
+    const copilot = run(["copilot", promptFile()]);
+    expect(copilot.code).toBe(0);
+    expect(copilot.report().criteria).toEqual(declaring.map(({ name }) => name));
+  }, 30000);
+
+  test("a read counts once it completed unrefused: a read the review refused, reported failed or completed after the refusal, reads neither the change nor a page", () => {
+    const refusedRead = (path: string, onReject: "continue" | "complete") => ({
+      type: "tool",
+      title: `Read ${path}`,
+      kind: "read",
+      permission: true,
+      onReject,
+      locations: [{ path }],
+      rawInput: { file_path: path },
+    });
+    const verdict = { type: "message", text: CLAUDE_VERDICT_TEXT };
+    for (const onReject of ["continue", "complete"] as const) {
+      const change = play(
+        "claude",
+        [refusedRead("src/a.ts", onReject), verdict, END],
+        ["--criteria", "none"],
+      );
+      expectFailure(
+        change,
+        {
+          code: 1,
+          stderr: "review FAILED - relaunch (no read of the change before the final message",
+        },
+        onReject,
+      );
+    }
+    const [refusedPage, ...readPages] = declaringSkills(SKILLS_ROOT);
+    if (refusedPage === undefined) throw new Error("the checkout declares no criteria page");
+    const page = play("claude", [
+      UNASKED_READ,
+      refusedRead(refusedPage.page, "continue"),
+      { ...CLAUDE_PAGES_STEP, skip: [refusedPage.name] },
+      verdict,
+      END,
+    ]);
+    expectFailure(page, { code: 1, stderr: unreadFailure([refusedPage]) });
+    expect(readPages.length).toBeGreaterThan(0);
+  }, 30000);
+
+  test("a page read by its path relative to the session's directory counts, and only from that directory", () => {
+    const declaring = declaringSkills(SKILLS_ROOT);
+    const root = realpathSync(ROOT);
+    // codex's read of one file: the path as codex parsed it, under the session's directory.
+    const relativeReads = declaring.map(({ page }) => ({
+      type: "tool",
+      title: `Read file '${relative(root, page)}'`,
+      kind: "read",
+      locations: [{ path: relative(root, page) }],
+    }));
+    const turn = [READ_STEP, ...relativeReads, { type: "message", text: VERDICT_TEXT }, END];
+    const fromRoot = play("codex", turn, [], root);
+    expect(fromRoot.code).toBe(0);
+    expect(fromRoot.report().tool_calls).toBe(1 + declaring.length);
+    const elsewhere = play("codex", turn, [], temp.dir("run-review-elsewhere-"));
+    expectFailure(elsewhere, { code: 1, stderr: unreadFailure(declaring) });
+  }, 30000);
+
+  test("--extract holds a background capture to the pages its launch record names, as the live run does", () => {
+    const declaring = declaringSkills(SKILLS_ROOT);
+    const last = declaring.at(-1);
+    if (last === undefined) throw new Error("the checkout declares no criteria page");
+    const turn = [
+      READ_STEP,
+      { ...PAGES_STEP, skip: [last.name] },
+      { type: "message", text: VERDICT_TEXT },
+      END,
+    ];
+    const live = play("codex", turn);
+    expectFailure(live, { code: 1, stderr: unreadFailure([last]) });
+
+    const launched = harness.launch({
+      args: ["codex", promptFile(), "--background"],
+      scenario: acpScenario(turn),
+    });
+    expect(launched.code).toBe(0);
+    const outputFile = backgroundOutputFile(launched.stdout);
+    expect(waitForStatus(outputFile)).toBe("0");
+    const record = JSON.parse(readFileSync(join(dirname(outputFile), "review.status"), "utf-8"));
+    expect(record.criteria).toEqual(declaring);
+    const extracted = run(["codex", "--extract", outputFile]);
+    expectFailure(extracted, { code: 1, stderr: unreadFailure([last]) });
   }, 30000);
 
   test("every codex launch asks for the live web search through CODEX_CONFIG, over the caller's own keys and inside the copy too; claude's environment is left alone", () => {
@@ -1696,7 +1852,13 @@ describe("run-review.mts", () => {
     writeFileSync(join(dir, "review.jsonl"), COMPLETE_CODEX_STREAM);
     writeFileSync(
       join(dir, "review.status"),
-      JSON.stringify({ tool: "codex", output: "review.jsonl", sandbox: "none", status: "0" }),
+      JSON.stringify({
+        tool: "codex",
+        output: "review.jsonl",
+        criteria: [],
+        sandbox: "none",
+        status: "0",
+      }),
     );
     expectFailure(run(["codex", "--extract", join(dir, "review.jsonl")]), {
       code: 2,
@@ -2659,7 +2821,7 @@ describe("run-review.mts", () => {
     writeFileSync(statusFile, "not json");
     const corrupt = run(["codex", "--extract", outputFile]);
     expectFailure(corrupt, { code: 2, stderr: "not a run-review capture" });
-    writeFileSync(statusFile, '{"tool":"codex","output":"review.jsonl","status":0}');
+    writeFileSync(statusFile, '{"tool":"codex","output":"review.jsonl","criteria":[],"status":0}');
     const extracted = run(["codex", "--extract", outputFile]);
     expectFailure(extracted, { code: 2, stderr: "non-string status" });
   });

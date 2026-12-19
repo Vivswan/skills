@@ -31,9 +31,16 @@ interface ToolStep {
   permission?: boolean;
   askBare?: boolean;
   output?: string;
-  onReject?: "cancel" | "continue";
+  onReject?: "cancel" | "continue" | "complete";
   locations?: { path: string }[];
   rawInput?: Record<string, unknown>;
+}
+
+/** A read of the pages the prompt's companion block names, as a reviewer that obeys it does. */
+interface PagesStep {
+  type: "pages";
+  via?: "read" | "shell";
+  skip?: string[];
 }
 
 /** One step of a turn, run in order:
@@ -42,7 +49,12 @@ interface ToolStep {
  *   { "type": "tool", "title": "git diff", "kind": "execute", "permission": true, "output": "...",
  *     "onReject": "cancel", "askBare": false, "rawInput": { "type": "webSearch" } }
  *       tool_call, then session/request_permission when permission is set, by id alone when askBare is set; a
- *       rejection ends the turn (cancelled, codex) or fails the call and goes on ("continue", claude); rawInput as given, else { command: title }
+ *       rejection ends the turn (cancelled, codex), fails the call and goes on ("continue", claude), or reports the
+ *       call completed and goes on ("complete", an adapter that says nothing of the refusal); rawInput as given,
+ *       else { command: title }
+ *   { "type": "pages", "via": "read", "skip": ["name"] }  a tool step per page the prompt's companion block names,
+ *       skip's left out: via read (the default) one Read each as claude-agent-acp reports it, via shell one command
+ *       naming them all as codex runs it
  *   { "type": "stop", "reason": "end_turn" }               the prompt's response; end_turn when no step says
  *   { "type": "exit", "code": 1 }                          the adapter dies mid-turn
  *   { "type": "sleep", "ms": 300 }                         silence */
@@ -50,6 +62,7 @@ type Step =
   | { type: "message"; text: string; chunks?: number }
   | { type: "thought"; text: string }
   | ToolStep
+  | PagesStep
   | { type: "stop"; reason: acp.StopReason }
   | { type: "exit"; code: number }
   | { type: "sleep"; ms: number };
@@ -98,6 +111,8 @@ const scenario = JSON.parse(readFileSync(scenarioPath, "utf8")) as Scenario;
 
 let turnIndex = 0;
 let toolCalls = 0;
+/** The pages the first prompt's companion block names, by skill. */
+let companionPages: { name: string; page: string }[] = [];
 let cancelled = false;
 let turnRunning = false;
 /** The connection's context, for the updates and requests a turn sends outside the prompt handler. */
@@ -241,7 +256,8 @@ async function runTool(step: ToolStep): Promise<boolean> {
     );
     const chosen = answer.outcome.outcome === "selected" ? answer.outcome.optionId : "cancelled";
     note(env("STUB_PERMISSIONS"), JSON.stringify({ title: step.title, kind: step.kind, chosen }));
-    if (chosen === "cancel" || chosen === "cancelled") {
+    const refused = chosen === "cancel" || chosen === "cancelled";
+    if (refused && step.onReject !== "complete") {
       await update({ sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
       return step.onReject === "continue";
     }
@@ -258,6 +274,34 @@ async function runTool(step: ToolStep): Promise<boolean> {
   return true;
 }
 
+/** The `- <name>: <path>` lines under the prompt's `## Companion review criteria` heading. */
+function pagesNamed(text: string): { name: string; page: string }[] {
+  const block = text.split("## Companion review criteria\n")[1] ?? "";
+  return [...block.matchAll(/^- ([^:\n]+): (.+)$/gm)].map(([, name = "", page = ""]) => ({
+    name,
+    page,
+  }));
+}
+
+/** The tool steps that read the named pages, each step's own way. */
+function pageSteps(step: PagesStep): ToolStep[] {
+  const pages = companionPages
+    .filter(({ name }) => !step.skip?.includes(name))
+    .map(({ page }) => page);
+  if (step.via === "shell") {
+    if (pages.length === 0) return [];
+    const command = `sed -n 1,400p ${pages.join(" ")}`;
+    return [{ type: "tool", title: command, kind: "execute", rawInput: { command } }];
+  }
+  return pages.map((page) => ({
+    type: "tool",
+    title: `Read ${page}`,
+    kind: "read",
+    locations: [{ path: page }],
+    rawInput: { file_path: page },
+  }));
+}
+
 async function runStep(step: Step): Promise<acp.PromptResponse | null> {
   switch (step.type) {
     case "message":
@@ -271,6 +315,9 @@ async function runStep(step: Step): Promise<acp.PromptResponse | null> {
       return null;
     case "tool":
       return (await runTool(step)) ? null : { stopReason: "cancelled" };
+    case "pages":
+      for (const read of pageSteps(step)) await runTool(read);
+      return null;
     case "stop":
       return { stopReason: step.reason };
     case "exit":
@@ -344,6 +391,7 @@ async function prompt(params: acp.PromptRequest): Promise<acp.PromptResponse> {
   if (turnIndex === 0) {
     const copy = env("STUB_PROMPT_COPY");
     if (copy !== undefined) writeFileSync(copy, promptText(params.prompt));
+    companionPages = pagesNamed(promptText(params.prompt));
   }
   const steps = nextTurn();
   if (steps === null) {
