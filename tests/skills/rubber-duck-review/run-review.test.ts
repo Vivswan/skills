@@ -139,6 +139,9 @@ const READ_STEP = {
   output: "one",
 };
 
+/** codex's verdict as its final message. */
+const VERDICT_STEP = { type: "message", text: VERDICT_TEXT };
+
 /** codex reading every page the prompt's companion block names, in one shell command. */
 const PAGES_STEP = { type: "pages", via: "shell" };
 
@@ -898,6 +901,23 @@ describe("run-review.mts", () => {
     return harness.launch({ args: [tool, promptFile(), ...flags], cwd, scenario });
   }
 
+  /** A read of one file, as codex reports one: the path in its locations alone. */
+  function readOf(path: string) {
+    return { type: "tool", title: `Read file '${path}'`, kind: "read", locations: [{ path }] };
+  }
+
+  /** A shell command codex runs unasked, as codex-acp reports it. */
+  function shell(command: string) {
+    return { type: "tool", title: command, kind: "execute", rawInput: { command, cwd: "." } };
+  }
+
+  /** This checkout's declaring skill `name`, with its page's real path. */
+  function pageOf(name: string): { name: string; page: string } {
+    const found = declaringSkills(SKILLS_ROOT).find((skill) => skill.name === name);
+    if (found === undefined) throw new Error(`${name} declares no criteria in this checkout`);
+    return found;
+  }
+
   /** The failure line of a verdict before which `pages` went unread. */
   function unreadFailure(pages: { name: string; page: string }[]): string {
     const named = pages.map(({ name, page }) => `${name} (${page})`).join(", ");
@@ -981,20 +1001,123 @@ describe("run-review.mts", () => {
 
   test("a page read by its path relative to the session's directory counts, and only from that directory", () => {
     const declaring = declaringSkills(SKILLS_ROOT);
-    const root = realpathSync(ROOT);
     // codex's read of one file: the path as codex parsed it, under the session's directory.
-    const relativeReads = declaring.map(({ page }) => ({
+    const relativeReads = declaring.map(({ name }) => ({
       type: "tool",
-      title: `Read file '${relative(root, page)}'`,
+      title: `Read file 'skills/${name}/SKILL.md'`,
       kind: "read",
-      locations: [{ path: relative(root, page) }],
+      locations: [{ path: `skills/${name}/SKILL.md` }],
     }));
     const turn = [READ_STEP, ...relativeReads, { type: "message", text: VERDICT_TEXT }, END];
-    const fromRoot = play("codex", turn, [], root);
+    const fromRoot = play("codex", turn, [], ROOT);
     expect(fromRoot.code).toBe(0);
     expect(fromRoot.report().tool_calls).toBe(1 + declaring.length);
     const elsewhere = play("codex", turn, [], temp.dir("run-review-elsewhere-"));
     expectFailure(elsewhere, { code: 1, stderr: unreadFailure(declaring) });
+  }, 30000);
+
+  test("a search credits no page, a query naming the page's path included, yet it still reads the change", () => {
+    const page = pageOf("working-text");
+    const searches = [
+      // codex's rg: the query and the searched path in the title alone.
+      {
+        tool: "codex",
+        step: {
+          type: "tool",
+          title: `Search for '${page.page}' in README.md`,
+          kind: "search",
+          rawInput: {},
+        },
+      },
+      // claude's Grep: the query in rawInput.pattern, the searched file in rawInput.path.
+      {
+        tool: "claude",
+        step: {
+          type: "tool",
+          title: `grep "${page.page}" README.md`,
+          kind: "search",
+          rawInput: { pattern: page.page, path: "README.md" },
+        },
+      },
+    ] as const;
+    for (const { tool, step } of searches) {
+      const r = play(tool, [step, VERDICT_STEP, END], ["--criteria", "working-text"]);
+      expectFailure(r, { code: 1, stderr: unreadFailure([page]) }, tool);
+    }
+  }, 30000);
+
+  test("a page is credited only by a path that resolves to it: a path or shell word merely holding the page's credits nothing, a quoted, brace-listed, or operator-joined word that is the page does, and a skill's own folder as cwd credits its page alone", () => {
+    const page = pageOf("working-text");
+    const cases = [
+      {
+        id: "another file's path holds it",
+        step: readOf("/elsewhere/skills/working-text/SKILL.md"),
+        credits: false,
+      },
+      { id: "a .bak beside it", step: readOf(`${page.page}.bak`), credits: false },
+      { id: "a shell word holding it", step: shell(`cat ${page.page}.bak`), credits: false },
+      { id: "a quoted shell word", step: shell(`sed -n '1,200p' "${page.page}"`), credits: true },
+      {
+        id: "a brace list",
+        step: shell("cat skills/{code-standards,working-text}/SKILL.md"),
+        credits: true,
+      },
+      {
+        id: "an operator before it",
+        step: shell("pwd;cat skills/working-text/SKILL.md|head"),
+        credits: true,
+      },
+    ];
+    for (const { id, step, credits } of cases) {
+      const r = play(
+        "codex",
+        [READ_STEP, step, VERDICT_STEP, END],
+        ["--criteria", "working-text"],
+        ROOT,
+      );
+      if (credits) expect(r.code, id).toBe(0);
+      else expectFailure(r, { code: 1, stderr: unreadFailure([page]) }, id);
+    }
+
+    // From a skill's own folder its page is `SKILL.md`, and another skill's SKILL.md is not it.
+    const own = pageOf("code-standards");
+    const ownDir = join(SKILLS_ROOT, own.name);
+    const flags = ["--criteria", own.name];
+    expect(
+      play("codex", [READ_STEP, readOf("SKILL.md"), VERDICT_STEP, END], flags, ownDir).code,
+    ).toBe(0);
+    const other = play("codex", [READ_STEP, readOf(page.page), VERDICT_STEP, END], flags, ownDir);
+    expectFailure(other, { code: 1, stderr: unreadFailure([own]) });
+  }, 60000);
+
+  test("a read that completes after the final message began counts for nothing: neither the change nor a page", () => {
+    const late = { ...READ_STEP, settle: "later" };
+    const settle = { type: "settle" };
+    const none = ["--criteria", "none"];
+    expect(play("codex", [late, settle, VERDICT_STEP, END], none).code).toBe(0);
+    expectFailure(play("codex", [late, VERDICT_STEP, settle, END], none), {
+      code: 1,
+      stderr: "review FAILED - relaunch (no read of the change before the final message",
+    });
+    const latePages = { ...PAGES_STEP, settle: "later" };
+    const pages = play("codex", [READ_STEP, latePages, VERDICT_STEP, settle, END]);
+    expectFailure(pages, { code: 1, stderr: unreadFailure(declaringSkills(SKILLS_ROOT)) });
+  }, 30000);
+
+  test("a page read through a symlink credits it, from a session started in a symlinked directory: through a link to the skills, or relative to the session's link", () => {
+    const base = temp.dir("run-review-link-");
+    const checkout = join(base, "checkout");
+    const pages = join(base, "pages");
+    symlinkSync(ROOT, checkout);
+    symlinkSync(SKILLS_ROOT, pages);
+    const [first, ...rest] = declaringSkills(SKILLS_ROOT);
+    if (first === undefined) throw new Error("the checkout declares no criteria page");
+    const reads = [
+      readOf(join(pages, first.name, "SKILL.md")),
+      ...rest.map(({ name }) => readOf(`skills/${name}/SKILL.md`)),
+    ];
+    const r = play("codex", [READ_STEP, ...reads, VERDICT_STEP, END], [], checkout);
+    expect(r.code).toBe(0);
   }, 30000);
 
   test("--extract holds a background capture to the pages its launch record names, as the live run does", () => {
@@ -2002,6 +2125,7 @@ describe("run-review.mts", () => {
       JSON.stringify({
         tool: "codex",
         output: "review.jsonl",
+        criteria: [],
         ...(status === undefined ? {} : { status }),
       });
     const makeDir = (name: string, ageHours: number, recordText: string | null): string => {
@@ -2192,9 +2316,21 @@ describe("run-review.mts", () => {
     // Each row sets up the scratch dir, then launches against exactly that state.
     for (const [id, record, prompt] of [
       ["no-record", null, snapshot],
-      ["record-for-other-reviewer", '{"tool":"claude","output":"review.jsonl"}', snapshot],
-      ["record-for-other-output-file", '{"tool":"codex","output":"review.out"}', snapshot],
-      ["prompt-not-the-snapshot", '{"tool":"codex","output":"review.jsonl"}', predictable],
+      [
+        "record-for-other-reviewer",
+        '{"tool":"claude","output":"review.jsonl","criteria":[]}',
+        snapshot,
+      ],
+      [
+        "record-for-other-output-file",
+        '{"tool":"codex","output":"review.out","criteria":[]}',
+        snapshot,
+      ],
+      [
+        "prompt-not-the-snapshot",
+        '{"tool":"codex","output":"review.jsonl","criteria":[]}',
+        predictable,
+      ],
     ] as const) {
       if (record === null) rmSync(join(scratch, "review.status"), { force: true });
       else writeFileSync(join(scratch, "review.status"), record);

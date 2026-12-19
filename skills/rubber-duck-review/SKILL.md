@@ -125,7 +125,7 @@ Where the harness sandbox refuses a Bash heredoc whose text contains git command
 - **`claude`:** runs the `claude-agent-acp` adapter on PATH (`npm install -g @agentclientprotocol/claude-agent-acp`) as an ACP session in Claude Code's `plan` mode: its read-only tools run unasked, and a write or a plan approval asks and is refused; claude then ends the turn, and the review fails naming it.
   - The web it has: plan mode's web search and fetch tools, where its settings let them run unasked.
   - One that asks is refused like any other request.
-  - The trajectory shows the denial, and the review fails only when claude ends the turn on it.
+  - The trajectory shows the denial. The review fails when claude ends the turn on it, and a refused read counts as no read, so a turn that goes on fails too when nothing else read the change or a named page.
 - **`copilot`:** runs `copilot -p <prompt> -s --available-tools=view,rg,glob --deny-tool=write --deny-tool=shell --disable-builtin-mcps`, plus one `--add-dir` per companion page's skill directory. Last-resort fallback, so prefer codex/claude. Its limits:
   - The read-only tool allow-list lets it read and grep files, but it cannot shell out, write, reach MCP servers, or spawn subagents.
   - No shell means no `git diff` and no typecheck, so name the files to read.

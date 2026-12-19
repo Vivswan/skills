@@ -1,8 +1,8 @@
 // The verdict a reviewer's capture carries, read and checked: the final message must be the object the
 // reviewer prompt's report format describes, and an ACP reviewer's turn must have read the change (a file read, a
 // local search, or a shell command, completed and not refused) and every companion page the prompt named before it.
-// codex's and claude's capture is the ACP session acp.mts writes, copilot's is plain text. No IO; run-review.mts
-// launches the reviewer, captures the stream, and reports this.
+// codex's and claude's capture is the ACP session acp.mts writes, copilot's is plain text. No IO but resolving a read
+// path's symlinks; run-review.mts launches the reviewer, captures the stream, and reports this.
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -14,11 +14,12 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   utimesSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { $ZodIssueUnrecognizedKeys, output as ZodOutput } from "zod/v4/core";
 
 // --- Self-build: as source, bundle into <skill>/.build/ and run it; as the bundle, do nothing.
@@ -434,28 +435,70 @@ function readsTheChange(update: Record<string, unknown>): boolean {
   return !(typeof rawInput?.server === "string" && typeof rawInput?.tool === "string");
 }
 
-/** The call's texts that may name a path: its title (codex's search names its path there alone), its locations, and
- * its raw input's file_path, path, and command (claude's Read and Grep, a shell command). */
-function namingTexts(facts: Record<string, unknown>): string[] {
-  const texts: unknown[] = [facts.title];
-  if (Array.isArray(facts.locations)) {
-    texts.push(...facts.locations.map((location) => (isRecord(location) ? location.path : null)));
+/** One piece of a shell command: a single-quoted run, a double-quoted run, an escaped character, a bare run, or a
+ * blank or an operator character, which ends a word. Sticky, so an unterminated quote ends the split. */
+const SHELL_PIECE =
+  /'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"|\\([\s\S])|([^\s'"\\;&|()<>]+)|[\s;&|()<>]/gy;
+
+/** The command's words as a POSIX shell splits them, quotes removed and brace lists expanded. Variables and globs stay
+ * as written, so a word built from either names no page. */
+function shellWords(command: string): string[] {
+  const words: string[] = [];
+  let word: string | null = null;
+  for (const [, single, double, escaped, bare] of command.matchAll(SHELL_PIECE)) {
+    const text = single ?? double?.replace(/\\([$`"\\])/g, "$1") ?? escaped ?? bare;
+    if (text !== undefined) {
+      word = (word ?? "") + text;
+      continue;
+    }
+    if (word !== null) words.push(word);
+    word = null;
   }
-  if (isRecord(facts.rawInput)) {
-    texts.push(facts.rawInput.file_path, facts.rawInput.path, facts.rawInput.command);
-  }
-  return texts.filter((text): text is string => typeof text === "string");
+  if (word !== null) words.push(word);
+  return words.flatMap((one) => Bun.$.braces(one));
 }
 
-/** Whether one of the call's texts holds the page's absolute path, or its path relative to the session's cwd when the
- * page sits under it. A substring test, so a command that names the page among others counts for each. */
-function namesPage(facts: Record<string, unknown>, page: string, cwd: string | null): boolean {
-  const spellings = [page];
-  if (cwd !== null) {
-    const rel = relative(cwd, page);
-    if (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) spellings.push(rel);
+/** A path as the session resolves it: an absolute one as written, a relative one against the session's cwd, which a
+ * capture with no session line leaves unknown. */
+function sessionPath(path: string, cwd: string | null): string | null {
+  if (isAbsolute(path)) return resolve(path);
+  if (cwd === null) return null;
+  return resolve(cwd, path);
+}
+
+/** The path through its symlinks, or null for one that does not resolve: absent, unreadable, or no path at all. */
+function realPath(path: string): string | null {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
   }
-  return namingTexts(facts).some((text) => spellings.some((spelling) => text.includes(spelling)));
+}
+
+/** Every path the call read, resolved lexically and through its symlinks: a read's location paths and raw input
+ * file_path and path, and each word of an execute's command. A search reads matching lines, never a whole page, so it
+ * names none. */
+function pathsRead(facts: Record<string, unknown>, cwd: string | null): Set<string> {
+  const named: unknown[] = [];
+  const rawInput = isRecord(facts.rawInput) ? facts.rawInput : {};
+  if (facts.kind === "read") {
+    const locations = Array.isArray(facts.locations) ? facts.locations : [];
+    named.push(...locations.map((location) => (isRecord(location) ? location.path : null)));
+    named.push(rawInput.file_path, rawInput.path);
+  }
+  if (facts.kind === "execute" && typeof rawInput.command === "string") {
+    named.push(...shellWords(rawInput.command));
+  }
+
+  const read = new Set<string>();
+  for (const path of named) {
+    const resolved = typeof path === "string" ? sessionPath(path, cwd) : null;
+    if (resolved === null) continue;
+    read.add(resolved);
+    const real = realPath(resolved);
+    if (real !== null) read.add(real);
+  }
+  return read;
 }
 
 function toolCall(reading: Reading, id: string): ToolCall {
@@ -480,9 +523,21 @@ function settleToolCall(reading: Reading, update: Record<string, unknown>): void
   if (update.status !== "completed" || call.refused || !readsTheChange(call.facts)) return;
 
   reading.checkoutReadsThisTurn += 1;
+  const read = pathsRead(call.facts, reading.cwd);
   for (const { name, page } of reading.pages) {
-    if (namesPage(call.facts, page, reading.cwd)) reading.pagesReadThisTurn.add(name);
+    if (read.has(page)) reading.pagesReadThisTurn.add(name);
   }
+}
+
+/** A chunk of the agent's message. Its first text after a tool call may open the final message, so the counts so far
+ * are what a verdict there stands on: a read that completes after it never counts. */
+function readMessageChunk(reading: Reading, text: string): void {
+  if (reading.message === "" && text !== "") {
+    reading.toolCallsBeforeVerdict = reading.toolCallsThisTurn;
+    reading.checkoutReadsBeforeVerdict = reading.checkoutReadsThisTurn;
+    reading.pagesReadBeforeVerdict = new Set(reading.pagesReadThisTurn);
+  }
+  addText(reading, "agent_message", text);
 }
 
 /** One session update of the ACP capture: text accumulates, a tool call (codex's Guardian Review is a `think`, not a
@@ -490,7 +545,7 @@ function settleToolCall(reading: Reading, update: Record<string, unknown>): void
 function readAcpUpdate(reading: Reading, update: Record<string, unknown>): void {
   const content = isRecord(update.content) ? update.content : undefined;
   const text = content?.type === "text" && typeof content.text === "string" ? content.text : "";
-  if (update.sessionUpdate === "agent_message_chunk") addText(reading, "agent_message", text);
+  if (update.sessionUpdate === "agent_message_chunk") readMessageChunk(reading, text);
   if (update.sessionUpdate === "agent_thought_chunk") addText(reading, "reasoning", text);
   if (update.sessionUpdate === "tool_call_update") settleToolCall(reading, update);
   if (update.sessionUpdate !== "tool_call") return;
@@ -514,9 +569,6 @@ function readAcpStop(reading: Reading, stopReason: string): void {
   }
   const message = reading.message;
   reading.verdict = message.trim() === "" ? "" : parseVerdictMessage(message);
-  reading.toolCallsBeforeVerdict = reading.toolCallsThisTurn;
-  reading.checkoutReadsBeforeVerdict = reading.checkoutReadsThisTurn;
-  reading.pagesReadBeforeVerdict = new Set(reading.pagesReadThisTurn);
   flushText(reading);
   reading.trajectory.push({ event: "stop", text: stopReason });
 }

@@ -33,9 +33,9 @@ This page owns the output side of `scripts/run-review.mts`: the launch pitfalls 
   - It means the reviewer was killed as stalled, the stream was empty, cut mid-turn, truncated on its final line, held a failed turn or an error with no verdict after it, ended in a message that is not the verdict object, ended in a verdict with no tool call before it (a preamble), or the reviewer exited non-zero.
   - While the captured stream still exists, the failure message names its path.
   - A verdict with tool calls but no read of the change before it exits 1 the same way, as `no read of the change before the final message`: only a file read, a local search, or a shell command is a read of the change, never a web search, a fetch, or an MCP tool call alone. Name the files to read and relaunch.
-  - A read counts once it completed and the review did not refuse it.
+  - A read counts once it completed, before the final message began, and the review did not refuse it.
   - A verdict before which a page the `## Companion review criteria` section named went unread exits 1 the same way, as `no read of the companion page(s) before the final message`, naming each page. Relaunch.
-  - A page is read when a read that counts names its path: the absolute path, or the path relative to the directory the review ran in when the page sits under it. copilot's verdict is never checked for pages.
+  - A page is read when a counted file read's path, or a whole word of a counted shell command, resolves to the page from the directory the review ran in, symlinks followed. A search never reads a page. copilot's verdict is never checked for pages.
 - **Exit 2**: fix the invocation or install the missing reviewer binary. Nothing was reviewed.
 
 ## The report's fields

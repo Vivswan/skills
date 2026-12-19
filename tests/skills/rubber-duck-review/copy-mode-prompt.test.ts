@@ -56,8 +56,10 @@ const CLAUDE_READ = { type: "tool", title: "Read a.txt", kind: "read", output: "
 
 type AcpTool = "codex" | "claude";
 
-/** Every page the prompt's companion block names, read as each reviewer reads them. */
+/** codex reading every page the prompt's companion block names, in one shell command. */
 const CODEX_PAGES = { type: "pages", via: "shell" };
+
+/** claude reading every named page, one Read each. */
 const CLAUDE_PAGES = { type: "pages" };
 
 /** One scripted turn per reviewer, under modes whose current one is never the one the review needs. */
