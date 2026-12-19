@@ -7,6 +7,8 @@
  *   stdin left open              -> a CLI reviewer blocks forever: 'ignore' for copilot, the protocol for an adapter
  *   a reviewer narrates first    -> an empty verdict reads as clean: a tool call must precede it
  *   a reviewer asks to write     -> the review refuses, the adapter ends the turn: the refusal is the failure's reason
+ *   a refused read went on       -> claude's turn ran on and the read counted at its announcement: a read counts once completed unrefused
+ *   a named page went unread     -> the criteria rode in unapplied: each page's section lines must appear in a counted read's output first
  *   predictable prompt path      -> one agent overwrites another's: prepare mints a private dir
  *   prompt dir outlives launch   -> launched prompt dirs piled up under tmp: the launch removes the one it accepted once read, prepare and a launch sweep minted ones past an hour, never the launch's own
  *   shared tmp dir               -> captures pile up: rubber-duck-* dirs older than 24 h are purged, and past 100 finished reviews the oldest go too
@@ -56,9 +58,9 @@ import {
   snapshotRepository,
   withoutGitEnv,
 } from "./copy-mode.mts";
-import type { Criteria } from "./criteria.mts";
+import type { CompanionPage } from "./criteria.mts";
 import { removeTrustEntries } from "./trust-entry.mts";
-import type { Extraction, Tool } from "./verdict.mts";
+import type { Extraction, NamedPage, Tool } from "./verdict.mts";
 
 const USAGE = [
   "usage: run-review.mts <codex|claude|copilot> <prompt-file> [--background] [--network] [--stall <seconds>] [--criteria <names>|none]",
@@ -66,7 +68,7 @@ const USAGE = [
   "claude runs through the claude-agent-acp adapter on PATH (npm install -g @agentclientprotocol/claude-agent-acp) in its plan mode: its read-only tools run unasked, and whatever asks (a write, a plan approval) is refused",
   "       run-review.mts <codex|claude|copilot> --extract <output-file>",
   "       run-review.mts <codex|claude|copilot> --extract --wait <output-file> [--timeout <seconds>]  (polls every 2 s; default timeout 3600)",
-  "       run-review.mts <codex|claude|copilot> <prompt-file> --capture <dir> [--network] [--stall <seconds>] [--criteria <names>|none]  (internal)",
+  "       run-review.mts <codex|claude|copilot> <prompt-file> --capture <dir> [--network] [--stall <seconds>]  (internal: reviews the pages its launch record names)",
   "       run-review.mts prepare <section>",
   "       run-review.mts criteria [--criteria <names>|none]  (prints the block a launch appends, for a review run through a dedicated tool)",
   "the prompt gets a '## Companion review criteria' section naming the SKILL.md of every installed skill of this collection (the installer's",
@@ -300,6 +302,17 @@ const PROMPT_DIR_PREFIX = "rubber-duck-prompt-";
 /** The launch record beside a capture; an exit status in it means the review ended. */
 const STATUS_FILE = "review.status";
 
+/** The named pages a launch record carries, as recordStatus writes them: each with its granted directory and its
+ * section lines, never none. */
+const RECORDED_PAGES = z.array(
+  z.strictObject({
+    name: z.string(),
+    page: z.string(),
+    dir: z.string(),
+    section: z.array(z.string()).check(z.minLength(1)),
+  }),
+);
+
 /** A scratch dir older than this goes at the next prepare or launch. */
 const SCRATCH_RETENTION_MS = 24 * 60 * 60 * 1000;
 
@@ -498,10 +511,12 @@ function requireMintedPrompt(promptFile: string): string {
 
 /** --capture is the monitor half of --background: it may consume only the
  * prompt snapshot inside a scratch dir whose launch record names this
- * reviewer. A caller cannot use it to launch an unminted prompt. */
-function requireCaptureProvenance(tool: Tool, promptFile: string, captureDir: string): void {
+ * reviewer, and it reviews the pages that record names, never a selection of
+ * its own. A caller cannot use it to launch an unminted prompt. */
+function recordedLaunch(tool: Tool, promptFile: string, captureDir: string): CompanionPage[] {
   const scratch = scratchPaths(captureDir, tool);
-  const refuse = (): never =>
+  // Typed as a variable so the compiler narrows through the call.
+  const refuse: () => never = () =>
     usageError(
       `--capture is internal to --background: ${captureDir} has no matching launch record`,
     );
@@ -519,13 +534,16 @@ function requireCaptureProvenance(tool: Tool, promptFile: string, captureDir: st
   ) {
     refuse();
   }
+  const pages = RECORDED_PAGES.safeParse(record.criteria);
+  if (!pages.success) refuse();
+  return pages.data;
 }
 
 /** What the launch runs under beyond the sandbox: the stall clock, the criteria appended to the prompt, and for
  * codex the adapter's CODEX_CONFIG (null for the other reviewers). */
 interface Rules {
   stallSeconds: number;
-  criteria: Criteria[];
+  criteria: readonly CompanionPage[];
   codexConfig: string | null;
 }
 
@@ -544,7 +562,7 @@ interface Delivery {
   args: string[];
 }
 
-function argvDelivery(tool: CliTool, prompt: string, criteria: Criteria[]): Delivery {
+function argvDelivery(tool: CliTool, prompt: string, criteria: readonly CompanionPage[]): Delivery {
   return { args: TOOL_ARGS[tool](prompt, skillDirs(criteria)) };
 }
 
@@ -748,7 +766,7 @@ function reportVerdict(
   extraction: Extraction,
   outputFile: string,
   sandbox?: "copy",
-  criteria: string[] = [],
+  criteria: readonly NamedPage[] = [],
 ): void {
   if (extraction.ok) {
     const { verdict, toolCalls, trajectory } = extraction.review;
@@ -757,7 +775,7 @@ function reportVerdict(
       tool_calls: toolCalls,
       capture: outputFile,
       ...(sandbox === undefined ? {} : { sandbox }),
-      criteria,
+      criteria: criteria.map(({ name }) => name),
       trajectory,
     };
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
@@ -798,11 +816,14 @@ function scratchPaths(dir: string, tool: Tool): Scratch {
  * --extract cannot be pointed at another reviewer's stream (or a non-stream
  * file) and read it with the wrong rules. Written without `status` at launch;
  * rewritten with it on completion. `sandbox: "copy"` travels with it so an
- * --extract report says how the reviewer was confined. */
+ * --extract report says how the reviewer was confined. Each named page travels
+ * too: its real path for the prompt, its skill dir for the claude and copilot
+ * grants a --background monitor makes, and its section lines so --extract
+ * judges as the live run did, however the page changed since. */
 function recordStatus(
   scratch: Scratch,
   tool: Tool,
-  fields: { criteria: string[]; status?: string; sandbox?: "copy" },
+  fields: { criteria: readonly CompanionPage[]; status?: string; sandbox?: "copy" },
 ): void {
   // Write-then-rename: a concurrent --extract must never observe a truncated
   // record (writeFileSync truncates before writing).
@@ -812,7 +833,12 @@ function recordStatus(
     JSON.stringify({
       tool,
       output: basename(scratch.outFile),
-      criteria: fields.criteria,
+      criteria: fields.criteria.map(({ name, page, dir, section }) => ({
+        name,
+        page,
+        dir,
+        section,
+      })),
       ...(fields.sandbox === undefined ? {} : { sandbox: fields.sandbox }),
       ...(fields.status === undefined ? {} : { status: fields.status }),
     }),
@@ -856,7 +882,7 @@ interface CopyMode {
 interface Run {
   tool: Tool;
   scratch: Scratch;
-  criteria: string[];
+  criteria: readonly CompanionPage[];
   sandbox: "copy" | undefined;
   stallSeconds: number;
   fds: CaptureFds;
@@ -1005,7 +1031,7 @@ function runCliReviewer(
   rules: Rules,
   hooks: ReviewerHooks,
 ): ReturnType<typeof spawn> | null {
-  const criteria = rules.criteria.map((entry) => entry.name);
+  const { criteria } = rules;
   const fds = openCaptureFds(scratch);
   recordStatus(scratch, tool, { criteria });
   const warn = warner(fds);
@@ -1127,7 +1153,7 @@ function runAcpReviewer(
   rules: Rules,
   hooks: ReviewerHooks,
 ): ReturnType<typeof spawn> | null {
-  const criteria = rules.criteria.map((entry) => entry.name);
+  const { criteria } = rules;
   const fds = openCaptureFds(scratch);
   const sandbox = launch.sandbox === "copy" ? "copy" : undefined;
   recordStatus(scratch, tool, { criteria, sandbox });
@@ -1294,7 +1320,7 @@ function runForeground(
     },
     onDone: (status) => {
       process.stderr.write(`reviewer exited (status=${status})\n`);
-      let extraction = extractVerdict(tool, readFileSync(scratch.outFile, "utf-8"));
+      let extraction = extractVerdict(tool, readFileSync(scratch.outFile, "utf-8"), rules.criteria);
       if (STALL_STATUS.test(status) || (status !== "0" && extraction.ok)) {
         extraction = {
           ok: false,
@@ -1310,7 +1336,7 @@ function runForeground(
         extraction,
         scratch.outFile,
         launch.sandbox === "copy" ? "copy" : undefined,
-        rules.criteria.map((entry) => entry.name),
+        rules.criteria,
       );
     },
   });
@@ -1325,7 +1351,7 @@ function runCapture(
   return runReviewer(reviewer, scratch, rules, {
     onSpawnError: (error) => {
       recordStatus(scratch, reviewer.tool, {
-        criteria: rules.criteria.map((entry) => entry.name),
+        criteria: rules.criteria,
         status: isEnoent(error) ? "not-found" : `spawn failed: ${String(error)}`,
       });
     },
@@ -1348,10 +1374,10 @@ function runBackground(
   // The launch record is what lets the monitor's --capture prove its
   // provenance (and what --extract reads while the run is still pending).
   recordStatus(scratch, tool, {
-    criteria: rules.criteria.map((entry) => entry.name),
+    criteria: rules.criteria,
     sandbox: launch.sandbox === "copy" ? "copy" : undefined,
   });
-  // The monitor re-reads the snapshot, appends the criteria itself, and plans the launch itself, so it takes
+  // The monitor re-reads the snapshot and the pages this record names, and plans the launch itself, so it takes
   // the same selection and the same confinement.
   const monitorArgs = [
     fileURLToPath(import.meta.url),
@@ -1363,7 +1389,6 @@ function runBackground(
     String(rules.stallSeconds),
   ];
   if (options.network) monitorArgs.push("--network");
-  if (options.criteriaSpec !== null) monitorArgs.push("--criteria", options.criteriaSpec);
   const monitor = spawn(process.execPath, monitorArgs, { detached: true, stdio: "ignore" });
   monitor.on("error", (error) => {
     process.stderr.write(`review FAILED - relaunch (failed to detach monitor: ${String(error)})\n`);
@@ -1376,8 +1401,8 @@ function runBackground(
 }
 
 interface LaunchRecord {
-  /** The skills whose Review Criteria the launch appended to the prompt. */
-  criteria: string[];
+  /** The skills whose Review Criteria the launch appended to the prompt, each with its page, directory, and section. */
+  criteria: CompanionPage[];
 
   /** Absent until the monitor records the reviewer's exit. */
   status?: string;
@@ -1406,10 +1431,11 @@ function readLaunchRecord(tool: Tool, outputFile: string): LaunchRecord | null {
     notCapture();
   }
   if (!isRecord(parsed)) notCapture();
-  // A record from before the launcher appended criteria carries none; its capture still reads.
-  const { tool: recordedTool, output: recordedOutput, status, sandbox, criteria = [] } = parsed;
+  const { tool: recordedTool, output: recordedOutput, status, sandbox } = parsed;
   if (typeof recordedTool !== "string" || typeof recordedOutput !== "string") notCapture();
-  if (!Array.isArray(criteria) || criteria.some((name) => typeof name !== "string")) notCapture();
+  const pages = RECORDED_PAGES.safeParse(parsed.criteria);
+  if (!pages.success) notCapture();
+  const criteria = pages.data;
   if (recordedTool !== tool) {
     usageError(
       `this capture was launched with reviewer '${recordedTool}', not '${tool}'; extract with the same reviewer`,
@@ -1434,7 +1460,7 @@ function reportRecordedRun(
   outputFile: string,
   status: string,
   sandbox: "copy" | undefined,
-  criteria: string[],
+  criteria: CompanionPage[],
 ): void {
   if (status === "not-found") {
     process.stderr.write(`reviewer binary not found: ${binaryOf(tool)}\n`);
@@ -1453,7 +1479,7 @@ function reportRecordedRun(
     reportVerdict({ ok: false, reason: `cannot read output file: ${String(error)}` }, outputFile);
     return;
   }
-  reportVerdict(extractVerdict(tool, raw), outputFile, sandbox, criteria);
+  reportVerdict(extractVerdict(tool, raw, criteria), outputFile, sandbox, criteria);
 }
 
 function extractRecorded(tool: Tool, outputFile: string): void {
@@ -1587,6 +1613,11 @@ function launchOptions(args: string[]): LaunchOptions {
   if (background && captureDir !== null) {
     usageError("--background and --capture are mutually exclusive");
   }
+  if (captureDir !== null && values.criteria !== undefined) {
+    usageError(
+      "--criteria applies to a launch: --capture reviews the pages its launch record names",
+    );
+  }
 
   const promptFile = positionals[0];
   if (promptFile === undefined || positionals.length !== 1) {
@@ -1627,10 +1658,25 @@ function consumeMintedPrompt(promptFile: string): string {
   }
 }
 
-/** The monitor's prompt: the snapshot beside its launch record, which the capture dir owns and keeps. */
-function snapshotPrompt(tool: Tool, promptFile: string, captureDir: string): string {
-  requireCaptureProvenance(tool, promptFile, captureDir);
-  return readPrompt(promptFile);
+/** The monitor's prompt and pages: the snapshot beside its launch record, which the capture dir owns and keeps, and
+ * the pages that record names. */
+function snapshotLaunch(
+  tool: Tool,
+  promptFile: string,
+  captureDir: string,
+): { prompt: string; criteria: CompanionPage[] } {
+  const criteria = recordedLaunch(tool, promptFile, captureDir);
+  return { prompt: readPrompt(promptFile), criteria };
+}
+
+/** A launch's prompt and the pages it selects, in that order: a selection refused after the prompt is read still
+ * removes its minted directory. */
+function mintedLaunch(
+  promptFile: string,
+  criteriaSpec: string | null,
+): { prompt: string; criteria: CompanionPage[] } {
+  const prompt = consumeMintedPrompt(promptFile);
+  return { prompt, criteria: selectCriteria(criteriaSpec) };
 }
 
 /** The real path of the directory holding the prompt this launch was asked to read, which the sweep
@@ -1644,7 +1690,11 @@ function ownPromptDir(promptFile: string): string | null {
 }
 
 /** How the CLI reviewer gets its prompt; an ACP reviewer gets it in the request and has no delivery. */
-function deliveryFor(tool: Tool, fullPrompt: string, criteria: Criteria[]): Delivery | null {
+function deliveryFor(
+  tool: Tool,
+  fullPrompt: string,
+  criteria: readonly CompanionPage[],
+): Delivery | null {
   return tool === "copilot" ? argvDelivery(tool, fullPrompt, criteria) : null;
 }
 
@@ -1662,7 +1712,7 @@ const COPY_MODE_NOTICE: Record<CopyCause, string> = {
  * cause's notice between them. Under --network the sandbox runs read-only with networkAccess false, and a network
  * grant for the turn opens it. Where the sandbox cannot start, a sandboxed command dies at bubblewrap, grant or
  * not, and only a run with escalated permissions outside the sandbox gets through. */
-function reviewPrompt(prompt: string, launch: Launch, criteria: Criteria[]): string {
+function reviewPrompt(prompt: string, launch: Launch, criteria: readonly CompanionPage[]): string {
   if (launch.sandbox !== "copy") return withCriteria(prompt, criteria);
 
   const told = `${prompt.trimEnd()}\n\n${COPY_MODE_NOTICE[launch.cause]}\n`;
@@ -1707,15 +1757,15 @@ function launchCommand(tool: Tool, args: string[]): void {
   // Swept once the flags parse, ahead of anything that can refuse the launch, so every launch
   // sweeps whatever it exits with; the dir of the prompt it was asked to read is never swept.
   purgeStaleScratch({ except: ownPromptDir(promptFile) });
-  const prompt =
+  // Selected once, by the launching process, so an unknown name is its usage error and a --background monitor never
+  // parses a page again. A CODEX_CONFIG the adapter would die on is the parent's usage error too.
+  const { prompt, criteria } =
     captureDir === null
-      ? consumeMintedPrompt(promptFile)
-      : snapshotPrompt(tool, promptFile, captureDir);
-  // Selected in the parent of a --background launch too, so an unknown name, or a CODEX_CONFIG the adapter would
-  // die on, is its usage error.
+      ? mintedLaunch(promptFile, criteriaSpec)
+      : snapshotLaunch(tool, promptFile, captureDir);
   const rules: Rules = {
     stallSeconds: options.stallSeconds,
-    criteria: selectCriteria(criteriaSpec),
+    criteria,
     codexConfig: tool === "codex" ? codexConfig() : null,
   };
 

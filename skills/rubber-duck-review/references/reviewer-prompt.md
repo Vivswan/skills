@@ -84,6 +84,7 @@ Read the change before you answer: a report with no reads behind it is not a rev
   - A reviewer narrates before it reads, so "I will review now" followed by the object is a verdict-shaped answer with no review behind it.
   - The missing reads give it away.
 - **What counts as that read:** the exit 1 entry on [`report.md`](./report.md) owns it. copilot's plain-text verdict has no tool calls to read, so only the prompt holds it to the change.
+- **For codex and claude over ACP, each page the companion section names must be read first:** a page whose `## Review Criteria` lines never all appeared in a read's output fails the review, naming it. copilot's go unchecked, for the same reason.
 
 ## Companion skills' criteria ride in by the script, never from memory
 

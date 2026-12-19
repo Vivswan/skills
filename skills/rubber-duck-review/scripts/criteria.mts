@@ -179,6 +179,10 @@ if (import.meta.main && (await ensureBuilt(import.meta.path))) process.exit();
 // Loaded below the guard: a static import is hoisted above it and would resolve on the source path.
 
 const { isEnoent, isRecord } = await import("./verdict.mts");
+const { fromMarkdown } = await import("mdast-util-from-markdown");
+const { gfmFromMarkdown } = await import("mdast-util-gfm");
+const { toString: textOf } = await import("mdast-util-to-string");
+const { gfm } = await import("micromark-extension-gfm");
 
 const SKILL_DIR = dirname(dirname(realpathSync(fileURLToPath(import.meta.url))));
 const SKILLS_ROOT = dirname(SKILL_DIR);
@@ -210,7 +214,14 @@ export interface Criteria {
 
   /** The skill is user-invoke-only, so it is folded in only when `--criteria` names it. */
   userOnly: boolean;
+
+  /** The section's distinct non-blank lines, trimmed: what a review must have seen in a read's output. */
+  section: string[];
 }
+
+/** What a launch carries of a selected page, from the prompt it names it in to the launch record a --background
+ * monitor and --extract read it back from. */
+export type CompanionPage = Pick<Criteria, "name" | "page" | "dir" | "section">;
 
 /** A page's frontmatter (the YAML between its opening `---` lines, null without one) and the
  * Markdown body after it, whatever the line endings. A frontmatter that never closes is refused,
@@ -240,20 +251,22 @@ function userInvokeOnly(frontmatter: string | null, pagePath: string): boolean {
   return isRecord(parsed) && parsed["disable-model-invocation"] === true;
 }
 
-/** Whether the body declares the `## Review Criteria` heading at its root: rendered, with every
- * container dropped, so a quoted or listed example, a sample inside a code fence, a `## <Context>
- * Review Criteria`, trailing spaces, or CRLF endings read as a reader would. */
-function declaresCriteria(body: string): boolean {
-  // Only a heading emits the marker; a table cell, an HTML comment, or any other text never can.
-  const marker = (text: string) => `\u0000${text}\u0000`;
-  const rendered = Bun.markdown.render(body, {
-    heading: (text, { level }) => (level === 2 ? marker(text) : ""),
-    blockquote: () => "",
-    list: () => "",
-    listItem: () => "",
-  });
+/** The body's `## Review Criteria` section as its distinct non-blank lines, trimmed, or null when it declares none.
+ * One GitHub-flavored Markdown parse answers both: the heading must sit at the root, so a quoted or listed example, a sample in a code
+ * fence or an HTML comment, and a `## <Context> Review Criteria` declare nothing. The section is the source from that
+ * heading to the next root heading of depth one or two, closing hashes, indentation, and setext forms included. */
+function criteriaSection(body: string): string[] | null {
+  const parsed = fromMarkdown(body, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
+  const nodes = parsed.children;
+  const at = nodes.findIndex(
+    (node) => node.type === "heading" && node.depth === 2 && textOf(node) === CRITERIA_HEADING,
+  );
+  if (at === -1) return null;
 
-  return rendered.includes(marker(CRITERIA_HEADING));
+  const end = nodes.slice(at + 1).find((node) => node.type === "heading" && node.depth <= 2);
+  const source = body.slice(nodes[at]?.position?.end.offset, end?.position?.start.offset);
+  const lines = source.split("\n").map((line) => line.trim());
+  return [...new Set(lines.filter((line) => line !== ""))];
 }
 
 /** Where the skills CLI keeps its records (its dist/cli.mjs, getLocalLockPath and getSkillLockPath):
@@ -405,8 +418,10 @@ function installedCriteria(): Criteria[] {
       if (isEnoent(error) || (isRecord(error) && error.code === "ENOTDIR")) continue;
       refuse(`cannot read ${pagePath}: ${String(error)}`);
     }
-    const { frontmatter, body } = splitPage(page, pagePath);
-    if (!declaresCriteria(body)) continue;
+    // A leading BOM goes before anything reads the text: the parse skips it, so a slice by its offsets would not.
+    const { frontmatter, body } = splitPage(page.replace(/^\uFEFF/, ""), pagePath);
+    const section = criteriaSection(body);
+    if (section === null) continue;
 
     const ours = collection !== "none" && collection.has(name);
     found.push({
@@ -415,15 +430,20 @@ function installedCriteria(): Criteria[] {
       dir: realpathSync(join(SKILLS_ROOT, name)),
       ours,
       userOnly: userInvokeOnly(frontmatter, pagePath),
+      section,
     });
   }
   return found;
 }
 
-/** The selected pages, each inside its own skill folder. A page that resolves elsewhere would need a grant past the
- * skill, so it is refused, and an unselected one blocks nothing. */
-function insideTheirFolders(selected: Criteria[]): Criteria[] {
-  for (const { name, page, dir } of selected) {
+/** The selected pages, each inside its own skill folder and with lines under its heading. A page that resolves
+ * elsewhere would need a grant past the skill, and one with no section lines would be judged against nothing, so
+ * either is refused, and an unselected one blocks nothing. */
+function selectable(selected: Criteria[]): Criteria[] {
+  for (const { name, page, dir, section } of selected) {
+    if (section.length === 0) {
+      refuse(`${name}: no lines found under the ## ${CRITERIA_HEADING} heading of ${page}`);
+    }
     const rel = relative(dir, page);
     if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
       refuse(
@@ -443,7 +463,7 @@ export function selectCriteria(spec: string | null): Criteria[] {
 
   const installed = installedCriteria();
   if (spec === null)
-    return insideTheirFolders(installed.filter((criteria) => criteria.ours && !criteria.userOnly));
+    return selectable(installed.filter((criteria) => criteria.ours && !criteria.userOnly));
 
   const chosen = spec.split(",");
   const declaring = installed.map((criteria) => criteria.name);
@@ -453,19 +473,19 @@ export function selectCriteria(spec: string | null): Criteria[] {
       `--criteria: ${unknown.join(", ")} declares no ## ${CRITERIA_HEADING}; the installed skills that do: ${declaring.join(", ")}`,
     );
   }
-  return insideTheirFolders(installed.filter((criteria) => chosen.includes(criteria.name)));
+  return selectable(installed.filter((criteria) => chosen.includes(criteria.name)));
 }
 
 /** The block a launch appends to the prompt: the pages to read, never their text, so the prompt
  * stays short and the reviewer reads each skill's own words. Empty under `--criteria none`. */
-export function companionBlock(criteria: Criteria[]): string {
+export function companionBlock(criteria: readonly CompanionPage[]): string {
   if (criteria.length === 0) return "";
 
   const pages = criteria.map(({ name, page }) => `- ${name}: ${page}`);
   return `${COMPANION_HEADING}\n${COMPANION_INSTRUCTION}\n${pages.join("\n")}\n`;
 }
 
-export function withCriteria(prompt: string, criteria: Criteria[]): string {
+export function withCriteria(prompt: string, criteria: readonly CompanionPage[]): string {
   const block = companionBlock(criteria);
   if (block === "") return prompt;
 
@@ -474,6 +494,6 @@ export function withCriteria(prompt: string, criteria: Criteria[]): string {
 
 /** The directories a reviewer must reach for the named pages: each page's skill directory, which holds the
  * references/ a page may point at, once each. Empty under `--criteria none`. */
-export function skillDirs(criteria: Criteria[]): string[] {
+export function skillDirs(criteria: readonly CompanionPage[]): string[] {
   return [...new Set(criteria.map(({ dir }) => dir))];
 }

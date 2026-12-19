@@ -34,6 +34,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
 import { permissionFacts } from "../../../skills/rubber-duck-review/scripts/acp.mts";
+import type { NamedPage } from "../../../skills/rubber-duck-review/scripts/verdict.mts";
 import {
   ACP_STUB,
   acpAdapterScript,
@@ -109,14 +110,14 @@ function acpUpdate(update: Record<string, unknown>): string {
   return JSON.stringify({ event: "update", update });
 }
 
-/** A codex read, as the capture holds it. */
-const ACP_TOOL_LINE = acpUpdate({
+/** A codex read, as the capture holds it: announced, then completed. */
+const ACP_TOOL_LINE = `${acpUpdate({
   sessionUpdate: "tool_call",
   toolCallId: "call-1",
   title: "cat src/a.ts",
   kind: "read",
   status: "in_progress",
-});
+})}\n${acpUpdate({ sessionUpdate: "tool_call_update", toolCallId: "call-1", status: "completed" })}`;
 
 /** The verdict as one message chunk. */
 const ACP_VERDICT_LINE = acpUpdate({
@@ -138,6 +139,15 @@ const READ_STEP = {
   permission: true,
   output: "one",
 };
+
+/** codex's verdict as its final message. */
+const VERDICT_STEP = { type: "message", text: VERDICT_TEXT };
+
+/** codex reading every page the prompt's companion block names, in one shell command. */
+const PAGES_STEP = { type: "pages", via: "shell" };
+
+/** claude reading every named page, one Read each. */
+const CLAUDE_PAGES_STEP = { type: "pages" };
 
 /** A command that asks: allowed inside the snapshot copy, refused under codex's own sandbox. */
 const EXEC_STEP = {
@@ -259,15 +269,17 @@ const CODEX_SCENARIOS: Record<string, unknown> = {
     { type: "thought", text: "thinking" },
     { type: "message", text: "intermediate narration" },
     READ_STEP,
+    PAGES_STEP,
     { type: "message", text: VERDICT_TEXT, chunks: 3 },
     END,
   ]),
   // A command: allowed inside the snapshot copy, refused under codex's own sandbox.
-  execute: acpScenario([EXEC_STEP, { type: "message", text: VERDICT_TEXT }, END]),
+  execute: acpScenario([EXEC_STEP, PAGES_STEP, { type: "message", text: VERDICT_TEXT }, END]),
   // A fact that lives on a provider's page: the web search beside a read of the change, and alone.
   websearch: acpScenario([
     WEB_SEARCH_STEP,
     READ_STEP,
+    PAGES_STEP,
     { type: "message", text: VERDICT_TEXT },
     END,
   ]),
@@ -275,16 +287,24 @@ const CODEX_SCENARIOS: Record<string, unknown> = {
   // An MCP lookup alone: a server answered, the change went unread.
   mcponly: acpScenario([MCP_STEP, { type: "message", text: VERDICT_TEXT }, END]),
   // A sandbox-permission grant: allowed inside the snapshot copy, refused under codex's own sandbox, the turn going on.
-  grant: acpScenario([READ_STEP, GRANT_STEP, { type: "message", text: VERDICT_TEXT }, END]),
+  grant: acpScenario([
+    READ_STEP,
+    PAGES_STEP,
+    GRANT_STEP,
+    { type: "message", text: VERDICT_TEXT },
+    END,
+  ]),
   // The same grant with a filesystem part: refused inside the copy too, since it would let edits through unasked.
   grantpath: acpScenario([
     READ_STEP,
+    PAGES_STEP,
     GRANT_PATH_STEP,
     { type: "message", text: VERDICT_TEXT },
     END,
   ]),
   granttoken: acpScenario([
     READ_STEP,
+    PAGES_STEP,
     GRANT_TOKEN_STEP,
     { type: "message", text: VERDICT_TEXT },
     END,
@@ -298,6 +318,7 @@ const CODEX_SCENARIOS: Record<string, unknown> = {
   // codex without a schema puts a sentence before the object, in the same message.
   narrated: acpScenario([
     READ_STEP,
+    PAGES_STEP,
     { type: "message", text: `Done reading; the change holds.${VERDICT_TEXT}` },
     END,
   ]),
@@ -306,6 +327,7 @@ const CODEX_SCENARIOS: Record<string, unknown> = {
     { type: "message", text: "I will read" },
     { type: "thought", text: "inspect a.ts" },
     READ_STEP,
+    PAGES_STEP,
     { type: "message", text: VERDICT_TEXT },
     END,
   ]),
@@ -330,6 +352,7 @@ const CODEX_SCENARIOS: Record<string, unknown> = {
   blank: acpScenario([READ_STEP, { type: "message", text: "" }, END]),
   big: acpScenario([
     READ_STEP,
+    PAGES_STEP,
     {
       type: "message",
       text: JSON.stringify({ ...CODEX_VERDICT, summary: "x".repeat(BIG_VERDICT_BYTES) }),
@@ -351,12 +374,14 @@ const CODEX_SCENARIOS: Record<string, unknown> = {
   trickle: acpScenario([
     ...Array.from({ length: 6 }, () => [THINK, { type: "sleep", ms: 300 }]).flat(),
     READ_STEP,
+    PAGES_STEP,
     { type: "message", text: VERDICT_TEXT },
     END,
   ]),
   slow: acpScenario([
     { type: "sleep", ms: 1000 },
     READ_STEP,
+    PAGES_STEP,
     { type: "message", text: VERDICT_TEXT },
     END,
   ]),
@@ -378,6 +403,7 @@ const CLAUDE_SCENARIOS: Record<string, unknown> = {
     [
       { type: "message", text: "looking around" },
       UNASKED_READ,
+      CLAUDE_PAGES_STEP,
       { type: "message", text: CLAUDE_VERDICT_TEXT },
       END,
     ],
@@ -548,8 +574,14 @@ function backgroundOutputFile(stdout: string): string {
   return line.slice("output-file: ".length);
 }
 
+/** The pages the launch record beside a capture names. */
+function recordedPages(outputFile: string): NamedPage[] {
+  const record = JSON.parse(readFileSync(join(dirname(outputFile), "review.status"), "utf-8"));
+  return (record as { criteria: NamedPage[] }).criteria;
+}
+
 const COMPLETE_CODEX_STREAM = `${ACP_TOOL_LINE}\n${ACP_VERDICT_LINE}\n${ACP_STOP_LINE}\n`;
-const LAUNCH_RECORD = '{"tool":"codex","output":"review.jsonl"}';
+const LAUNCH_RECORD = '{"tool":"codex","output":"review.jsonl","criteria":[]}';
 
 /** A capture dir as a --background launch leaves it: stream and launch
  * record present, no status yet. */
@@ -566,7 +598,7 @@ function recordStatus(outputFile: string, status: string): void {
   const statusFile = join(dirname(outputFile), "review.status");
   writeFileSync(
     `${statusFile}.tmp`,
-    JSON.stringify({ tool: "codex", output: "review.jsonl", status }),
+    JSON.stringify({ tool: "codex", output: "review.jsonl", criteria: [], status }),
   );
   renameSync(`${statusFile}.tmp`, statusFile);
 }
@@ -590,7 +622,7 @@ describe("run-review.mts", () => {
     expect(r.code).toBe(0);
     const report = r.report();
     expect(report.verdict).toEqual(CODEX_VERDICT);
-    expect(report.tool_calls).toBe(1);
+    expect(report.tool_calls).toBe(2);
     expect(basename(report.capture)).toBe("review.jsonl");
     expect(report.criteria).toEqual(declaringSkills(SKILLS_ROOT).map((skill) => skill.name));
     // The narration and the reasoning are trajectory steps, never the verdict; the permission the
@@ -602,10 +634,11 @@ describe("run-review.mts", () => {
       { event: "tool_call", text: "cat src/a.ts" },
       { event: "permission", text: "allow read: cat src/a.ts" },
     ]);
-    expect(report.trajectory[4]?.event).toBe("agent_message");
-    expect(report.trajectory[4]?.text).toMatch(/^\{"blocking":\[\].*\.\.\.$/);
-    expect(report.trajectory[5]).toEqual({ event: "stop", text: "end_turn" });
-    expect(report.trajectory).toHaveLength(6);
+    expect(report.trajectory[4]?.text).toMatch(/^cat /);
+    expect(report.trajectory[5]?.event).toBe("agent_message");
+    expect(report.trajectory[5]?.text).toMatch(/^\{"blocking":\[\].*\.\.\.$/);
+    expect(report.trajectory[6]).toEqual({ event: "stop", text: "end_turn" });
+    expect(report.trajectory).toHaveLength(7);
     expect(readFileSync(r.promptCopy, "utf-8")).toBe(FULL_PROMPT);
     const statusLines = r.stderr.split("\n").filter(Boolean);
     expect(statusLines).toEqual(["review stream alive", "reviewer exited (status=0)"]);
@@ -616,10 +649,12 @@ describe("run-review.mts", () => {
     expect(r.code).toBe(0);
     const report = r.report();
     expect(report.verdict).toEqual(CLAUDE_VERDICT);
-    expect(report.tool_calls).toBe(1);
+    const pages = declaringSkills(SKILLS_ROOT);
+    expect(report.tool_calls).toBe(1 + pages.length);
     expect(report.trajectory.map((row) => row.event)).toEqual([
       "agent_message",
       "tool_call",
+      ...pages.map(() => "tool_call"),
       "agent_message",
       "stop",
     ]);
@@ -692,7 +727,7 @@ describe("run-review.mts", () => {
         id,
       );
     }
-  });
+  }, 30000);
 
   test("a large verdict is printed in full, not truncated at exit", () => {
     const r = run(["codex", promptFile()], { STUB_MODE: "big" });
@@ -850,9 +885,9 @@ describe("run-review.mts", () => {
   test("a web search, a fetch, or an MCP tool call counts among the tool calls but is no read of the change: beside a read the verdict stands, alone it is refused for codex and claude alike", () => {
     const beside = run(["codex", promptFile()], { STUB_MODE: "websearch" });
     expect(beside.code).toBe(0);
-    expect(beside.report().tool_calls).toBe(2);
+    expect(beside.report().tool_calls).toBe(3);
     const refused =
-      "review FAILED - relaunch (no read of the change before the final message (only a file read, a local search, or a shell command counts; web searches, fetches, and MCP tool calls do not)";
+      "review FAILED - relaunch (no read of the change before the final message (only a file read, a local search, or a shell command that completed unrefused counts; web searches, fetches, and MCP tool calls do not)";
     for (const [tool, mode] of [
       ["codex", "searchonly"],
       ["codex", "mcponly"],
@@ -865,6 +900,344 @@ describe("run-review.mts", () => {
         mode,
       );
     }
+  }, 30000);
+
+  /** One ACP launch from `cwd` (the test's own when absent) playing `turn` under the reviewer's modes. */
+  function play(tool: "codex" | "claude", turn: unknown[], flags: string[] = [], cwd?: string) {
+    const scenario = acpScenario(turn, tool === "claude" ? PLAN : {});
+    return harness.launch({ args: [tool, promptFile(), ...flags], cwd, scenario });
+  }
+
+  /** A shell command codex runs unasked and what it printed, streamed as codex-acp streams it, in two deltas. */
+  function shell(command: string, output: string) {
+    const rawInput = { command, cwd: "." };
+    return {
+      type: "tool",
+      title: command,
+      kind: "execute",
+      rawInput,
+      output,
+      terminal: true,
+      chunks: 2,
+    };
+  }
+
+  /** This checkout's declaring skill `name`, with its page's real path. */
+  function pageOf(name: string): { name: string; page: string } {
+    const found = declaringSkills(SKILLS_ROOT).find((skill) => skill.name === name);
+    if (found === undefined) throw new Error(`${name} declares no criteria in this checkout`);
+    return found;
+  }
+
+  /** The failure line of a verdict before which `pages` went unread. */
+  function unreadFailure(pages: { name: string; page: string }[]): string {
+    const named = pages.map(({ name, page }) => `${name} (${page})`).join(", ");
+    return `review FAILED - relaunch (no read of the companion page(s) before the final message: ${named};`;
+  }
+
+  test("every page the companion block names must be read before the verdict: a page codex's shell or claude's Read skipped fails the review naming it, while --criteria none and copilot check none", () => {
+    const declaring = declaringSkills(SKILLS_ROOT);
+    const [first, second] = declaring;
+    const last = declaring.at(-1);
+    if (first === undefined || second === undefined || last === undefined) {
+      throw new Error("the checkout declares fewer than two criteria pages");
+    }
+    const codexVerdict = { type: "message", text: VERDICT_TEXT };
+    const claudeVerdict = { type: "message", text: CLAUDE_VERDICT_TEXT };
+
+    expect(play("codex", [READ_STEP, PAGES_STEP, codexVerdict, END]).code).toBe(0);
+    expect(play("claude", [UNASKED_READ, CLAUDE_PAGES_STEP, claudeVerdict, END]).code).toBe(0);
+
+    const codexSkip = play("codex", [
+      READ_STEP,
+      { ...PAGES_STEP, skip: [last.name] },
+      codexVerdict,
+      END,
+    ]);
+    expectFailure(codexSkip, { code: 1, stderr: unreadFailure([last]) }, "codex");
+    const claudeSkip = play("claude", [
+      UNASKED_READ,
+      { ...CLAUDE_PAGES_STEP, skip: [first.name, second.name] },
+      claudeVerdict,
+      END,
+    ]);
+    expectFailure(claudeSkip, { code: 1, stderr: unreadFailure([first, second]) }, "claude");
+
+    const none = play("codex", [READ_STEP, codexVerdict, END], ["--criteria", "none"]);
+    expect(none.code).toBe(0);
+    expect(none.report().criteria).toEqual([]);
+    const copilot = run(["copilot", promptFile()]);
+    expect(copilot.code).toBe(0);
+    expect(copilot.report().criteria).toEqual(declaring.map(({ name }) => name));
+  }, 30000);
+
+  test("a read counts once it completed unrefused: a read the review refused, reported failed or completed after the refusal, reads neither the change nor a page", () => {
+    const refusedRead = (path: string, onReject: "continue" | "complete") => ({
+      type: "tool",
+      title: `Read ${path}`,
+      kind: "read",
+      permission: true,
+      onReject,
+      locations: [{ path }],
+      rawInput: { file_path: path },
+    });
+    const verdict = { type: "message", text: CLAUDE_VERDICT_TEXT };
+    for (const onReject of ["continue", "complete"] as const) {
+      const change = play(
+        "claude",
+        [refusedRead("src/a.ts", onReject), verdict, END],
+        ["--criteria", "none"],
+      );
+      expectFailure(
+        change,
+        {
+          code: 1,
+          stderr: "review FAILED - relaunch (no read of the change before the final message",
+        },
+        onReject,
+      );
+    }
+    const [refusedPage, ...readPages] = declaringSkills(SKILLS_ROOT);
+    if (refusedPage === undefined) throw new Error("the checkout declares no criteria page");
+    const page = play("claude", [
+      UNASKED_READ,
+      refusedRead(refusedPage.page, "continue"),
+      { ...CLAUDE_PAGES_STEP, skip: [refusedPage.name] },
+      verdict,
+      END,
+    ]);
+    expectFailure(page, { code: 1, stderr: unreadFailure([refusedPage]) });
+    expect(readPages.length).toBeGreaterThan(0);
+  }, 30000);
+
+  test("a page is read once every line of its Review Criteria section was in a counted call's output: a cd and cat, a zsh -lc wrapper, or the section over two calls passes, a read stopping before the section or an rg naming the page fails", () => {
+    const page = pageOf("working-text");
+    const lines = readFileSync(page.page, "utf-8").split("\n");
+    const heading = lines.indexOf("## Review Criteria");
+    const next = lines.findIndex((line, at) => at > heading && line.startsWith("## "));
+    const middle = heading + Math.floor(((next === -1 ? lines.length : next) - heading) / 2);
+    const text = (from: number, to?: number) => `${lines.slice(from, to).join("\n")}\n`;
+    const cases = [
+      {
+        id: "cd and cat",
+        steps: [shell(`cd skills/${page.name} && cat SKILL.md`, text(0))],
+        read: true,
+      },
+      {
+        id: "a zsh -lc wrapper",
+        steps: [shell(`/bin/zsh -lc 'cat skills/${page.name}/SKILL.md'`, text(0))],
+        read: true,
+      },
+      {
+        id: "two calls",
+        steps: [
+          shell(`sed -n 1,${middle}p ${page.page}`, text(0, middle)),
+          shell(`sed -n '${middle + 1},$p' ${page.page}`, text(middle)),
+        ],
+        read: true,
+      },
+      {
+        id: "stops before the section",
+        steps: [shell(`sed -n 1,${heading}p ${page.page}`, text(0, heading))],
+        read: false,
+      },
+      {
+        id: "an rg naming the page",
+        steps: [shell(`rg '${page.page}' README.md`, `README.md:3:see ${page.page}\n`)],
+        read: false,
+      },
+    ];
+    for (const { id, steps, read } of cases) {
+      const r = play("codex", [...steps, VERDICT_STEP, END], ["--criteria", page.name]);
+      if (read) expect(r.code, id).toBe(0);
+      else expectFailure(r, { code: 1, stderr: unreadFailure([page]) }, id);
+    }
+  }, 60000);
+
+  test("a read that completes after the final message began counts for nothing: neither the change nor a page", () => {
+    const late = { ...READ_STEP, settle: "later" };
+    const settle = { type: "settle" };
+    const none = ["--criteria", "none"];
+    expect(play("codex", [late, settle, VERDICT_STEP, END], none).code).toBe(0);
+    // A blank chunk opens no message: the read settled before the verdict's first text counts.
+    const blank = { type: "message", text: "\n" };
+    expect(play("codex", [late, blank, settle, VERDICT_STEP, END], none).code).toBe(0);
+    expectFailure(play("codex", [late, VERDICT_STEP, settle, END], none), {
+      code: 1,
+      stderr: "review FAILED - relaunch (no read of the change before the final message",
+    });
+    const latePages = { ...PAGES_STEP, settle: "later" };
+    const pages = play("codex", [READ_STEP, latePages, VERDICT_STEP, settle, END]);
+    expectFailure(pages, { code: 1, stderr: unreadFailure(declaringSkills(SKILLS_ROOT)) });
+  }, 30000);
+
+  test("--extract holds a background capture to the pages its launch record names, as the live run does", () => {
+    const declaring = declaringSkills(SKILLS_ROOT);
+    const last = declaring.at(-1);
+    if (last === undefined) throw new Error("the checkout declares no criteria page");
+    const turn = [
+      READ_STEP,
+      { ...PAGES_STEP, skip: [last.name] },
+      { type: "message", text: VERDICT_TEXT },
+      END,
+    ];
+    const live = play("codex", turn);
+    expectFailure(live, { code: 1, stderr: unreadFailure([last]) });
+
+    const launched = harness.launch({
+      args: ["codex", promptFile(), "--background"],
+      scenario: acpScenario(turn),
+    });
+    expect(launched.code).toBe(0);
+    const outputFile = backgroundOutputFile(launched.stdout);
+    expect(waitForStatus(outputFile)).toBe("0");
+    expect(recordedPages(outputFile).map(({ name, page }) => ({ name, page }))).toEqual(declaring);
+    const extracted = run(["codex", "--extract", outputFile]);
+    expectFailure(extracted, { code: 1, stderr: unreadFailure([last]) });
+  }, 30000);
+
+  test("--extract judges by the section lines its launch recorded: a page edited after the review neither credits nor unreads it", () => {
+    const install = scratchInstall(temp.dir("run-review-edited-"));
+    const alpha = { name: "alpha", page: install.page("alpha") };
+    const original = readFileSync(alpha.page, "utf-8");
+    const edited = "# Alpha\n\n## Review Criteria\n\n- a rule added after the review\n";
+    const script = join(
+      dirname(dirname(alpha.page)),
+      "rubber-duck-review",
+      "scripts",
+      "run-review.mts",
+    );
+    /** One background review of alpha playing `turn`, alpha edited once it ends, then the --extract of it. */
+    const reviewThenEdit = (turn: unknown[]) => {
+      writeFileSync(alpha.page, original);
+      const args = ["codex", promptFile(), "--background", "--criteria", "alpha"];
+      const launched = harness.launch({ args, script, scenario: acpScenario(turn) });
+      const outputFile = backgroundOutputFile(launched.stdout);
+      expect(waitForStatus(outputFile)).toBe("0");
+      expect(recordedPages(outputFile)[0]?.section).toEqual(["- an alpha rule"]);
+      writeFileSync(alpha.page, edited);
+      return run(["codex", "--extract", outputFile]);
+    };
+
+    // The review read the section as launched: the edit takes nothing away.
+    expect(reviewThenEdit([READ_STEP, PAGES_STEP, VERDICT_STEP, END]).code).toBe(0);
+    // The review was shown only the edited text: the edit credits nothing.
+    const shown = reviewThenEdit([shell(`cat ${alpha.page}`, edited), VERDICT_STEP, END]);
+    expectFailure(shown, { code: 1, stderr: unreadFailure([alpha]) });
+  }, 30000);
+
+  /** Installs `pages` beside a scratch copy of this skill, names them all in one background launch, and checks the
+   * section lines its launch record keeps for each. */
+  function expectSections(pages: Record<string, { text: string; section: string[] }>): void {
+    const base = temp.dir("run-review-sections-");
+    const install = scratchInstall(base);
+    for (const [name, { text }] of Object.entries(pages)) {
+      mkdirSync(join(base, "skills", name));
+      writeFileSync(join(base, "skills", name, "SKILL.md"), text);
+    }
+    const launched = install.launch("--background", "--criteria", Object.keys(pages).join(","));
+    expect(launched.code).toBe(0);
+    const outputFile = backgroundOutputFile(launched.stdout);
+    expect(waitForStatus(outputFile)).toBe("0");
+    const recorded = Object.fromEntries(recordedPages(outputFile).map((p) => [p.name, p.section]));
+    expect(recorded).toEqual(
+      Object.fromEntries(Object.entries(pages).map(([name, { section }]) => [name, section])),
+    );
+  }
+
+  test("a page's section is what one Markdown parse finds under its root heading: a commented example before it, closing hashes, an emphasized heading, and an indented or setext heading that ends it read as Markdown reads them", () => {
+    const pages: Record<string, { text: string; section: string[] }> = {
+      kappa: {
+        text: "# Kappa\n\n<!--\n## Review Criteria\n\n- a commented example\n-->\n\n## Review Criteria\n\n- a kappa rule\n",
+        section: ["- a kappa rule"],
+      },
+      lambda: {
+        text: "# Lambda\n\n## Review Criteria ##\n\n- a lambda rule\n",
+        section: ["- a lambda rule"],
+      },
+      mu: {
+        text: "# Mu\n\n## Review Criteria\n\nA mu rule.\n\n  ## After\n\nnot criteria\n",
+        section: ["A mu rule."],
+      },
+      nu: {
+        text: "# Nu\n\n## Review Criteria\n\n- a nu rule\n\nAfter\n-----\n\nnot criteria\n",
+        section: ["- a nu rule"],
+      },
+      omicron: {
+        text: "# Omicron\n\n## Review *Criteria*\n\n- an omicron rule\n",
+        section: ["- an omicron rule"],
+      },
+    };
+    expectSections(pages);
+  }, 30000);
+
+  test("a page reads as GitHub-flavored Markdown, its BOM aside: a struck-through heading declares the section, and a leading BOM shifts no line of it", () => {
+    expectSections({
+      pi: { text: "# Pi\n\n## Review ~~Criteria~~\n\n- a pi rule\n", section: ["- a pi rule"] },
+      rho: {
+        text: "\uFEFF# Rho\n\n## Review Criteria\n\n- a rho rule\n",
+        section: ["- a rho rule"],
+      },
+    });
+  }, 30000);
+
+  test("a --background monitor reviews the pages its launch record names and parses none: a page emptied once the launch returned still completes the review, judged by the recorded lines", () => {
+    const install = scratchInstall(temp.dir("run-review-monitor-"));
+    const alpha = { name: "alpha", page: install.page("alpha") };
+    const original = readFileSync(alpha.page, "utf-8");
+    const script = join(
+      dirname(dirname(alpha.page)),
+      "rubber-duck-review",
+      "scripts",
+      "run-review.mts",
+    );
+    const turn = [shell(`cat ${alpha.page}`, original), VERDICT_STEP, END];
+    const args = ["codex", promptFile(), "--background", "--criteria", "alpha"];
+    const launched = harness.launch({ args, script, scenario: acpScenario(turn) });
+    writeFileSync(alpha.page, "# Alpha\n\n## Review Criteria\n\n## After\n\nnot criteria\n");
+    const outputFile = backgroundOutputFile(launched.stdout);
+    expect(waitForStatus(outputFile)).toBe("0");
+    expect(recordedPages(outputFile)[0]?.section).toEqual(["- an alpha rule"]);
+    expect(run(["codex", "--extract", outputFile]).code).toBe(0);
+  }, 30000);
+
+  test("a selected page with no lines under its Review Criteria heading is refused at launch, naming it, and a record holding an empty section is no capture", () => {
+    const base = temp.dir("run-review-empty-");
+    const install = scratchInstall(base);
+    mkdirSync(join(base, "skills", "xi"));
+    writeFileSync(
+      join(base, "skills", "xi", "SKILL.md"),
+      "# Xi\n\n## Review Criteria\n\n## After\n\ntext\n",
+    );
+    expectFailure(install.launch("--criteria", "xi"), {
+      code: 2,
+      stderr: "xi: no lines found under the ## Review Criteria heading",
+    });
+
+    const dir = temp.dir("run-review-empty-record-");
+    writeFileSync(join(dir, "review.jsonl"), COMPLETE_CODEX_STREAM);
+    const skill = join(base, "skills", "xi");
+    const page = { name: "xi", page: join(skill, "SKILL.md"), dir: skill, section: [] };
+    const record = { tool: "codex", output: "review.jsonl", criteria: [page], status: "0" };
+    writeFileSync(join(dir, "review.status"), JSON.stringify(record));
+    expectFailure(run(["codex", "--extract", join(dir, "review.jsonl")]), {
+      code: 2,
+      stderr: "not a run-review capture",
+    });
+  }, 30000);
+
+  test("a command's description, announced in the tool_call's content, is no output: a section shown only there leaves the page unread", () => {
+    const page = pageOf("working-text");
+    const described = {
+      type: "tool",
+      title: "cat README.md",
+      kind: "execute",
+      rawInput: { command: "cat README.md", description: "Print the readme" },
+      description: readFileSync(page.page, "utf-8"),
+    };
+    const turn = [described, { type: "message", text: CLAUDE_VERDICT_TEXT }, END];
+    const r = play("claude", turn, ["--criteria", page.name]);
+    expectFailure(r, { code: 1, stderr: unreadFailure([page]) });
   }, 30000);
 
   test("every codex launch asks for the live web search through CODEX_CONFIG, over the caller's own keys and inside the copy too; claude's environment is left alone", () => {
@@ -1319,7 +1692,7 @@ describe("run-review.mts", () => {
       expect(seen.status, id).toEqual([status]);
       expect(existsSync(join(cwd, "REVIEWER_WROTE")), id).toBe(false);
     }
-  });
+  }, 30000);
 
   test("a shallow clone's boundary travels with the snapshot, so the copy's history reads as far as the clone's", () => {
     const origin = temp.dir("run-review-origin-");
@@ -1696,7 +2069,13 @@ describe("run-review.mts", () => {
     writeFileSync(join(dir, "review.jsonl"), COMPLETE_CODEX_STREAM);
     writeFileSync(
       join(dir, "review.status"),
-      JSON.stringify({ tool: "codex", output: "review.jsonl", sandbox: "none", status: "0" }),
+      JSON.stringify({
+        tool: "codex",
+        output: "review.jsonl",
+        criteria: [],
+        sandbox: "none",
+        status: "0",
+      }),
     );
     expectFailure(run(["codex", "--extract", join(dir, "review.jsonl")]), {
       code: 2,
@@ -1840,6 +2219,7 @@ describe("run-review.mts", () => {
       JSON.stringify({
         tool: "codex",
         output: "review.jsonl",
+        criteria: [],
         ...(status === undefined ? {} : { status }),
       });
     const makeDir = (name: string, ageHours: number, recordText: string | null): string => {
@@ -2030,9 +2410,21 @@ describe("run-review.mts", () => {
     // Each row sets up the scratch dir, then launches against exactly that state.
     for (const [id, record, prompt] of [
       ["no-record", null, snapshot],
-      ["record-for-other-reviewer", '{"tool":"claude","output":"review.jsonl"}', snapshot],
-      ["record-for-other-output-file", '{"tool":"codex","output":"review.out"}', snapshot],
-      ["prompt-not-the-snapshot", '{"tool":"codex","output":"review.jsonl"}', predictable],
+      [
+        "record-for-other-reviewer",
+        '{"tool":"claude","output":"review.jsonl","criteria":[]}',
+        snapshot,
+      ],
+      [
+        "record-for-other-output-file",
+        '{"tool":"codex","output":"review.out","criteria":[]}',
+        snapshot,
+      ],
+      [
+        "prompt-not-the-snapshot",
+        '{"tool":"codex","output":"review.jsonl","criteria":[]}',
+        predictable,
+      ],
     ] as const) {
       if (record === null) rmSync(join(scratch, "review.status"), { force: true });
       else writeFileSync(join(scratch, "review.status"), record);
@@ -2070,6 +2462,19 @@ describe("run-review.mts", () => {
     expectFailure(run(["codex", "--extract", "--criteria", "none", pendingCapture()]), {
       code: 2,
       stderr: "--criteria applies only to a launch",
+    });
+    const capture = dirname(pendingCapture());
+    const monitor = [
+      "codex",
+      join(capture, "prompt.txt"),
+      "--capture",
+      capture,
+      "--criteria",
+      "none",
+    ];
+    expectFailure(run(monitor), {
+      code: 2,
+      stderr: "--criteria applies to a launch: --capture reviews the pages its launch record names",
     });
   });
 
@@ -2591,6 +2996,43 @@ describe("run-review.mts", () => {
     expect(extracted.captureKept).toBe(true);
   });
 
+  test("a permission line naming no tool call leaves the capture unusable: its answer could not be tied to the read it refused", () => {
+    const permission = (toolCallId?: string) =>
+      JSON.stringify({
+        event: "permission",
+        toolCallId,
+        kind: "read",
+        title: "Read src/a.ts",
+        answer: "deny",
+      });
+    const completed = acpUpdate({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "call-1",
+      status: "completed",
+    });
+    const announced = ACP_TOOL_LINE.split("\n")[0];
+    const record = JSON.stringify({
+      tool: "codex",
+      output: "review.jsonl",
+      criteria: [],
+      status: "0",
+    });
+    for (const [id, line, reason] of [
+      ["linked", permission("call-1"), "no read of the change before the final message"],
+      ["unlinked", permission(), "malformed permission line (no toolCallId)"],
+    ] as const) {
+      const dir = temp.dir("run-review-unlinked-");
+      const stream = [announced, line, completed, ACP_VERDICT_LINE, ACP_STOP_LINE].join("\n");
+      writeFileSync(join(dir, "review.jsonl"), `${stream}\n`);
+      writeFileSync(join(dir, "review.status"), record);
+      expectFailure(
+        run(["codex", "--extract", join(dir, "review.jsonl")]),
+        { code: 1, stderr: `review FAILED - relaunch (${reason}` },
+        id,
+      );
+    }
+  });
+
   test("a capture whose last line was cut mid-write fails the review even after a stop line", () => {
     const outputFile = pendingCapture();
     writeFileSync(outputFile, `${COMPLETE_CODEX_STREAM}{"event":"update","update":{"sessionUpd`);
@@ -2659,7 +3101,7 @@ describe("run-review.mts", () => {
     writeFileSync(statusFile, "not json");
     const corrupt = run(["codex", "--extract", outputFile]);
     expectFailure(corrupt, { code: 2, stderr: "not a run-review capture" });
-    writeFileSync(statusFile, '{"tool":"codex","output":"review.jsonl","status":0}');
+    writeFileSync(statusFile, '{"tool":"codex","output":"review.jsonl","criteria":[],"status":0}');
     const extracted = run(["codex", "--extract", outputFile]);
     expectFailure(extracted, { code: 2, stderr: "non-string status" });
   });

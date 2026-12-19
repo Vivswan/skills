@@ -56,10 +56,24 @@ const CLAUDE_READ = { type: "tool", title: "Read a.txt", kind: "read", output: "
 
 type AcpTool = "codex" | "claude";
 
+/** codex reading every page the prompt's companion block names, in one shell command. */
+const CODEX_PAGES = { type: "pages", via: "shell" };
+
+/** claude reading every named page, one Read each. */
+const CLAUDE_PAGES = { type: "pages" };
+
 /** One scripted turn per reviewer, under modes whose current one is never the one the review needs. */
 const SCENARIOS: Record<AcpTool, unknown> = {
-  codex: { modes: CODEX_MODES, expectMode: "read-only", turns: [[CODEX_READ, REPORT, END]] },
-  claude: { modes: CLAUDE_MODES, expectMode: "plan", turns: [[CLAUDE_READ, REPORT, END]] },
+  codex: {
+    modes: CODEX_MODES,
+    expectMode: "read-only",
+    turns: [[CODEX_READ, CODEX_PAGES, REPORT, END]],
+  },
+  claude: {
+    modes: CLAUDE_MODES,
+    expectMode: "plan",
+    turns: [[CLAUDE_READ, CLAUDE_PAGES, REPORT, END]],
+  },
 };
 
 /** The stub binaries on PATH, the codex home, and the launch runner, shared with run-review.test.ts. */

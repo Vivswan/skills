@@ -317,7 +317,8 @@ export function startAcpSession(session: AcpSession): AcpRun {
       const facts = permissionFacts(request.toolCall, announced);
       const answer = session.policy(facts);
       const outcome = chooseOption(request, answer);
-      session.capture({ event: "permission", ...facts, answer, outcome });
+      const { toolCallId } = request.toolCall;
+      session.capture({ event: "permission", toolCallId, ...facts, answer, outcome });
       return { outcome };
     })
     .onNotification(acp.methods.client.session.update, (ctx) => {
