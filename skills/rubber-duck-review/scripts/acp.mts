@@ -13,7 +13,6 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
   statSync,
   utimesSync,
@@ -341,9 +340,7 @@ export function startAcpSession(session: AcpSession): AcpRun {
         opening,
       )) as NewSessionResponse;
       const modes = modeIds(opened);
-      // By real path, as the companion pages are, so a read relative to a symlinked cwd resolves to the page.
-      const cwd = realpathSync(opening.cwd);
-      session.capture({ event: "session", sessionId: opened.sessionId, cwd, modes });
+      session.capture({ event: "session", sessionId: opened.sessionId, modes });
       if (!modes.includes(session.mode)) {
         const offered = modes.length === 0 ? "no modes" : modes.join(", ");
         return {

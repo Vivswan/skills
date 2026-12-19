@@ -34,6 +34,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
 import { permissionFacts } from "../../../skills/rubber-duck-review/scripts/acp.mts";
+import type { NamedPage } from "../../../skills/rubber-duck-review/scripts/verdict.mts";
 import {
   ACP_STUB,
   acpAdapterScript,
@@ -901,14 +902,18 @@ describe("run-review.mts", () => {
     return harness.launch({ args: [tool, promptFile(), ...flags], cwd, scenario });
   }
 
-  /** A read of one file, as codex reports one: the path in its locations alone. */
-  function readOf(path: string) {
-    return { type: "tool", title: `Read file '${path}'`, kind: "read", locations: [{ path }] };
-  }
-
-  /** A shell command codex runs unasked, as codex-acp reports it. */
-  function shell(command: string) {
-    return { type: "tool", title: command, kind: "execute", rawInput: { command, cwd: "." } };
+  /** A shell command codex runs unasked and what it printed, streamed as codex-acp streams it, in two deltas. */
+  function shell(command: string, output: string) {
+    const rawInput = { command, cwd: "." };
+    return {
+      type: "tool",
+      title: command,
+      kind: "execute",
+      rawInput,
+      output,
+      terminal: true,
+      chunks: 2,
+    };
   }
 
   /** This checkout's declaring skill `name`, with its page's real path. */
@@ -999,95 +1004,48 @@ describe("run-review.mts", () => {
     expect(readPages.length).toBeGreaterThan(0);
   }, 30000);
 
-  test("a page read by its path relative to the session's directory counts, and only from that directory", () => {
-    const declaring = declaringSkills(SKILLS_ROOT);
-    // codex's read of one file: the path as codex parsed it, under the session's directory.
-    const relativeReads = declaring.map(({ name }) => ({
-      type: "tool",
-      title: `Read file 'skills/${name}/SKILL.md'`,
-      kind: "read",
-      locations: [{ path: `skills/${name}/SKILL.md` }],
-    }));
-    const turn = [READ_STEP, ...relativeReads, { type: "message", text: VERDICT_TEXT }, END];
-    const fromRoot = play("codex", turn, [], ROOT);
-    expect(fromRoot.code).toBe(0);
-    expect(fromRoot.report().tool_calls).toBe(1 + declaring.length);
-    const elsewhere = play("codex", turn, [], temp.dir("run-review-elsewhere-"));
-    expectFailure(elsewhere, { code: 1, stderr: unreadFailure(declaring) });
-  }, 30000);
-
-  test("a search credits no page, a query naming the page's path included, yet it still reads the change", () => {
+  test("a page is read once every line of its Review Criteria section was in a counted call's output: a cd and cat, a zsh -lc wrapper, or the section over two calls passes, a read stopping before the section or an rg naming the page fails", () => {
     const page = pageOf("working-text");
-    const searches = [
-      // codex's rg: the query and the searched path in the title alone.
-      {
-        tool: "codex",
-        step: {
-          type: "tool",
-          title: `Search for '${page.page}' in README.md`,
-          kind: "search",
-          rawInput: {},
-        },
-      },
-      // claude's Grep: the query in rawInput.pattern, the searched file in rawInput.path.
-      {
-        tool: "claude",
-        step: {
-          type: "tool",
-          title: `grep "${page.page}" README.md`,
-          kind: "search",
-          rawInput: { pattern: page.page, path: "README.md" },
-        },
-      },
-    ] as const;
-    for (const { tool, step } of searches) {
-      const r = play(tool, [step, VERDICT_STEP, END], ["--criteria", "working-text"]);
-      expectFailure(r, { code: 1, stderr: unreadFailure([page]) }, tool);
-    }
-  }, 30000);
-
-  test("a page is credited only by a path resolving to it: a path or shell word merely holding it credits nothing, a quoted, brace-listed, or operator-joined word that is the page does, and a skill's own folder credits its page alone", () => {
-    const page = pageOf("working-text");
+    const lines = readFileSync(page.page, "utf-8").split("\n");
+    const heading = lines.indexOf("## Review Criteria");
+    const next = lines.findIndex((line, at) => at > heading && line.startsWith("## "));
+    const middle = heading + Math.floor(((next === -1 ? lines.length : next) - heading) / 2);
+    const text = (from: number, to?: number) => `${lines.slice(from, to).join("\n")}\n`;
     const cases = [
       {
-        id: "another file's path holds it",
-        step: readOf("/elsewhere/skills/working-text/SKILL.md"),
-        credits: false,
-      },
-      { id: "a .bak beside it", step: readOf(`${page.page}.bak`), credits: false },
-      { id: "a shell word holding it", step: shell(`cat ${page.page}.bak`), credits: false },
-      { id: "a quoted shell word", step: shell(`sed -n '1,200p' "${page.page}"`), credits: true },
-      {
-        id: "a brace list",
-        step: shell("cat skills/{code-standards,working-text}/SKILL.md"),
-        credits: true,
+        id: "cd and cat",
+        steps: [shell(`cd skills/${page.name} && cat SKILL.md`, text(0))],
+        read: true,
       },
       {
-        id: "an operator before it",
-        step: shell("pwd;cat skills/working-text/SKILL.md|head"),
-        credits: true,
+        id: "a zsh -lc wrapper",
+        steps: [shell(`/bin/zsh -lc 'cat skills/${page.name}/SKILL.md'`, text(0))],
+        read: true,
+      },
+      {
+        id: "two calls",
+        steps: [
+          shell(`sed -n 1,${middle}p ${page.page}`, text(0, middle)),
+          shell(`sed -n '${middle + 1},$p' ${page.page}`, text(middle)),
+        ],
+        read: true,
+      },
+      {
+        id: "stops before the section",
+        steps: [shell(`sed -n 1,${heading}p ${page.page}`, text(0, heading))],
+        read: false,
+      },
+      {
+        id: "an rg naming the page",
+        steps: [shell(`rg '${page.page}' README.md`, `README.md:3:see ${page.page}\n`)],
+        read: false,
       },
     ];
-    for (const { id, step, credits } of cases) {
-      const r = play(
-        "codex",
-        [READ_STEP, step, VERDICT_STEP, END],
-        ["--criteria", "working-text"],
-        ROOT,
-      );
-      if (credits) expect(r.code, id).toBe(0);
+    for (const { id, steps, read } of cases) {
+      const r = play("codex", [...steps, VERDICT_STEP, END], ["--criteria", page.name]);
+      if (read) expect(r.code, id).toBe(0);
       else expectFailure(r, { code: 1, stderr: unreadFailure([page]) }, id);
     }
-
-    // From a skill's own folder its page is `SKILL.md`, and another skill's SKILL.md is not it.
-    const own = pageOf("code-standards");
-    const ownDir = join(SKILLS_ROOT, own.name);
-    const flags = ["--criteria", own.name];
-    expect(
-      play("codex", [READ_STEP, readOf("SKILL.md"), VERDICT_STEP, END], flags, ownDir).code,
-    ).toBe(0);
-    const other = play("codex", [READ_STEP, readOf(page.page), VERDICT_STEP, END], flags, ownDir);
-    expectFailure(other, { code: 1, stderr: unreadFailure([own]) });
   }, 60000);
 
   test("a read that completes after the final message began counts for nothing: neither the change nor a page", () => {
@@ -1095,6 +1053,9 @@ describe("run-review.mts", () => {
     const settle = { type: "settle" };
     const none = ["--criteria", "none"];
     expect(play("codex", [late, settle, VERDICT_STEP, END], none).code).toBe(0);
+    // A blank chunk opens no message: the read settled before the verdict's first text counts.
+    const blank = { type: "message", text: "\n" };
+    expect(play("codex", [late, blank, settle, VERDICT_STEP, END], none).code).toBe(0);
     expectFailure(play("codex", [late, VERDICT_STEP, settle, END], none), {
       code: 1,
       stderr: "review FAILED - relaunch (no read of the change before the final message",
@@ -1102,22 +1063,6 @@ describe("run-review.mts", () => {
     const latePages = { ...PAGES_STEP, settle: "later" };
     const pages = play("codex", [READ_STEP, latePages, VERDICT_STEP, settle, END]);
     expectFailure(pages, { code: 1, stderr: unreadFailure(declaringSkills(SKILLS_ROOT)) });
-  }, 30000);
-
-  test("a page read through a symlink credits it, from a session started in a symlinked directory: through a link to the skills, or relative to the session's link", () => {
-    const base = temp.dir("run-review-link-");
-    const checkout = join(base, "checkout");
-    const pages = join(base, "pages");
-    symlinkSync(ROOT, checkout);
-    symlinkSync(SKILLS_ROOT, pages);
-    const [first, ...rest] = declaringSkills(SKILLS_ROOT);
-    if (first === undefined) throw new Error("the checkout declares no criteria page");
-    const reads = [
-      readOf(join(pages, first.name, "SKILL.md")),
-      ...rest.map(({ name }) => readOf(`skills/${name}/SKILL.md`)),
-    ];
-    const r = play("codex", [READ_STEP, ...reads, VERDICT_STEP, END], [], checkout);
-    expect(r.code).toBe(0);
   }, 30000);
 
   test("--extract holds a background capture to the pages its launch record names, as the live run does", () => {
@@ -1140,10 +1085,24 @@ describe("run-review.mts", () => {
     expect(launched.code).toBe(0);
     const outputFile = backgroundOutputFile(launched.stdout);
     expect(waitForStatus(outputFile)).toBe("0");
-    const record = JSON.parse(readFileSync(join(dirname(outputFile), "review.status"), "utf-8"));
-    expect(record.criteria).toEqual(declaring);
+    const statusFile = join(dirname(outputFile), "review.status");
+    const record = JSON.parse(readFileSync(statusFile, "utf-8")) as { criteria: NamedPage[] };
+    expect(record.criteria.map(({ name, page }) => ({ name, page }))).toEqual(declaring);
     const extracted = run(["codex", "--extract", outputFile]);
     expectFailure(extracted, { code: 1, stderr: unreadFailure([last]) });
+  }, 30000);
+
+  test("--extract judges by the section lines its launch recorded, so a page edited after the review changes nothing", () => {
+    const install = scratchInstall(temp.dir("run-review-edited-"));
+    const launched = install.launch("--background", "--criteria", "alpha");
+    expect(launched.code).toBe(0);
+    const outputFile = backgroundOutputFile(launched.stdout);
+    expect(waitForStatus(outputFile)).toBe("0");
+    writeFileSync(
+      install.page("alpha"),
+      "# Alpha\n\n## Review Criteria\n\n- a rule added after the review\n",
+    );
+    expect(run(["codex", "--extract", outputFile]).code).toBe(0);
   }, 30000);
 
   test("every codex launch asks for the live web search through CODEX_CONFIG, over the caller's own keys and inside the copy too; claude's environment is left alone", () => {

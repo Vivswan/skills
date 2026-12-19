@@ -188,6 +188,15 @@ const COMPANION_HEADING = "## Companion review criteria";
 const COMPANION_INSTRUCTION =
   "Read the `## Review Criteria` section of each page below and apply it as part of this review:";
 
+/** The section's own heading line, trailing blanks allowed. */
+const SECTION_HEADING = new RegExp(`^## ${CRITERIA_HEADING}[ \\t]*$`);
+
+/** A heading of level one or two, which ends the section. */
+const SECTION_END = /^#{1,2}[ \t]/;
+
+/** A code fence's opening or closing run of backticks or tildes, inside which no line is a heading. */
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+
 /** A page, a record, or a `--criteria` name this module refuses; run-review.mts reports it as its usage error. */
 export class CriteriaError extends Error {}
 
@@ -210,6 +219,9 @@ export interface Criteria {
 
   /** The skill is user-invoke-only, so it is folded in only when `--criteria` names it. */
   userOnly: boolean;
+
+  /** The section's distinct non-blank lines, trimmed: what a review must have seen in a read's output. */
+  section: string[];
 }
 
 /** A page's frontmatter (the YAML between its opening `---` lines, null without one) and the
@@ -254,6 +266,30 @@ function declaresCriteria(body: string): boolean {
   });
 
   return rendered.includes(marker(CRITERIA_HEADING));
+}
+
+/** The fence still open after a line: the run that opens one when none is, none once the line closes the open one. */
+function fenceAfter(fence: string | null, line: string): string | null {
+  const marker = FENCE.exec(line)?.[1];
+  if (marker === undefined) return fence;
+  if (fence === null) return marker;
+  return marker[0] === fence[0] && marker.length >= fence.length ? null : fence;
+}
+
+/** The `## Review Criteria` section's distinct non-blank lines, trimmed, from its heading to the next heading of level
+ * one or two; a fenced line never opens or ends it. Empty when the scan finds no lines under the heading. */
+function sectionLines(body: string): string[] {
+  const lines = new Set<string>();
+  let inSection = false;
+  let fence: string | null = null;
+  for (const line of body.split("\n")) {
+    const plain = fence === null && !FENCE.test(line);
+    fence = fenceAfter(fence, line);
+    if (plain && !inSection && SECTION_HEADING.test(line)) inSection = true;
+    else if (plain && inSection && SECTION_END.test(line)) break;
+    else if (inSection && line.trim() !== "") lines.add(line.trim());
+  }
+  return [...lines];
 }
 
 /** Where the skills CLI keeps its records (its dist/cli.mjs, getLocalLockPath and getSkillLockPath):
@@ -415,15 +451,20 @@ function installedCriteria(): Criteria[] {
       dir: realpathSync(join(SKILLS_ROOT, name)),
       ours,
       userOnly: userInvokeOnly(frontmatter, pagePath),
+      section: sectionLines(body),
     });
   }
   return found;
 }
 
-/** The selected pages, each inside its own skill folder. A page that resolves elsewhere would need a grant past the
- * skill, so it is refused, and an unselected one blocks nothing. */
-function insideTheirFolders(selected: Criteria[]): Criteria[] {
-  for (const { name, page, dir } of selected) {
+/** The selected pages, each inside its own skill folder and with lines under its heading. A page that resolves
+ * elsewhere would need a grant past the skill, and one with no section lines would be judged against nothing, so
+ * either is refused, and an unselected one blocks nothing. */
+function selectable(selected: Criteria[]): Criteria[] {
+  for (const { name, page, dir, section } of selected) {
+    if (section.length === 0) {
+      refuse(`${name}: no lines found under the ## ${CRITERIA_HEADING} heading of ${page}`);
+    }
     const rel = relative(dir, page);
     if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
       refuse(
@@ -443,7 +484,7 @@ export function selectCriteria(spec: string | null): Criteria[] {
 
   const installed = installedCriteria();
   if (spec === null)
-    return insideTheirFolders(installed.filter((criteria) => criteria.ours && !criteria.userOnly));
+    return selectable(installed.filter((criteria) => criteria.ours && !criteria.userOnly));
 
   const chosen = spec.split(",");
   const declaring = installed.map((criteria) => criteria.name);
@@ -453,7 +494,7 @@ export function selectCriteria(spec: string | null): Criteria[] {
       `--criteria: ${unknown.join(", ")} declares no ## ${CRITERIA_HEADING}; the installed skills that do: ${declaring.join(", ")}`,
     );
   }
-  return insideTheirFolders(installed.filter((criteria) => chosen.includes(criteria.name)));
+  return selectable(installed.filter((criteria) => chosen.includes(criteria.name)));
 }
 
 /** The block a launch appends to the prompt: the pages to read, never their text, so the prompt

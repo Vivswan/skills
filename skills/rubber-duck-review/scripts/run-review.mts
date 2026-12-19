@@ -8,7 +8,7 @@
  *   a reviewer narrates first    -> an empty verdict reads as clean: a tool call must precede it
  *   a reviewer asks to write     -> the review refuses, the adapter ends the turn: the refusal is the failure's reason
  *   a refused read went on       -> claude's turn ran on and the read counted at its announcement: a read counts once completed unrefused
- *   a named page went unread     -> the criteria rode in unapplied: a counted read must name each page before the verdict
+ *   a named page went unread     -> the criteria rode in unapplied: each page's section lines must appear in a counted read's output first
  *   predictable prompt path      -> one agent overwrites another's: prepare mints a private dir
  *   prompt dir outlives launch   -> launched prompt dirs piled up under tmp: the launch removes the one it accepted once read, prepare and a launch sweep minted ones past an hour, never the launch's own
  *   shared tmp dir               -> captures pile up: rubber-duck-* dirs older than 24 h are purged, and past 100 finished reviews the oldest go too
@@ -302,8 +302,14 @@ const PROMPT_DIR_PREFIX = "rubber-duck-prompt-";
 /** The launch record beside a capture; an exit status in it means the review ended. */
 const STATUS_FILE = "review.status";
 
-/** The named pages a launch record carries, as recordStatus writes them. */
-const RECORDED_PAGES = z.array(z.strictObject({ name: z.string(), page: z.string() }));
+/** The named pages a launch record carries, as recordStatus writes them: each with its section lines, never none. */
+const RECORDED_PAGES = z.array(
+  z.strictObject({
+    name: z.string(),
+    page: z.string(),
+    section: z.array(z.string()).check(z.minLength(1)),
+  }),
+);
 
 /** A scratch dir older than this goes at the next prepare or launch. */
 const SCRATCH_RETENTION_MS = 24 * 60 * 60 * 1000;
@@ -804,7 +810,8 @@ function scratchPaths(dir: string, tool: Tool): Scratch {
  * file) and read it with the wrong rules. Written without `status` at launch;
  * rewritten with it on completion. `sandbox: "copy"` travels with it so an
  * --extract report says how the reviewer was confined, and each named page's
- * real path so --extract holds the capture to the same pages. */
+ * real path and section lines so --extract judges as the live run did, however
+ * the page changed since. */
 function recordStatus(
   scratch: Scratch,
   tool: Tool,
@@ -818,7 +825,7 @@ function recordStatus(
     JSON.stringify({
       tool,
       output: basename(scratch.outFile),
-      criteria: fields.criteria.map(({ name, page }) => ({ name, page })),
+      criteria: fields.criteria.map(({ name, page, section }) => ({ name, page, section })),
       ...(fields.sandbox === undefined ? {} : { sandbox: fields.sandbox }),
       ...(fields.status === undefined ? {} : { status: fields.status }),
     }),
@@ -1382,7 +1389,7 @@ function runBackground(
 }
 
 interface LaunchRecord {
-  /** The skills whose Review Criteria the launch appended to the prompt, each with its page's real path. */
+  /** The skills whose Review Criteria the launch appended to the prompt, each with its page's real path and section. */
   criteria: NamedPage[];
 
   /** Absent until the monitor records the reviewer's exit. */

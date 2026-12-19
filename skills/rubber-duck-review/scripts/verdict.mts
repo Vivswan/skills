@@ -1,8 +1,8 @@
 // The verdict a reviewer's capture carries, read and checked: the final message must be the object the
 // reviewer prompt's report format describes, and an ACP reviewer's turn must have read the change (a file read, a
-// local search, or a shell command, completed and not refused) and every companion page the prompt named before it.
-// codex's and claude's capture is the ACP session acp.mts writes, copilot's is plain text. No IO but resolving a read
-// path's symlinks; run-review.mts launches the reviewer, captures the stream, and reports this.
+// local search, or a shell command, completed and not refused) and seen every companion page's criteria in a read's
+// output before it. codex's and claude's capture is the ACP session acp.mts writes, copilot's is plain text. No IO;
+// run-review.mts launches the reviewer, captures the stream, and reports this.
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -14,12 +14,11 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
   statSync,
   utimesSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import type { $ZodIssueUnrecognizedKeys, output as ZodOutput } from "zod/v4/core";
 
 // --- Self-build: as source, bundle into <skill>/.build/ and run it; as the bundle, do nothing.
@@ -211,16 +210,21 @@ export interface Review {
 
 export type Extraction = { ok: true; review: Review } | { ok: false; reason: string };
 
-/** A companion page the prompt told the reviewer to read: its skill's name and the page's real path. */
+/** A companion page the prompt told the reviewer to read: its skill's name, the page's real path, and its
+ * `## Review Criteria` section's distinct non-blank lines, trimmed. */
 export interface NamedPage {
   name: string;
   page: string;
+  section: string[];
 }
 
-/** A tool call as its messages have announced it so far, and whether the review refused its permission. */
+/** A tool call as its messages have announced it so far, what it output, and whether the review refused it. */
 interface ToolCall {
-  /** The kind, title, locations, and raw input, each from the latest message that carried it. */
+  /** The kind and raw input, each from the latest message that carried it. */
   facts: Record<string, unknown>;
+
+  /** The output its messages carried, in stream order. */
+  output: string;
 
   /** The review answered the call's permission request with a refusal. */
   refused: boolean;
@@ -252,14 +256,14 @@ interface Reading {
   /** The companion pages the prompt named, each to be read before the verdict. */
   pages: readonly NamedPage[];
 
-  /** The names of the pages a counted read named so far. */
+  /** Each page's section lines the output of a counted read held so far, by page name. */
+  sectionLinesSeen: Map<string, Set<string>>;
+
+  /** The names of the pages whose every section line a counted read's output held so far. */
   pagesReadThisTurn: Set<string>;
 
   /** The names at the moment the winning message landed: what proves the reviewer read each page first. */
   pagesReadBeforeVerdict: Set<string>;
-
-  /** ACP: the session's working directory, from the capture's session line. A page under it may be named relative to it. */
-  cwd: string | null;
 
   /** ACP: every tool call so far, by id. */
   calls: Map<string, ToolCall>;
@@ -435,104 +439,62 @@ function readsTheChange(update: Record<string, unknown>): boolean {
   return !(typeof rawInput?.server === "string" && typeof rawInput?.tool === "string");
 }
 
-/** One piece of a shell command: a single-quoted run, a double-quoted run, an escaped character, a bare run, or a
- * blank or an operator character, which ends a word. Sticky, so an unterminated quote ends the split. */
-const SHELL_PIECE =
-  /'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"|\\([\s\S])|([^\s'"\\;&|()<>]+)|[\s;&|()<>]/gy;
-
-/** The command's words as a POSIX shell splits them, quotes removed and brace lists expanded. Variables and globs stay
- * as written, so a word built from either names no page. */
-function shellWords(command: string): string[] {
-  const words: string[] = [];
-  let word: string | null = null;
-  for (const [, single, double, escaped, bare] of command.matchAll(SHELL_PIECE)) {
-    const text = single ?? double?.replace(/\\([$`"\\])/g, "$1") ?? escaped ?? bare;
-    if (text !== undefined) {
-      word = (word ?? "") + text;
-      continue;
-    }
-    if (word !== null) words.push(word);
-    word = null;
-  }
-  if (word !== null) words.push(word);
-  return words.flatMap((one) => Bun.$.braces(one));
+/** The output one tool_call or tool_call_update carries: its content's text blocks, where claude's Read and Bash
+ * results arrive, then its terminal output delta, where codex's commands stream theirs. */
+function outputOf(update: Record<string, unknown>): string {
+  const content = Array.isArray(update.content) ? update.content : [];
+  const texts = content.map((block) =>
+    isRecord(block) && block.type === "content" && isRecord(block.content)
+      ? block.content.text
+      : null,
+  );
+  const meta = isRecord(update._meta) ? update._meta : {};
+  const delta = isRecord(meta.terminal_output_delta) ? meta.terminal_output_delta.data : null;
+  const blocks = texts.filter((text): text is string => typeof text === "string").join("\n");
+  return typeof delta === "string" ? blocks + delta : blocks;
 }
 
-/** A path as the session resolves it: an absolute one as written, a relative one against the session's cwd, which a
- * capture with no session line leaves unknown. */
-function sessionPath(path: string, cwd: string | null): string | null {
-  if (isAbsolute(path)) return resolve(path);
-  if (cwd === null) return null;
-  return resolve(cwd, path);
-}
-
-/** The path through its symlinks, or null for one that does not resolve: absent, unreadable, or no path at all. */
-function realPath(path: string): string | null {
-  try {
-    return realpathSync(path);
-  } catch {
-    return null;
+/** The section lines a counted read's output holds join those earlier reads showed, and a page whose every line has
+ * now been shown is read, however many reads it took. */
+function creditPages(reading: Reading, output: string): void {
+  for (const { name, section } of reading.pages) {
+    const seen = reading.sectionLinesSeen.get(name) ?? new Set<string>();
+    for (const line of section) if (output.includes(line)) seen.add(line);
+    reading.sectionLinesSeen.set(name, seen);
+    if (section.every((line) => seen.has(line))) reading.pagesReadThisTurn.add(name);
   }
-}
-
-/** Every path the call read, resolved lexically and through its symlinks: a read's location paths and raw input
- * file_path and path, and each word of an execute's command. A search reads matching lines, never a whole page, so it
- * names none. */
-function pathsRead(facts: Record<string, unknown>, cwd: string | null): Set<string> {
-  const named: unknown[] = [];
-  const rawInput = isRecord(facts.rawInput) ? facts.rawInput : {};
-  if (facts.kind === "read") {
-    const locations = Array.isArray(facts.locations) ? facts.locations : [];
-    named.push(...locations.map((location) => (isRecord(location) ? location.path : null)));
-    named.push(rawInput.file_path, rawInput.path);
-  }
-  if (facts.kind === "execute" && typeof rawInput.command === "string") {
-    named.push(...shellWords(rawInput.command));
-  }
-
-  const read = new Set<string>();
-  for (const path of named) {
-    const resolved = typeof path === "string" ? sessionPath(path, cwd) : null;
-    if (resolved === null) continue;
-    read.add(resolved);
-    const real = realPath(resolved);
-    if (real !== null) read.add(real);
-  }
-  return read;
 }
 
 function toolCall(reading: Reading, id: string): ToolCall {
   const known = reading.calls.get(id);
   if (known !== undefined) return known;
 
-  const call: ToolCall = { facts: {}, refused: false };
+  const call: ToolCall = { facts: {}, output: "", refused: false };
   reading.calls.set(id, call);
   return call;
 }
 
 /** A tool_call or tool_call_update: the fields it carries replace the call's earlier ones, since an adapter sends only
- * what changed. The call counts as a read once a message reports it completed, the review never refused it, and it
- * reads the change. */
+ * what changed, and its output joins the call's. The call counts as a read once a message reports it completed, the
+ * review never refused it, and it reads the change. Its output then credits the pages. */
 function settleToolCall(reading: Reading, update: Record<string, unknown>): void {
   if (typeof update.toolCallId !== "string") return;
 
   const call = toolCall(reading, update.toolCallId);
-  for (const field of ["kind", "title", "locations", "rawInput"]) {
+  for (const field of ["kind", "rawInput"]) {
     if (update[field] !== undefined && update[field] !== null) call.facts[field] = update[field];
   }
+  call.output += outputOf(update);
   if (update.status !== "completed" || call.refused || !readsTheChange(call.facts)) return;
 
   reading.checkoutReadsThisTurn += 1;
-  const read = pathsRead(call.facts, reading.cwd);
-  for (const { name, page } of reading.pages) {
-    if (read.has(page)) reading.pagesReadThisTurn.add(name);
-  }
+  creditPages(reading, call.output);
 }
 
-/** A chunk of the agent's message. Its first text after a tool call may open the final message, so the counts so far
- * are what a verdict there stands on: a read that completes after it never counts. */
+/** A chunk of the agent's message. Its first non-blank text after a tool call may open the final message, so the
+ * counts so far are what a verdict there stands on: a read that completes after it never counts. */
 function readMessageChunk(reading: Reading, text: string): void {
-  if (reading.message === "" && text !== "") {
+  if (reading.message.trim() === "" && text.trim() !== "") {
     reading.toolCallsBeforeVerdict = reading.toolCallsThisTurn;
     reading.checkoutReadsBeforeVerdict = reading.checkoutReadsThisTurn;
     reading.pagesReadBeforeVerdict = new Set(reading.pagesReadThisTurn);
@@ -589,10 +551,9 @@ function readPermission(reading: Reading, event: Record<string, unknown>): void 
   if (typeof event.toolCallId === "string") toolCall(reading, event.toolCallId).refused = true;
 }
 
-/** One line of the capture acp.mts writes: the session's opening, a session update, a permission request with the
- * review's answer, the stop, or the failure. */
+/** One line of the capture acp.mts writes: a session update, a permission request with the review's answer, the stop,
+ * or the failure. */
 function readAcpEvent(reading: Reading, event: Record<string, unknown>): void {
-  if (event.event === "session" && typeof event.cwd === "string") reading.cwd = event.cwd;
   if (event.event === "update" && isRecord(event.update)) readAcpUpdate(reading, event.update);
   if (event.event === "permission") readPermission(reading, event);
   if (event.event === "stop" && typeof event.stopReason === "string") {
@@ -616,9 +577,9 @@ function readStream(raw: string, pages: readonly NamedPage[]): Reading {
     checkoutReadsThisTurn: 0,
     checkoutReadsBeforeVerdict: 0,
     pages,
+    sectionLinesSeen: new Map(),
     pagesReadThisTurn: new Set(),
     pagesReadBeforeVerdict: new Set(),
-    cwd: null,
     calls: new Map(),
     lastLineMalformed: false,
     message: "",

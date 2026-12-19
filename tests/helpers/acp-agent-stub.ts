@@ -25,7 +25,8 @@ import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 
 /** A tool call, as Step shows it. onReject "complete" reports a refused call completed and goes on, an adapter that
- * says nothing of the refusal, and settle "later" leaves the call in progress until a SettleStep. */
+ * says nothing of the refusal, and settle "later" leaves the call in progress until a SettleStep. The output goes as
+ * claude-agent-acp sends it, a content text block, or with terminal set as codex-acp streams it, in chunks deltas. */
 interface ToolStep {
   type: "tool";
   title: string;
@@ -37,10 +38,13 @@ interface ToolStep {
   locations?: { path: string }[];
   rawInput?: Record<string, unknown>;
   settle?: "later";
+  terminal?: boolean;
+  chunks?: number;
 }
 
-/** A tool step per page the prompt's companion block names, skip's left out: via read (the default) one Read each as
- * claude-agent-acp reports it, via shell one command naming them all as codex runs it; settle as a ToolStep's. */
+/** A tool step per page the prompt's companion block names, skip's left out: via read (the default) one Read each, its
+ * output the page's lines numbered in a fence as claude-agent-acp sends them, via shell one command whose terminal
+ * output is every page in turn, in two deltas, as codex-acp streams it; settle as a ToolStep's. */
 interface PagesStep {
   type: "pages";
   via?: "read" | "shell";
@@ -121,8 +125,8 @@ let toolCalls = 0;
 /** The pages the first prompt's companion block names, by skill. */
 let companionPages: { name: string; page: string }[] = [];
 
-/** The calls a settle step completes. */
-const unsettled: string[] = [];
+/** The calls a settle step completes, each with the step it runs. */
+const unsettled: { toolCallId: string; step: ToolStep }[] = [];
 
 let cancelled = false;
 let turnRunning = false;
@@ -246,6 +250,12 @@ async function runTool(step: ToolStep): Promise<boolean> {
     status: "in_progress",
     locations,
     rawInput,
+    ...(step.terminal === true
+      ? {
+          content: [{ type: "terminal", terminalId: toolCallId }],
+          _meta: { terminal_info: { terminal_id: toolCallId } },
+        }
+      : {}),
   });
   if (step.permission === true) {
     const answer: acp.RequestPermissionResponse = await client.request(
@@ -274,19 +284,39 @@ async function runTool(step: ToolStep): Promise<boolean> {
     }
   }
   if (step.settle === "later") {
-    unsettled.push(toolCallId);
+    unsettled.push({ toolCallId, step });
     return true;
   }
-  await update({
-    sessionUpdate: "tool_call_update",
-    toolCallId,
-    status: "completed",
-    content:
-      step.output === undefined
-        ? []
-        : [{ type: "content", content: { type: "text", text: step.output } }],
-  });
+  await complete(toolCallId, step);
   return true;
+}
+
+/** The call's output and its completion: a content text block, or terminal output deltas then the exit. */
+async function complete(toolCallId: string, step: ToolStep): Promise<void> {
+  const output = step.output ?? "";
+  if (step.terminal !== true) {
+    const text: acp.ToolCallContent = { type: "content", content: { type: "text", text: output } };
+    const content = output === "" ? [] : [text];
+    await update({ sessionUpdate: "tool_call_update", toolCallId, status: "completed", content });
+    return;
+  }
+  const size = Math.ceil(output.length / (step.chunks ?? 1)) || 1;
+  for (let at = 0; at < output.length; at += size) {
+    const data = output.slice(at, at + size);
+    const delta = { terminal_output_delta: { terminal_id: toolCallId, data } };
+    await update({ sessionUpdate: "tool_call_update", toolCallId, _meta: delta });
+  }
+  const exit = { terminal_exit: { terminal_id: toolCallId, exit_code: 0, signal: null } };
+  await update({ sessionUpdate: "tool_call_update", toolCallId, status: "completed", _meta: exit });
+}
+
+/** A Read's result as claude-agent-acp sends it: each line numbered from 1 after a tab, in a fence. */
+function numberedInFence(text: string): string {
+  const numbered = text
+    .replace(/\n$/, "")
+    .split("\n")
+    .map((line, at) => `${at + 1}\t${line}`);
+  return `\`\`\`\n${numbered.join("\n")}\n\`\`\``;
 }
 
 /** The `- <name>: <path>` lines under the prompt's `## Companion review criteria` heading. */
@@ -306,8 +336,20 @@ function pageSteps(step: PagesStep): ToolStep[] {
   if (step.via === "shell") {
     if (pages.length === 0) return [];
     const command = `sed -n 1,400p ${pages.join(" ")}`;
+    const output = pages.map((page) => readFileSync(page, "utf8")).join("");
+    const rawInput = { command, cwd: process.cwd() };
+    const settle = step.settle;
     return [
-      { type: "tool", title: command, kind: "execute", rawInput: { command }, settle: step.settle },
+      {
+        type: "tool",
+        title: command,
+        kind: "execute",
+        rawInput,
+        output,
+        terminal: true,
+        chunks: 2,
+        settle,
+      },
     ];
   }
   return pages.map((page) => ({
@@ -316,6 +358,7 @@ function pageSteps(step: PagesStep): ToolStep[] {
     kind: "read",
     locations: [{ path: page }],
     rawInput: { file_path: page },
+    output: numberedInFence(readFileSync(page, "utf8")),
     settle: step.settle,
   }));
 }
@@ -337,9 +380,8 @@ async function runStep(step: Step): Promise<acp.PromptResponse | null> {
       for (const read of pageSteps(step)) await runTool(read);
       return null;
     case "settle":
-      for (const toolCallId of unsettled.splice(0)) {
-        await update({ sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
-      }
+      for (const { toolCallId, step: settled } of unsettled.splice(0))
+        await complete(toolCallId, settled);
       return null;
     case "stop":
       return { stopReason: step.reason };
