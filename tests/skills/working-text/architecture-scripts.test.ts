@@ -458,7 +458,7 @@ describe("self-building scripts", () => {
 
     // Every script in scripts/ is an input, a sibling the entry imports included, and so is the pin list: a
     // bumped pin alone must not keep running the old package. An edit builds a new bundle beside the old one.
-    appendFileSync(join(root, "scripts", "docs-probe.mts"), "\n// edited\n");
+    appendFileSync(join(root, "scripts", "dead-paths.mts"), "\n// edited\n");
     expect(lint(root)).toEqual(green);
     const afterEdit = bundlesOf(root, "architecture/lint");
     expect(afterEdit).toHaveLength(2);
@@ -485,7 +485,7 @@ describe("self-building scripts", () => {
     expect(lint(root)).toEqual(green);
     expect(bundlesOf(root, "architecture/lint")).toEqual([second, third].sort());
     utimesSync(second, hoursAgo, hoursAgo);
-    appendFileSync(join(root, "scripts", "docs-probe.mts"), "// edited again\n");
+    appendFileSync(join(root, "scripts", "dead-paths.mts"), "// edited again\n");
     expect(lint(root)).toEqual(green);
     expect(bundlesOf(root, "architecture/lint")).toHaveLength(3);
     expect(bundlesOf(root, "architecture/lint")).toContain(second);
@@ -545,15 +545,15 @@ describe("self-building scripts", () => {
     "a signal to the source run reaches the bundle, which ends, and the run ends by the same signal",
     async () => {
       const root = copiedSkill("signal");
-      // The entry carries docs-probe.mts's imports and block verbatim, through the guard; its program says its
+      // The entry carries dead-paths.mts's imports and block verbatim, through the guard; its program says its
       // pid and waits to be ended.
-      const probeSource = readFileSync(join(root, "scripts", "docs-probe.mts"), "utf8");
-      const guardComment = probeSource.indexOf("// Only the command builds");
-      const guardEnd = probeSource.indexOf("\n", probeSource.indexOf("\n", guardComment) + 1) + 1;
+      const checkSource = readFileSync(join(root, "scripts", "dead-paths.mts"), "utf8");
+      const guardComment = checkSource.indexOf("// Only the command builds");
+      const guardEnd = checkSource.indexOf("\n", checkSource.indexOf("\n", guardComment) + 1) + 1;
       const entry = join(root, "scripts", "wait.mts");
       writeFileSync(
         entry,
-        `${probeSource.slice(0, guardEnd)}\nconsole.log(\`bundle \${process.pid}\`);\nsetInterval(() => {}, 1000);\n`,
+        `${checkSource.slice(0, guardEnd)}\nconsole.log(\`bundle \${process.pid}\`);\nsetInterval(() => {}, 1000);\n`,
       );
       const proc = Bun.spawn([process.execPath, entry], {
         cwd: root,
@@ -721,7 +721,7 @@ describe("self-building scripts", () => {
       "rebuilds of a stale bundle",
       (root) => {
         expect(lint(root)).toEqual(green);
-        appendFileSync(join(root, "scripts", "docs-probe.mts"), "\n// edited\n");
+        appendFileSync(join(root, "scripts", "dead-paths.mts"), "\n// edited\n");
       },
     ],
   ])(
@@ -937,7 +937,7 @@ describe("self-building scripts", () => {
         expect(await held.outcome(run)).toEqual(green);
         expect(statSync(bundle).mtimeMs).toBeGreaterThan(Date.now() - 60_000);
 
-        appendFileSync(join(held.root, "scripts", "docs-probe.mts"), "\n// edited\n");
+        appendFileSync(join(held.root, "scripts", "dead-paths.mts"), "\n// edited\n");
         expect(lint(held.root)).toEqual(green);
         expect(lint(held.root)).toEqual(green);
         expect(bundlesOf(held.root, "architecture/lint")).toHaveLength(2);

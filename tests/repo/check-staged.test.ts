@@ -41,8 +41,8 @@ const FILES = new Map<string, string>([
     'const CACHE = join(SCRIPTS, "core", "cache.mts");',
   ],
   [
-    "tests/skills/working-text/docs-probe.test.ts",
-    'const SCRIPT = join(ROOT, "skills", "working-text", "scripts", "docs-probe.mts");',
+    "tests/skills/working-text/dead-paths.test.ts",
+    'const SCRIPT = join(ROOT, "skills", "working-text", "scripts", "dead-paths.mts");',
   ],
   // The reaches line is the fixture's own, wider than the real test's, so pages and scripts both select by pattern.
   [
@@ -90,7 +90,7 @@ describe("selectTests", () => {
     [
       "a skill module whose stem is a common word selects its skill's tests only",
       ["skills/working-text/scripts/architecture/page.mts"],
-      [REACHES, "tests/skills/working-text/docs-probe.test.ts"],
+      [REACHES, "tests/skills/working-text/dead-paths.test.ts"],
     ],
     [
       "a skill's page selects its skill's tests and the test whose reaches line covers pages",

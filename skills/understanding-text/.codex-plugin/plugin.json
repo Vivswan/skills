@@ -1,0 +1,36 @@
+{
+  "name": "understanding-text",
+  "description": "Text a reader studies to understand or decide: one owner page per idea, a small figure per concept, the owner and the source linked at the first mention, one name per thing, and every number recomputed. Owns only what differs from working text.",
+  "author": {
+    "name": "Vivswan Shah",
+    "email": "58091053+Vivswan@users.noreply.github.com",
+    "url": "https://vivswan.github.io/"
+  },
+  "homepage": "https://github.com/Vivswan/skills/tree/main/skills/understanding-text",
+  "repository": "https://github.com/Vivswan/skills",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "keywords": [
+    "agent-skills",
+    "documentation",
+    "figures",
+    "citations",
+    "study-notes",
+    "plugin-ready"
+  ],
+  "skills": "./",
+  "interface": {
+    "displayName": "Understanding Text",
+    "shortDescription": "Text a reader studies: owners, figures, sources, numbers.",
+    "longDescription": "Fires when text a reader studies to understand or decide is written or reviewed: a study page, a question bank, a proposal, an experiment write-up, a report, a tutorial, a blog post. One page owns each idea and the others link to it, a small figure sits beside each concept that reads faster drawn, the owner and the source are linked at the first mention, one name serves each thing, and every number is recomputed. The shape rules stay with working-text.",
+    "developerName": "Vivswan",
+    "category": "Developer Tools",
+    "capabilities": ["Read", "Write", "Edit"],
+    "websiteURL": "https://github.com/Vivswan/skills/tree/main/skills/understanding-text",
+    "defaultPrompt": [
+      "Which concepts on this page does another page own, and where is the first mention?",
+      "Which sections of this write-up read faster with a small figure?",
+      "Recompute every number on this page and check each cited one against its source."
+    ],
+    "brandColor": "#7C3AED"
+  }
+}

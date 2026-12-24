@@ -1,0 +1,29 @@
+{
+  "name": "writing-loop",
+  "description": "Eight passes over text that already exists, each reading every page in full and changing only what it owns, with a gatekeeper after each of the first seven, a reader at the end, and a re-check before anything publishes. Owns the process; the rules come from the text's kind page, working-text or understanding-text.",
+  "author": {
+    "name": "Vivswan Shah",
+    "email": "58091053+Vivswan@users.noreply.github.com",
+    "url": "https://vivswan.github.io/"
+  },
+  "homepage": "https://github.com/Vivswan/skills/tree/main/skills/writing-loop",
+  "repository": "https://github.com/Vivswan/skills",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "keywords": ["agent-skills", "documentation", "editing", "review", "links", "plugin-ready"],
+  "skills": "./",
+  "interface": {
+    "displayName": "Writing Loop",
+    "shortDescription": "Eight passes, a gatekeeper per text pass, a final re-check.",
+    "longDescription": "Fires when text that already exists is revised in passes before it ships, one page or a whole set, with the text's kind page open beside it. Structure, skim shape, devices, links, consistency, figures, correctness, audits: each pass reads every page in full and changes only what it owns, loses no fact and adds none beyond the answer or definition pass 1 writes and the fact pass 7 corrects. A gatekeeper on one model answers pass or fail per question after each of passes 1 to 7, a reader on another scores the finished pages, a triage settles every finding, and a fresh re-check reads the final diff before anything publishes. A link audit finds a missing, late, or doubled link.",
+    "developerName": "Vivswan",
+    "category": "Developer Tools",
+    "capabilities": ["Read", "Write", "Edit", "Execute"],
+    "websiteURL": "https://github.com/Vivswan/skills/tree/main/skills/writing-loop",
+    "defaultPrompt": [
+      "Run the writing loop over this document with understanding-text as its kind.",
+      "Which pass does this change belong to, and what does the pass leave alone?",
+      "Run the link audit over these pages with the owner map and list the hits."
+    ],
+    "brandColor": "#B45309"
+  }
+}

@@ -153,7 +153,7 @@ A pre-commit hook checks what the developer staged and reports: check and fail, 
 
 ### No blobs of text
 
-Anything a human skims uses scannable structure: paragraphs of 1 to 3 sentences, and when the content is enumerable, enumerate it. The shape rules and the paragraph probe live in the `/working-text` skill; PR bodies follow the `/pr-and-issue-discipline` skill. Prose inside a code artifact (an action description, CLI help) follows the `/working-text` page rules.
+Anything a human skims uses scannable structure: paragraphs of 1 to 3 sentences, and when the content is enumerable, enumerate it. The shape rules live in the `/working-text` skill; PR bodies follow the `/pr-and-issue-discipline` skill. Prose inside a code artifact (an action description, CLI help) follows the `/working-text` page rules.
 
 ## Workflow
 

@@ -12,7 +12,7 @@ Every brief to any builder or reviewer opens with the owner's standing rules, ve
 OWNER'S STANDING RULES (verbatim at the top of every brief)
 - Write for a reader who takes in pictures faster than prose. Everything the owner reads (PR title
   and body, page text, replies, your report) leads with a picture: a table, a before/after, a strip,
-  a code block. Short sentences. No paragraph over 70 words. Explanations sit beside what they
+  a code block. Short sentences. One idea per paragraph. Explanations sit beside what they
   explain. Plain ASCII punctuation.
 - Commits carry the identity the repository's AGENTS.md states, never a work account. No
   Co-Authored-By or "Generated with" trailers anywhere.
@@ -23,7 +23,7 @@ OWNER'S STANDING RULES (verbatim at the top of every brief)
   envelope. Reply to and record everything else.
 - The pre-commit hook runs the reached tests. Never run the full check locally. Run the repository's
   static gates (typecheck, lint, docs check, smoke, validate) before pushing.
-- Caps: 256 characters per code line, 70 words per Markdown paragraph, 3200 lines per test file.
+- Caps: 256 characters per code line, 3200 lines per test file.
   Skill scripts are .mts run with bun. No node_modules, nothing generated in git.
 - No backwards compatibility outside the repository's own migrations folder: an old shape, key,
   flag, or behavior is deleted outright, never kept beside the new one. The repository's
