@@ -204,9 +204,16 @@ if (import.meta.main && (await ensureBuilt(import.meta.path))) process.exit();
 
 // Loaded below the guard: a static import is hoisted above it and would resolve on the source path.
 
+// The parser keeps source positions, which every finding's line comes from.
 const { fromMarkdown } = await import("mdast-util-from-markdown");
+
+// GFM in the tree, so tables and autolink literals are nodes rather than text.
 const { gfmFromMarkdown } = await import("mdast-util-gfm");
+
+// GFM in the tokenizer, paired with the tree extension above.
 const { gfm } = await import("micromark-extension-gfm");
+
+// A walk over the tree, for the definitions before the paths that resolve through them.
 const { visit } = await import("unist-util-visit");
 
 // Any URL scheme: such a token names no file of the repository.

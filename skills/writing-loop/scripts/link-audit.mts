@@ -212,10 +212,19 @@ if (import.meta.main && (await ensureBuilt(import.meta.path))) process.exit();
 
 // Loaded below the guard: a static import is hoisted above it and would resolve on the source path.
 
+// The parser keeps source positions, which every hit's line comes from.
 const { fromMarkdown } = await import("mdast-util-from-markdown");
+
+// GFM in the tree, so tables, footnotes, and autolink literals are nodes rather than text.
 const { gfmFromMarkdown } = await import("mdast-util-gfm");
+
+// The text of a node, which visibleText reads without its HTML.
 const { toString: plainText } = await import("mdast-util-to-string");
+
+// GFM in the tokenizer, paired with the tree extension above.
 const { gfm } = await import("micromark-extension-gfm");
+
+// A walk over the tree, and the stop that ends it at the first owner map.
 const { EXIT, visit } = await import("unist-util-visit");
 
 // Any URL scheme: such a link names no file of the repository.
@@ -234,11 +243,13 @@ const MIN_TERM = 3;
 const LINKS_SECTION =
   /^(?:(?:\d+(?:\.\d+)*[.)]?|[A-Z][.)]|[IVX]+[.)])\s+)?(links?|references?|citations?|sources?|navigation|bibliography|further[ -]reading|see[ -]also|read(ing)?[ -]more|related[ -](links|reading))\s*:?$/i;
 
-// Author-year citations: `Smith et al.`, with or without a year; `(Smith and Lee, 2019; Jones, 2022)`; `Smith (2021)`;
-// and a `Jones, 2022` left inside a parenthetical group after another member of it was linked (an `et al.` there
-// is the first form's). A space may be a line wrap.
+// One surname, or two joined by "and" or "&" across a space or a line break.
 const NAME = String.raw`[A-Z][A-Za-z'-]+(?:\s(?:and|&)\s[A-Z][A-Za-z'-]+)?`;
+
+// A year of the 1900s or 2000s.
 const YEAR = String.raw`(?:19|20)\d{2}`;
+
+// A citation: `Smith et al.` (year optional), `(Smith and Lee, 2019; Jones, 2022)`, `Smith (2021)`, or a `Jones, 2022` left in a group after a linked neighbour.
 const CITATION = new RegExp(
   [
     String.raw`\b${NAME}\set\sal\.(?:,?\s\(?${YEAR}\)?)?`,
