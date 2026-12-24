@@ -32,7 +32,7 @@ import {
   statSync,
   utimesSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { parseArgs as readArgv } from "node:util";
 import type { FootnoteDefinition, Nodes, Root, RootContent } from "mdast";
 import type { Position } from "unist";
@@ -45,7 +45,7 @@ const USAGE = [
   `usage: ${SELF} --owners <map.md> [--root <dir>] <page.md | dir>...`,
   "  a directory names every .md under it, less hidden entries (a dot name, file or directory) and node_modules; the map is never a page",
   "  --owners  the owner map: a Markdown table with Concept, Aliases, and Owner columns",
-  "  --root    the repository root page labels and owner paths resolve against (default: cwd)",
+  "  --root    the repository root that page labels, owner paths, and a leading-slash link resolve against (default: cwd)",
   "exits: 0 no hits; 1 hits, one per line as page:line: kind: detail; 2 usage, an unreadable page, or a map with no owners",
 ].join("\n");
 
@@ -230,11 +230,11 @@ const { EXIT, visit } = await import("unist-util-visit");
 // Any URL scheme: such a link names no file of the repository.
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
-// A web address, the form an owner outside the page set or a source takes.
-const URL_OWNER = /^[a-z][a-z0-9+.-]*:\/\//i;
+// A web address, the form an owner outside the page set or a source takes, a protocol-relative one (`//host/path`) included.
+const URL_OWNER = /^(?:[a-z][a-z0-9+.-]*:)?\/\//i;
 
-// All caps and digits, two to seven characters: matched in its own case, since `ppl` is a word and `PPL` a metric.
-const ACRONYM = /^[A-Z][A-Z0-9]{1,6}$/;
+// All caps and digits, two characters or more: matched in its own case, since `ppl` is a word and `PPL` a metric.
+const ACRONYM = /^[A-Z][A-Z0-9]+$/;
 
 // A term shorter than this matches nothing unless it is an acronym: `d` is a letter before it is a dimension.
 const MIN_TERM = 3;
@@ -243,19 +243,29 @@ const MIN_TERM = 3;
 const LINKS_SECTION =
   /^(?:(?:\d+(?:\.\d+)*[.)]?|[A-Z][.)]|[IVX]+[.)])\s+)?(links?|references?|citations?|sources?|navigation|bibliography|further[ -]reading|see[ -]also|read(ing)?[ -]more|related[ -](links|reading))\s*:?$/i;
 
-// One surname, or two joined by "and" or "&" across a space or a line break.
-const NAME = String.raw`[A-Z][A-Za-z'-]+(?:\s(?:and|&)\s[A-Z][A-Za-z'-]+)?`;
+// A month, full or abbreviated, which is a date when it stands alone after the bracket before a bare year, `(June 2021)`, and may be a surname anywhere else, `(May, 1976)`, `(Anderson and May 1991)`.
+const MONTH =
+  "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
 
-// A year of the 1900s or 2000s.
-const YEAR = String.raw`(?:19|20)\d{2}`;
+// One surname, or two joined by "and" or "&" across whitespace, a line wrap included.
+const NAME = String.raw`[A-Z][A-Za-z'-]+(?:\s+(?:and|&)\s+[A-Z][A-Za-z'-]+)?`;
+
+// A year of the 1900s or 2000s, with the letter a list of one author's works adds (2021a) and never a decade's "s".
+const YEAR = String.raw`(?:19|20)\d{2}(?:(?!s\b)[a-z])?\b`;
+
+// A year and nothing else, the text of a link that carries a citation's year: `(Smith et al., [2021](url))`.
+const YEAR_ALONE = new RegExp(String.raw`^${YEAR}$`);
+
+// What parts a name from its year inside parentheses: a comma, or whitespace unless one test says a month alone after the bracket opens a plain date that the bracket closes.
+const SEP = String.raw`(?:,\s+|(?!(?<=\(\s*${MONTH})\s+(?:19|20)\d{2}\s*\))\s+)`;
 
 // A citation: `Smith et al.` (year optional), `(Smith and Lee, 2019; Jones, 2022)`, `Smith (2021)`, or a `Jones, 2022` left in a group after a linked neighbour.
 const CITATION = new RegExp(
   [
-    String.raw`\b${NAME}\set\sal\.(?:,?\s\(?${YEAR}\)?)?`,
-    String.raw`\((?:${NAME}(?:\set\sal\.)?,?\s${YEAR}(?:;\s)?)+\)`,
-    String.raw`\b${NAME}\s\(${YEAR}\)`,
-    String.raw`(?<=[(;]\s?)${NAME},?\s${YEAR}(?=[;)])`,
+    String.raw`\b${NAME}\s+et\s+al\.(?:,?\s+\(?${YEAR}\)?)?`,
+    String.raw`\((?:${NAME}(?:\s+et\s+al\.)?${SEP}${YEAR}(?:;\s+)?)+\)`,
+    String.raw`\b${NAME}\s+\(${YEAR}\)`,
+    String.raw`(?<=[(;]\s*)${NAME}${SEP}${YEAR}(?=[;)])`,
   ].join("|"),
   "g",
 );
@@ -421,7 +431,7 @@ interface Columns {
 }
 
 interface CliOptions {
-  /** The repository root labels and owner paths resolve against. */
+  /** The repository root that labels, owner paths, and a leading-slash link resolve against. */
   readonly root: string;
 
   /** The owner map's canonical path. */
@@ -688,10 +698,11 @@ function realpath(path: string): string {
   }
 }
 
-/** An owner cell's destination, comparable to a body link's: a URL normalized, a page path resolved from the map's directory, then from the root. */
+/** An owner cell's destination, comparable to a body link's: a URL normalized, a page path resolved from the map's directory, then from the root, a leading slash naming the root itself. */
 function resolveOwner(target: string, mapDir: string, root: string): string {
   if (URL_OWNER.test(target)) return normalizeUrl(target);
   const path = linkPath(target);
+  if (path.startsWith("/")) return realpath(resolve(root, path.replace(/^\/+/, "")));
   const fromMap = resolve(mapDir, path);
   if (statSync(fromMap, { throwIfNoEntry: false }) !== undefined) return realpath(fromMap);
   return realpath(resolve(root, path));
@@ -780,12 +791,16 @@ export function readOwners(text: string, mapDir: string, root: string): Owner[] 
   return owners;
 }
 
-/** What a link points at, comparable to an owner's target: a canonical path for a page link, a normalized URL otherwise; "" for an anchor alone. */
-function linkTarget(link: Link, pageDir: string): string {
-  if (SCHEME.test(link.url)) return URL_OWNER.test(link.url) ? normalizeUrl(link.url) : "";
+/** What a link points at, comparable to an owner's target: a canonical path for a page link (a leading slash is the root), a normalized URL otherwise; "" for an anchor alone. */
+function linkTarget(link: Link, pageDir: string, root: string): string {
+  if (URL_OWNER.test(link.url)) return normalizeUrl(link.url);
+  if (SCHEME.test(link.url)) return "";
   const path = linkPath(link.url);
   if (path === "") return "";
-  return realpath(isAbsolute(path) ? path : resolve(pageDir, path));
+  // Every leading slash goes, so a percent-escaped second slash (`/%2Fetc`) stays under the root.
+  return realpath(
+    path.startsWith("/") ? resolve(root, path.replace(/^\/+/, "")) : resolve(pageDir, path),
+  );
 }
 
 /** The run's parts with the text of the excluded links replaced by a GAP each. */
@@ -799,18 +814,88 @@ function joined(parts: readonly Part[]): string {
   return parts.map((part) => part.text).join("");
 }
 
-/** The line a character offset of the joined text falls on, and the reading-order place of the part holding it. */
-function locate(parts: readonly Part[], index: number): { line: number; seq: number } {
+/** The part of the joined text that holds a character offset, its place in `parts`, and the offset it starts at; undefined past the end. */
+function partAt(
+  parts: readonly Part[],
+  index: number,
+): { part: Part; at: number; start: number } | undefined {
   let start = 0;
-  for (const part of parts) {
-    if (index < start + part.text.length) {
-      const newlines = part.text.slice(0, index - start).match(/\n/g)?.length ?? 0;
-      return { line: part.line + newlines, seq: part.seq };
-    }
+  for (const [at, part] of parts.entries()) {
+    if (index < start + part.text.length) return { part, at, start };
     start += part.text.length;
   }
-  const last = parts[parts.length - 1] as Part;
-  return { line: last.line, seq: last.seq };
+  return undefined;
+}
+
+/** The link whose text is a year alone at a character offset of the joined text, with the offset after its last part; undefined for anything else there. */
+function yearLinkAt(
+  page: Page,
+  parts: readonly Part[],
+  offset: number,
+): { link: number; end: number } | undefined {
+  const found = partAt(parts, offset);
+  const link = found?.part.link;
+  if (found === undefined || link === undefined) return undefined;
+  if (!YEAR_ALONE.test(page.scan.links[link]?.text ?? "")) return undefined;
+  // The link may span several parts when markup splits its text.
+  let end = found.start;
+  for (const part of parts.slice(found.at)) {
+    if (part.link !== link) break;
+    end += part.text.length;
+  }
+  return { link, end };
+}
+
+/** Whether a citation with no year of its own, `Smith et al.`, is followed by a link that is its year: `(Smith et al., [2021](url))`. */
+function yearLinked(
+  page: Page,
+  parts: readonly Part[],
+  text: string,
+  match: RegExpExecArray,
+): boolean {
+  if (/\d{4}/.test(match[0])) return false;
+  const after = match.index + match[0].length;
+  const lead = /^,?\s*\(?/.exec(text.slice(after))?.[0] ?? "";
+  const year = yearLinkAt(page, parts, after + lead.length);
+  if (year === undefined) return false;
+  const rest = text.slice(year.end);
+  const before = text.slice(0, match.index);
+  const linkAfter = (skip: string | undefined) =>
+    skip === undefined ? undefined : yearLinkAt(page, parts, year.end + skip.length);
+
+  // A bracket the lead opened closes, continues, or takes a locator after the year, `([2021](url), p. 4)`, or
+  // after a second linked year, `([2021](a) and [2022](b))`; never a note, `([2021](url) data only)`.
+  if (lead.endsWith("(")) {
+    const second = linkAfter(/^\s+(?:and|&)\s+/.exec(rest)?.[0]);
+    return /^\s*[;,)]/.test(second === undefined ? rest : text.slice(second.end));
+  }
+
+  // A comma then another year link is a list of years, not a locator: `[2021](a), [2022](b) were hot`.
+  const comma = /^\s*,\s*/.exec(rest)?.[0];
+  const listed = linkAfter(comma) !== undefined;
+
+  // After a comma, the group closes or continues. Right after the bracket a comma is a locator or a second year;
+  // deeper inside an open bracket, `(see Smith et al., [2021](url), p. 4)`, only when no list follows.
+  if (lead.startsWith(",")) {
+    if (/^\s*[;)]/.test(rest)) return true;
+    if (comma === undefined) return false;
+    return /\(\s*$/.test(before) || (/\([^()]*$/.test(before) && !listed);
+  }
+
+  // Bare, sentence punctuation or the end follows; a comma counts unless it starts a list.
+  if (comma !== undefined) return !listed;
+  return /^\s*(?:[.;:?!)\]]|$)/.test(rest);
+}
+
+/** The line a character offset of the joined text falls on, and the reading-order place of the part holding it. */
+function locate(parts: readonly Part[], index: number): { line: number; seq: number } {
+  const found = partAt(parts, index);
+  if (found === undefined) {
+    const last = parts[parts.length - 1] as Part;
+    return { line: last.line, seq: last.seq };
+  }
+  const newlines = found.part.text.slice(0, index - found.start).match(/\n/g)?.length ?? 0;
+  return { line: found.part.line + newlines, seq: found.part.seq };
 }
 
 /** The term whose match starts earliest in `text`, or undefined. */
@@ -1005,6 +1090,7 @@ function citationHits(page: Page): Hit[] {
     const parts = without(run, everyLink);
     const text = joined(parts);
     for (const match of text.matchAll(CITATION)) {
+      if (yearLinked(page, parts, text, match)) continue;
       // One line per hit: a wrap inside the citation prints as a space.
       const found = match[0].replace(/\s+/g, " ");
       const shown = found.endsWith(")") && !found.includes("(") ? found.slice(0, -1) : found;
@@ -1023,7 +1109,10 @@ function citationHits(page: Page): Hit[] {
 export function audit(pages: readonly Page[], owners: readonly Owner[], root: string): Hit[] {
   return pages.flatMap((page) => {
     const pageDir = dirname(page.path);
-    const targets: Targeted[] = page.scan.links.map((link) => [link, linkTarget(link, pageDir)]);
+    const targets: Targeted[] = page.scan.links.map((link) => [
+      link,
+      linkTarget(link, pageDir, root),
+    ]);
     return [
       ...conceptHits(page, owners, targets, root),
       ...placementHits(page, targets, root),
@@ -1041,7 +1130,7 @@ function realDirectory(flag: string, path: string): string {
   return directory;
 }
 
-/** A page as named, or every `.md` under a directory in path order, less hidden entries (a dot name at any level) and node_modules. */
+/** A page as named, or every `.md` file under a directory in path order, less hidden entries (a dot name at any level) and node_modules. */
 function namedPages(positional: string): string[] {
   if (!statSync(positional, { throwIfNoEntry: false })?.isDirectory()) return [positional];
   return readdirSync(positional, { recursive: true, encoding: "utf8" })
@@ -1050,7 +1139,8 @@ function namedPages(positional: string): string[] {
       (entry) => !entry.split(sep).some((part) => part.startsWith(".") || part === "node_modules"),
     )
     .sort()
-    .map((entry) => join(positional, entry));
+    .map((entry) => join(positional, entry))
+    .filter((path) => statSync(path, { throwIfNoEntry: false })?.isFile() === true);
 }
 
 /** The command line as options: `--owners` and at least one page beyond it are required and named from the working directory, a directory naming every page under it, and `--root` defaults to it. */

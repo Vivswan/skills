@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
 import {
@@ -35,7 +35,8 @@ const OWNERS = [
 ].join("\n");
 
 function repo(files: Record<string, string>): string {
-  const root = temp.dir("link-audit-");
+  // Canonical, since the audit compares canonical paths and a temp dir may sit behind a symlink (macOS /var).
+  const root = realpathSync(temp.dir("link-audit-"));
   for (const [path, content] of Object.entries({ "owners.md": OWNERS, ...files })) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), content);
@@ -87,6 +88,34 @@ describe("the owner map", () => {
     ]);
     // A path the map's directory lacks falls back to the root.
     expect(readOwners(OWNERS, join(root, "elsewhere"), root)[0]?.target).toBe(join(root, "kv.md"));
+  });
+
+  test("a leading slash in a link or an owner cell is the repository root, as GitHub reads it, never the filesystem root", () => {
+    // The page sits under docs/, where a kv.md also exists: only root resolution reaches the owner at the root.
+    const root = repo({ "docs/kv.md": "" });
+    expect(hitsOf(root, { "docs/abs.md": "# T\n\nThe [KV cache](/kv.md) grows.\n" })).toEqual([]);
+    const map =
+      "| Concept | Aliases | Owner |\n| --- | --- | --- |\n| KV cache | - | /docs/kv.md |\n";
+    expect(readOwners(map, join(root, "elsewhere"), root)[0]?.target).toBe(
+      join(root, "docs", "kv.md"),
+    );
+  });
+
+  test("a protocol-relative URL is a URL in an owner cell and in a link alike, never a path under the root", () => {
+    const root = repo({});
+    const map =
+      "| Concept | Aliases | Owner |\n| --- | --- | --- |\n| scaling law | - | //example.com/scaling |\n";
+    expect(
+      hitsOf(root, { "p.md": "# T\n\nThe [scaling law](//example.com/scaling) paper.\n" }, map),
+    ).toEqual([]);
+    expect(hitsOf(root, { "q.md": "# T\n\nScaling law fits are noisy.\n" }, map)).toEqual([
+      [
+        "q.md",
+        3,
+        "missing",
+        '"scaling law" names scaling law, which //example.com/scaling owns; no link on the page',
+      ],
+    ]);
   });
 
   test("an owner cell's fragment is not part of the file, and a reference-style owner cell resolves through the map's definitions", () => {
@@ -159,6 +188,12 @@ describe("termPattern", () => {
     ["a word inside another word is not a match", "cache", "the caches fill", false],
     ["a term's own punctuation is literal", "C++ cache", "a C++ cache", true],
     ["an all-caps acronym keeps its case", "PPL", "the ppl fell", false],
+    [
+      "an all-caps term past seven letters keeps its case too",
+      "CPUFLAGS",
+      "the cpuflags set",
+      false,
+    ],
     ["an acronym matches its own case", "PPL", "the PPL fell", true],
   ])("%s", (_name, term, text, expected) => {
     expect(termPattern(term).test(text)).toBe(expected);
@@ -474,7 +509,7 @@ describe("hits", () => {
     ]);
   });
 
-  test("every author-year citation whose own text carries no link is a hit at its line, in each of its forms, a table cell and a block with other links included; one that is a link's text, or inside a code span, is not", () => {
+  test("every author-year citation whose own text carries no link is a hit at its line, in each of its forms, a table cell and a block with other links included; one that is a link's text, whose year is the link, or inside a code span, is not", () => {
     const root = repo({});
     const page = [
       "# T",
@@ -492,7 +527,7 @@ describe("hits", () => {
       "| --- | --- |",
       "| 21% | (Author et al., 2021) |",
       "",
-      "Linked: [Smith et al., 2021](https://example.com/s) agrees.",
+      "Linked: [Smith et al., 2021](https://example.com/s) agrees, as does (Smith et al., [2021](https://example.com/s3)).",
       "",
       "Both ([Smith, 2021](https://example.com/s2); Jones, 2022) agree.",
       "",
@@ -501,6 +536,32 @@ describe("hits", () => {
       "Reported by (Smith,",
       "2021) on the test set, and by Lee et",
       "al., 2019.",
+      "",
+      "Doubled  spaces: Smith  (2021) still cites.",
+      "",
+      "Two of one author: (Smith, 2021a) and (Smith, 2021b).",
+      "",
+      "Dates, not citations: London (1990s), Paris (2000s), sampling ended (June  2021) or (Jun 2021).",
+      "",
+      "A unit after a year is no suffix: Smith et al. 2020ms later.",
+      "",
+      "Month surnames cite: May (1976), (May, 1976), (March and Simon, 1958), (Anderson and May 1991), and May et al. (2021).",
+      "",
+      "Chaos (see [Lorenz 1963](https://example.com/l); May 1976; [Guckenheimer and Holmes 1983](https://example.com/g)).",
+      "",
+      "Chaos again (May 1976; [Guckenheimer and Holmes 1983](https://example.com/g2)), and (May 1976a) too.",
+      "",
+      "Following Smith (2021), [our implementation](code.md) uses a queue, and Lee (2020) `enqueue()` agrees.",
+      "",
+      "We used the method of Smith et al. ([2021](reports/2021.md) data only), as in Park et al. ([2022](https://example.com/p4)), Lee et al. ([2021**a**](https://example.com/p5)), and Cho et al. ([2019](https://example.com/p6); Kim, 2020).",
+      "",
+      "The year Smith et al. [2021](years/2021.md) was excluded, unlike Park et al. [2020](https://example.com/p7), and Lee et al. ([2018](https://example.com/p8), p. 4) agree; to Cho et al., [2019](https://example.com/p9) was the warmest.",
+      "",
+      "Per Lee et al., [2021](https://example.com/p10), [2022](https://example.com/p11) were hot; which did Kim et al. [2020](https://example.com/p12)? See (Smith et al., [2021](https://example.com/p13), p. 4).",
+      "",
+      "We followed Smith et al. [2024](years/2024.md), [2025](years/2025.md) were excluded (see Cho et al., [2021](https://example.com/p14), p. 4).",
+      "",
+      "(According to Lee et al., [2024](https://example.com/p15), [2025](https://example.com/p16) were hot.) The method follows Park et al. ([2021](https://example.com/p17) and [2022](https://example.com/p18)), as did Kim et al. ([2021](https://example.com/p19) and [2022](https://example.com/p20) data only).",
       "",
     ].join("\n");
     expect(hitsOf(root, { "c.md": page })).toEqual([
@@ -514,6 +575,43 @@ describe("hits", () => {
       ["c.md", 18, "citation", '"Jones, 2022" has no link of its own'],
       ["c.md", 22, "citation", '"(Smith, 2021)" has no link of its own'],
       ["c.md", 23, "citation", '"Lee et al., 2019" has no link of its own'],
+      ["c.md", 26, "citation", '"Smith (2021)" has no link of its own'],
+      ["c.md", 28, "citation", '"(Smith, 2021a)" has no link of its own'],
+      ["c.md", 28, "citation", '"(Smith, 2021b)" has no link of its own'],
+      ["c.md", 32, "citation", '"Smith et al." has no link of its own'],
+      ["c.md", 34, "citation", '"May (1976)" has no link of its own'],
+      ["c.md", 34, "citation", '"(May, 1976)" has no link of its own'],
+      ["c.md", 34, "citation", '"(March and Simon, 1958)" has no link of its own'],
+      ["c.md", 34, "citation", '"(Anderson and May 1991)" has no link of its own'],
+      ["c.md", 34, "citation", '"May et al. (2021)" has no link of its own'],
+      ["c.md", 36, "citation", '"May 1976" has no link of its own'],
+      ["c.md", 38, "citation", '"May 1976" has no link of its own'],
+      ["c.md", 38, "citation", '"(May 1976a)" has no link of its own'],
+      ["c.md", 40, "citation", '"Smith (2021)" has no link of its own'],
+      ["c.md", 40, "citation", '"Lee (2020)" has no link of its own'],
+      ["c.md", 42, "citation", '"Smith et al." has no link of its own'],
+      ["c.md", 42, "citation", '"Kim, 2020" has no link of its own'],
+      ["c.md", 44, "citation", '"Smith et al." has no link of its own'],
+      ["c.md", 44, "citation", '"Cho et al." has no link of its own'],
+      ["c.md", 46, "citation", '"Lee et al." has no link of its own'],
+      ["c.md", 48, "citation", '"Smith et al." has no link of its own'],
+      ["c.md", 50, "citation", '"Lee et al." has no link of its own'],
+      ["c.md", 50, "citation", '"Kim et al." has no link of its own'],
+    ]);
+  });
+
+  test("a long grouped citation whose last entry is linked reads every other entry as a hit, with no backtracking blow-up", () => {
+    const root = repo({});
+    const group = Array.from({ length: 26 }, (_, i) => `Smith ${1990 + i}`).join("; ");
+    const page = `# T\n\nSee (${group}; [Jones 2019](https://example.com/j)). Lee (2024) agrees.\n`;
+    expect(hitsOf(root, { "g.md": page })).toEqual([
+      ...Array.from({ length: 26 }, (_, i) => [
+        "g.md",
+        3,
+        "citation",
+        `"Smith ${1990 + i}" has no link of its own`,
+      ]),
+      ["g.md", 3, "citation", '"Lee (2024)" has no link of its own'],
     ]);
   });
 
@@ -574,25 +672,29 @@ describe("the CLI", () => {
   );
 
   test(
-    "a directory names every page under it at any depth, in path order, less the map, hidden entries (a dot-named file or directory), and node_modules",
+    "a directory names every page under it at any depth, in path order, less the map, hidden entries (a dot-named file or directory), node_modules, a directory named like a page, and a dangling symlink",
     () => {
       const root = repo({
         "docs/owners.md": OWNERS,
         "docs/kv.md": "# KV cache\n\nKeys and values.\n",
         "docs/a.md": "# A\n\nThe KV cache grows.\n",
         "docs/topics/cache/deep.md": "# Deep\n\nThe KV cache again.\n",
+        "docs/archive.md/chapter.md": "# Chapter\n\nThe KV cache once more.\n",
         "docs/.drafts/hidden.md": "# Hidden\n\nThe KV cache.\n",
         "docs/.scratch.md": "# Scratch\n\nThe KV cache.\n",
         "docs/node_modules/dep/README.md": "# Dep\n\nThe KV cache.\n",
         "docs/notes.txt": "The KV cache.\n",
       });
+      // A dangling symlink named like a page is no file, so it is skipped rather than read.
+      symlinkSync("missing.md", join(root, "docs", "gone.md"));
       const result = runAudit(root, "--owners", "docs/owners.md", "docs");
       expect([result.status, result.stdout, result.stderr]).toEqual([
         1,
         "",
         [
-          "link-audit: 2 hit(s)",
+          "link-audit: 3 hit(s)",
           '  docs/a.md:3: missing: "KV cache" names KV cache, which docs/kv.md owns; no link on the page',
+          '  docs/archive.md/chapter.md:3: missing: "KV cache" names KV cache, which docs/kv.md owns; no link on the page',
           '  docs/topics/cache/deep.md:3: missing: "KV cache" names KV cache, which docs/kv.md owns; no link on the page',
           "",
         ].join("\n"),

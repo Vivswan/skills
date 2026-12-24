@@ -77,7 +77,7 @@ You are judging one <pass> round over <document>. The reader is <who reads it>. 
 
 Check, in this order, and answer pass or fail for each:
 
-1. **Nothing lost, nothing added** beyond what the pass owns. For every changed paragraph, every fact, number, symbol, and qualifier of the old text is in the new, and the new claims nothing the old did not. A missing answer or definition pass 1 wrote, or a wrong fact pass 7 corrected, is a row in the notes, and anything else new is a fail.
+1. **Nothing lost, nothing added** beyond what the pass owns. For every changed paragraph, every fact, number, symbol, and qualifier of the old text is in the new text or on the page in scope the new text links to (a copy pass 1 replaced with a line and a link), and the new claims nothing the old did not. A missing answer or definition pass 1 wrote, or a wrong fact pass 7 corrected, is a row in the notes, and anything else new is a fail.
 2. <the pass's own questions, from the section below>
 3. **What was missed.** Read every page: a place the pass should have changed and did not. A miss that meets one of the pass's blocking items, or fails one of the kind's criteria the brief names, fails this question; any other miss goes under `non_blocking`.
 
