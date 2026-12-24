@@ -52,6 +52,7 @@ Confirm what the repo itself answers instead of asking open-ended: branch protec
 ## 2. Decompose, Board, Monitor, Builders
 
 1. **Map the dependency graph first** and decompose to the smallest independent units.
+   - Never pre-plan waves. What starts next is read off the graph as work finishes, a track at a time, never from a sequence of waves decided in advance.
    - Only truly independent tracks run in parallel, each in its own worktree by default (`isolation: "worktree"` in Claude Code, or plain `git worktree add`).
    - A shared checkout caps parallelism to disjoint file sets under the `/worktree-hygiene` skill's ownership rules.
    - One exception: a dependent track MAY build concurrently by basing on its dependency's branch (or the mainline plus an interface stub the brief names), accepting the restack and re-gate when the dependency moves. Mechanics in `references/landing.md`.
@@ -95,12 +96,12 @@ Confirm what the repo itself answers instead of asking open-ended: branch protec
   - One busy agent while the lead idles is under-delegation.
   - Idle capacity while unblocked work exists is a defect the user should never have to point out.
 
-  Before every wait (on a builder, a reviewer, CI), one question: can anything here run in parallel, the lead's next step included? Then re-scan the board and backlog for startable work, not only when the live-stream count drops: queued tasks whose collisions a territory note avoids, read-only passes (integration reviews, audits), prep for the next phase. A wait with startable work on the board is the defect.
+  Before every wait (on a builder, a reviewer, CI), one question: can anything here run in parallel, the lead's next step included? Then re-scan the board and backlog for startable work, not only when the live-stream count drops: queued tasks whose collisions a territory note avoids, read-only passes (integration reviews, audits), prep for what the next completion unblocks. A wait with startable work on the board is the defect.
 - **No "next cycle" parking.** "We'll pick this up next wave" is not a state.
   - Identified work goes on the board immediately and starts as soon as capacity allows, and work that cannot start yet carries its named blocking dependency on the board.
   - What is banned is the deferred note and the mental backlog entry: work that exists nowhere but in prose.
 
-  The user's merge never blocks building or starting a dependent track or the next wave. Dependent work takes its base from section 6, and only a fork-only chain waits for the merge before opening the next PR.
+  The user's merge never blocks building or starting a dependent track or whatever the graph unblocks next. Dependent work takes its base from section 6, and only a fork-only chain waits for the merge before opening the next PR.
 - **Never drop incidental findings silently** (failing tooling, drifted docs, an unrelated bug, a defective skill or memory). Board them immediately and triage the in-scope ones, or report them to the user when out of session scope.
   - **First, the `/never-twice` skill's floor.** A failure that passes its judgment is sized next.
 
@@ -161,7 +162,7 @@ What stays constant under either gate is `references/under-either-gate.md`: who 
 
 ## 7. Sweep and Wrap Up
 
-Sweep on a cadence, every few completion notices and at every phase boundary (a wave finishing, a landing), never only at the end of the session. Each sweep stops subagents whose work is delivered, removes worktrees, branches, and tags no longer needed, and deletes completed tasks, so the visible lists show only live work.
+Sweep on a cadence, every few completion notices and at every batch boundary (a wave finishing, a landing), never only at the end of the session. Each sweep stops subagents whose work is delivered, removes worktrees, branches, and tags no longer needed, and deletes completed tasks, so the visible lists show only live work.
 
 - **Before stopping an agent**, check nothing still owes output, and copy handoff facts a later step needs into a still-open task first.
 - **The daemons are background tasks of the session, never subagents**:
