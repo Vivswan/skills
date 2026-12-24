@@ -561,7 +561,9 @@ describe("hits", () => {
       "",
       "We followed Smith et al. [2024](years/2024.md), [2025](years/2025.md) were excluded (see Cho et al., [2021](https://example.com/p14), p. 4).",
       "",
-      "(According to Lee et al., [2024](https://example.com/p15), [2025](https://example.com/p16) were hot.) The method follows Park et al. ([2021](https://example.com/p17) and [2022](https://example.com/p18)), as did Kim et al. ([2021](https://example.com/p19) and [2022](https://example.com/p20) data only).",
+      "(According to Lee et al., [2024](https://example.com/p15), [2025](https://example.com/p16) were hot.) " +
+        "The method follows Park et al. ([2021](https://example.com/p17) and [2022](https://example.com/p18)), " +
+        "as did Kim et al. ([2021](https://example.com/p19) and [2022](https://example.com/p20) data only).",
       "",
     ].join("\n");
     expect(hitsOf(root, { "c.md": page })).toEqual([
