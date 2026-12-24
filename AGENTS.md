@@ -42,6 +42,7 @@ Installable skills for coding agents. Consumers run `npx skills add Vivswan/skil
 - A skill is example-led: worked commands and copy-paste blocks a cold agent can follow, never abstract prose.
 - The frontmatter `description` is a trigger ("Use when ..."), never a summary.
 - Every skill has exactly one firing moment, disjoint from the others. Fewer skills beats more.
+- A skill is named by what it does, like its siblings, never through the `/project-naming` skill: one name, with one line of why.
 - A skill is harness-agnostic: it names the role and the judgment; a harness-specific mechanism (a Claude Code session socket, a Codex sandbox) is one instrument for the role.
 - A shipped script is runnable wherever the skill is installed: the page calls it, once per moment, with real flags, and carries no hand-run copy of its job, no fallback for a missing runtime, and no quote of its --help.
 - No backwards compatibility: renaming or retiring a skill is a normal change, done fully in one PR.
