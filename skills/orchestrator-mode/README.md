@@ -49,7 +49,7 @@ npx skills add Vivswan/skills -g --skill verify-with-controls
   - A sweep-driven monitor subagent is the fallback on any harness, and judgment stays the lead's
 - **Keeps the fleet moving:**
   - Re-scans the board and backlog before every wait, so startable work never sits while the lead waits
-  - Sweeps finished agents, tasks, worktrees, branches, and tags every few completion notices and at every phase boundary, so only live work stays visible, under the [`/worktree-hygiene`](../worktree-hygiene/) rules for removals, handovers, and shared trees
+  - Sweeps finished agents, tasks, worktrees, branches, and tags every few completion notices and at every batch boundary, so only live work stays visible, under the [`/worktree-hygiene`](../worktree-hygiene/) rules for removals, handovers, and shared trees
 - **Writes the user's documents itself**, the design page, the decisions log, and the proposal table, rather than handing them to a builder
 
 ## Layout

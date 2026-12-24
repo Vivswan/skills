@@ -13,7 +13,7 @@ Review-before-landing and the PR or mainline-tip subscription after every push o
 
 ## Direct Commits to the Mainline
 
-1. **One pending change on the mainline at a time, in plan order.**
+1. **One pending change on the mainline at a time, in dependency order.**
    - Wait for the previous landing's CI verdict before pushing the next.
    - By default, when the mainline's runs share a concurrency group key, GitHub keeps at most one running plus one pending run per key, so a third push cancels the pending run and that SHA never gets a verdict (this can force landing after landing through a rerun in one session).
 
@@ -61,7 +61,7 @@ The shared mechanics, for every PR in the session regardless of its base:
 1. **Each track's branch becomes its own PR, opened as a DRAFT** (title and description per the repo's conventions). It stays draft through its babysit loop, with the flip rules in both directions per `/pr-landing-discipline`.
 
    The spawn brief says who does what: either the builder pushes its branch and opens the draft PR, reporting the URL in its signal, or the builder stays no-push and the lead pushes from the worktree and opens it. Creating and iterating many PRs in parallel is fine. The file whitelists that keep worktrees disjoint keep the PRs disjoint too.
-2. **What stays serial is merging into the shared base.** Merge one at a time in plan order (or hand the ordering to the repo's merge queue), and rebase or update each successor PR after the previous merge.
+2. **What stays serial is merging into the shared base.** Merge one at a time in dependency order (or hand the ordering to the repo's merge queue), and rebase or update each successor PR after the previous merge.
 
    The lead prepares each PR (gates green, landing-gate review converged, CI watched) and reports "ready to merge". The merge itself is executed by the hand the setup interview named.
 3. **The landing-gate review runs on each PR's final state before merge.** Re-run it after any rebase or restack that changes content.
