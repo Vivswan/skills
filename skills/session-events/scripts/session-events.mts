@@ -316,8 +316,7 @@ function usageText(entry: string, source: Source<object>): string {
     "        a wrong invocation: a usage block",
     "exits:  0  ok, a stop with no daemon running and a second daemon start included",
     "        1  an error no other row names",
-    "        2  usage, a daemon's refusal, a misconfigured source, an unsupported platform,",
-    "           or an unusable runtime directory or state file",
+    "        2  usage, a daemon's refusal, an unsupported platform, or a bad source, state file, or dir",
     "        3  no daemon answers, or it stopped under wait: the socket and the start command follow",
     "        4  wait alone: the timeout passed with no newer line",
   ].join("\n");

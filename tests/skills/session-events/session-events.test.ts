@@ -882,6 +882,7 @@ describe("session-events.mts", () => {
     expect(
       help.stdout.split("\n").filter((line) => /^(exits: {2}| {8})[0-4] {2}/.test(line)),
     ).toHaveLength(5);
+    expect(help.stdout.slice(help.stdout.indexOf("exits:")).trimEnd().split("\n")).toHaveLength(5);
     expect(
       help.stdout.endsWith("        4  wait alone: the timeout passed with no newer line\n"),
     ).toBe(true);
