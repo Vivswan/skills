@@ -2,7 +2,7 @@
 // reviewer prompt's report format describes, and an ACP reviewer's turn must have read the change (a file read, a
 // local search, or a shell command, completed and not refused) and seen every companion page's criteria in a read's
 // output before it. codex's and claude's capture is the ACP session acp.mts writes, copilot's is plain text. No IO;
-// run-review.mts launches the reviewer, captures the stream, and reports this.
+// launch.mts launches the reviewer and captures the stream, and report.mts reports this.
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
