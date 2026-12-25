@@ -5,13 +5,16 @@ import { gzipSync } from "node:zlib";
 import { git } from "../../helpers/scratch-repo";
 import {
   BINARY,
+  closingBlock,
   EXIT_BROKEN,
   EXIT_CLEAN,
   EXIT_HITS,
   EXIT_USAGE,
+  hitLines,
   json,
   lines,
   NEW_FIXTURE,
+  NEXT,
   needleFile,
   OLD_FIXTURE,
   OMICRON_SIGMA,
@@ -99,11 +102,11 @@ describe("--range", () => {
     const result = run(["--range", "main...feature", "--needles", needleFile(repo)], repo);
     expect(result.code).toBe(EXIT_HITS);
     const out = lines(result.stdout);
-    expect(out).toHaveLength(3);
+    expect(out).toHaveLength(6);
     expect(out[0]).toMatch(new RegExp(`^diff ${shas.added}:\\d+: \\+contact: ExampleCorp$`));
     expect(out[1]).toBe(`commit ${shas.dropped}:1: drop the contact for real.name@example.net`);
-    expect(out[2]).toMatch(
-      /^pii-grep: 2 hits; \d+ lines from 6 sources \(3 commits, 3 diffs\) against 3 needles$/,
+    expect(closingBlock(result.stdout)).toMatch(
+      /^refused: 2 hits\n {2}\d+ lines from 6 sources: 3 commits, 3 diffs\n {2}3 needles\nnext: /,
     );
     expect(result.stdout).not.toContain("Real Name");
   });
@@ -131,8 +134,8 @@ describe("--range", () => {
     const out = lines(result.stdout);
     expect(out).toContain('fixture fixture.json:3:   "count": 12345,');
     expect(out).not.toContain('fixture fixture.json:4:   "extra": 77777');
-    expect(out.at(-1)).toMatch(
-      /7 sources \(3 commits, 3 diffs, 1 fixture\) against 6 needles \(3 from 1 old fixture\)$/,
+    expect(closingBlock(result.stdout)).toMatch(
+      /\n {2}\d+ lines from 7 sources: 3 commits, 3 diffs, 1 fixture\n {2}6 needles, 3 from 1 old fixture\n/,
     );
   });
 
@@ -163,7 +166,10 @@ describe("--range", () => {
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toEqual([
       `commit ${shas.replaced}:1: replace the fixture for ${ZOE}`,
-      "pii-grep: 1 hit; 9 lines from 6 sources (3 commits, 3 diffs) against 1 needle",
+      "refused: 1 hit",
+      "  9 lines from 6 sources: 3 commits, 3 diffs",
+      "  1 needle",
+      NEXT,
     ]);
   });
 
@@ -311,7 +317,7 @@ describe("--range", () => {
     ).toBe(true);
   });
 
-  test("two commits publish one binary path: the summary names each revision as <sha>:<path>, so a clean replacement hides no earlier one, and the earlier one's UTF-16 needle is still met", () => {
+  test("two commits publish one binary path: the closing block names each revision as <sha>:<path>, so a clean replacement hides no earlier one, and the earlier one's UTF-16 needle is still met", () => {
     const { repo } = scratch();
     const header = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x0d, 0x0a]);
     writeFileSync(
@@ -332,8 +338,8 @@ describe("--range", () => {
     expect(lines(result.stdout)).toContain(
       `diff ${named}:0: logo.png, a binary file not read as text (ExampleCorp in UTF-16LE bytes)`,
     );
-    expect(lines(result.stdout).at(-1)).toEndWith(
-      `; 2 binary files not read: ${named}:logo.png, ${clean}:logo.png`,
+    expect(closingBlock(result.stdout)).toContain(
+      `\n  binary file not read: ${named}:logo.png\n  binary file not read: ${clean}:logo.png\n`,
     );
   });
 });
@@ -356,10 +362,10 @@ describe("--staged", () => {
     const index = run(["--staged", "--needles", needles], repo);
     expect(index.code).toBe(EXIT_HITS);
     const out = lines(index.stdout);
-    expect(out).toHaveLength(2);
+    expect(out).toHaveLength(5);
     expect(out[0]).toMatch(/^index:\d+: \+mail real\.name@example\.net$/);
-    expect(out[1]).toMatch(
-      /^pii-grep: 1 hit; \d+ lines from 1 source \(1 index\) against 2 needles$/,
+    expect(closingBlock(index.stdout)).toMatch(
+      /^refused: 1 hit\n {2}\d+ lines from 1 source: 1 index\n {2}2 needles\nnext: /,
     );
 
     for (const env of patchNarrowing(repo)) {
@@ -371,8 +377,8 @@ describe("--staged", () => {
     const withMessage = run(["--staged", "--needles", needles, "--message", message], repo);
     expect(withMessage.code).toBe(EXIT_HITS);
     expect(lines(withMessage.stdout)).toContain("message:1: fix: the ExampleCorp login");
-    expect(lines(withMessage.stdout).at(-1)).toMatch(
-      /2 sources \(1 index, 1 message\) against 2 needles$/,
+    expect(closingBlock(withMessage.stdout)).toMatch(
+      /\n {2}\d+ lines from 2 sources: 1 index, 1 message\n {2}2 needles\n/,
     );
 
     const withFixture = run(
@@ -382,7 +388,7 @@ describe("--staged", () => {
     expect(withFixture.code).toBe(EXIT_HITS);
     expect(lines(withFixture.stdout)).toContain('fixture fixture.json:3:   "count": 12345,');
     expect(lines(withFixture.stdout)).toContain('fixture fixture.json:4:   "year": 2026');
-    expect(lines(withFixture.stdout).at(-1)).toMatch(/against 5 needles \(3 from 1 old fixture\)$/);
+    expect(closingBlock(withFixture.stdout)).toContain("\n  5 needles, 3 from 1 old fixture\n");
 
     const symlink = run(["--staged", "--needles", needles, "--fixture", "link.json"], repo);
     expect(symlink.code).toBe(EXIT_BROKEN);
@@ -404,7 +410,10 @@ describe("--staged", () => {
     expect(lines(result.stdout)).toEqual([
       `index:4: rename to data/${ZOE}.txt`,
       "index:5: new file real.name@example.net.txt",
-      "pii-grep: 2 hits; 2 lines from 1 source (1 index) against 2 needles",
+      "refused: 2 hits",
+      "  2 lines from 1 source: 1 index",
+      "  2 needles",
+      NEXT,
     ]);
   });
 
@@ -472,7 +481,7 @@ describe("--staged", () => {
       expect(lines(result.stdout)).toContain(
         `fixture ${path === "tab\tname.json" ? '"tab\\tname.json"' : path}:3:   "count": 12345,`,
       );
-    expect(lines(result.stdout).at(-1)).toMatch(/against 4 needles \(3 from 3 old fixtures\)$/);
+    expect(closingBlock(result.stdout)).toContain("\n  4 needles, 3 from 3 old fixtures\n");
   });
 
   test("a repository root ending in a space is used as git prints it, so --fixture reads HEAD and the index of that checkout", () => {
@@ -515,7 +524,8 @@ describe("--staged", () => {
     const result = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toContain("index:1: ExampleCorp.txt");
-    for (const line of lines(result.stdout)) expect(line).toMatch(/^(index:[0-9]+: |pii-grep: )/);
+    for (const line of lines(result.stdout))
+      expect(line).toMatch(/^(index:[0-9]+: |refused: | {2}|next: )/);
   });
 
   test("UTF-16 with a BOM is a stop naming the file; BOM-less UTF-16 of every shape (ASCII or beyond, CJK, marks, a pair on the probe's edge, controls, a NUL code unit, tab and CRLF) is counted as binary, its needle met whole", () => {
@@ -574,14 +584,14 @@ describe("--staged", () => {
         expect(result.stderr).toContain(`index: ${name} is UTF-16 text`);
       } else if (name === "records.bin") {
         expect({ name, code: result.code }).toEqual({ name, code: EXIT_CLEAN });
-        expect(lines(result.stdout).at(-1)).toMatch(/; 1 binary file not read: records\.bin$/);
+        expect(closingBlock(result.stdout)).toContain("\n  binary file not read: records.bin\n");
       } else {
         const order = name.endsWith("-be.txt") ? "BE" : "LE";
         expect({ name, code: result.code }).toEqual({ name, code: EXIT_HITS });
         expect(lines(result.stdout)).toContain(
           `index:0: ${name}, a binary file not read as text (ExampleCorp in UTF-16${order} bytes)`,
         );
-        expect(lines(result.stdout).at(-1)).toMatch(/; 1 binary file not read: /);
+        expect(closingBlock(result.stdout)).toContain("\n  binary file not read: ");
       }
       git(repo, "rm", "-q", "--cached", name);
     }
@@ -599,8 +609,8 @@ describe("--staged", () => {
     expect(
       lines(staged.stdout).some((line) => /^index:[0-9]+: \+contact: ExampleCorp$/.test(line)),
     ).toBe(true);
-    expect(lines(staged.stdout).at(-1)).toMatch(
-      /against 1 needle; 1 binary file not read: ExampleCorp\.png$/,
+    expect(closingBlock(staged.stdout)).toContain(
+      "\n  1 needle\n  binary file not read: ExampleCorp.png\n",
     );
 
     git(repo, "commit", "-q", "-m", "an image and a contact");
@@ -609,16 +619,14 @@ describe("--staged", () => {
       repo,
     );
     expect(range.code).toBe(EXIT_HITS);
-    expect(lines(range.stdout).at(-1)).toMatch(
-      /; 1 binary file not read: [0-9a-f]{40}:ExampleCorp\.png$/,
+    expect(closingBlock(range.stdout)).toMatch(
+      /\n {2}binary file not read: [0-9a-f]{40}:ExampleCorp\.png\n/,
     );
 
     git(repo, "rm", "-q", "ExampleCorp.png");
     const dropped = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp", "dev"])], repo);
     expect(dropped.code).toBe(EXIT_CLEAN);
-    expect(dropped.stdout).toBe(
-      "pii-grep: no hits; 0 lines from 1 source (1 index) against 2 needles\n",
-    );
+    expect(dropped.stdout).toBe("ok: no hits\n  0 lines from 1 source: 1 index\n  2 needles\n");
   });
 
   test("the removed side is never read: a binary file replaced by text publishes the text with a hit, and Latin-1 text replaced by clean UTF-8 is clean, in the index and in a commit", () => {
@@ -659,7 +667,7 @@ describe("--staged", () => {
     const needle = run(["--staged", "--needles", needles], repo);
     expect(needle.code).toBe(EXIT_BROKEN);
     expect(needle.stdout).toBe("");
-    expect(needle.stderr).toContain(`--needles ${needles}: a NUL byte`);
+    expect(needle.stderr).toContain(`--needles ${needles} holds a NUL byte`);
 
     writeFileSync(join(repo, "fixture.json"), Buffer.from('{\n  "count": 12345\n}\n', "utf16le"));
     git(repo, "add", "fixture.json");
@@ -672,10 +680,28 @@ describe("--staged", () => {
     );
     expect(fixture.code).toBe(EXIT_BROKEN);
     expect(fixture.stdout).toBe("");
-    expect(fixture.stderr).toContain("--fixture fixture.json at HEAD: a NUL byte");
+    expect(fixture.stderr).toContain("--fixture fixture.json at HEAD holds a NUL byte");
+    // Under --range the old file sits at a commit: the fact names it at seven hex digits.
+    git(repo, "commit", "-q", "-m", "the replacement");
+    const ranged = run(
+      [
+        "--range",
+        "HEAD~1...HEAD",
+        "--needles",
+        needleFile(repo, ["ExampleCorp"]),
+        "--fixture",
+        "fixture.json",
+      ],
+      repo,
+    );
+    expect(ranged.code).toBe(EXIT_BROKEN);
+    expect(ranged.stderr).toMatch(
+      /^broken: --fixture fixture\.json at [0-9a-f]{7} holds a NUL byte/,
+    );
+    expect(ranged.stderr).not.toMatch(/[0-9a-f]{40}/);
   });
 
-  test("a binary file named with a newline is counted under the path quoted as git quotes it, so the summary stays one line", () => {
+  test("a binary file named with a newline is counted under the path quoted as git quotes it, so its closing line stays one line", () => {
     const { repo } = scratch();
     const name = "one\nlogo.png";
     writeFileSync(join(repo, name), BINARY);
@@ -683,7 +709,10 @@ describe("--staged", () => {
     const result = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(result.code).toBe(EXIT_CLEAN);
     expect(lines(result.stdout)).toEqual([
-      'pii-grep: no hits; 4 lines from 1 source (1 index) against 1 needle; 1 binary file not read: "one\\nlogo.png"',
+      "ok: no hits",
+      "  4 lines from 1 source: 1 index",
+      "  1 needle",
+      '  binary file not read: "one\\nlogo.png"',
     ]);
   });
 
@@ -697,7 +726,7 @@ describe("--staged", () => {
     expect(
       lines(result.stdout).some((line) => /^index:[0-9]+: \+\+\+ b\/my notes\.txt$/.test(line)),
     ).toBe(true);
-    expect(lines(result.stdout).at(-1)).toMatch(/; 1 binary file not read: my logo\.png$/);
+    expect(closingBlock(result.stdout)).toContain("\n  binary file not read: my logo.png\n");
   });
 
   test("an unmerged path in the index is a stop naming it, whatever sorts before it in the diff: git shows no hunk of it, so nothing of it was read", () => {
@@ -712,7 +741,7 @@ describe("--staged", () => {
     const result = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(result.code).toBe(EXIT_BROKEN);
     expect(result.stdout).toBe("");
-    expect(result.stderr).toContain("index: unmerged, so nothing of it was read: notes.md");
+    expect(result.stderr).toContain("the index is unmerged, so nothing of it was read\n  notes.md");
 
     writeFileSync(join(repo, "aaa.txt"), "ok\n");
     git(repo, "add", "aaa.txt");
@@ -734,7 +763,10 @@ describe("--staged", () => {
     const staged = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(staged.code).toBe(EXIT_CLEAN);
     expect(lines(staged.stdout)).toEqual([
-      "pii-grep: no hits; 1 line from 1 source (1 index) against 1 needle; 1 binary file not read: mixed.bin",
+      "ok: no hits",
+      "  1 line from 1 source: 1 index",
+      "  1 needle",
+      "  binary file not read: mixed.bin",
     ]);
 
     git(repo, "commit", "-q", "-m", "a contact inside a binary");
@@ -745,14 +777,14 @@ describe("--staged", () => {
       repo,
     );
     expect(one.code).toBe(EXIT_CLEAN);
-    expect(lines(one.stdout).at(-1)).toEndWith(`; 1 binary file not read: ${second}:mixed.bin`);
+    expect(closingBlock(one.stdout)).toContain(`\n  binary file not read: ${second}:mixed.bin\n`);
     const two = run(
       ["--range", "HEAD~2...HEAD", "--needles", needleFile(repo, ["ExampleCorp"])],
       repo,
     );
     expect(two.code).toBe(EXIT_CLEAN);
-    expect(lines(two.stdout).at(-1)).toEndWith(
-      `; 2 binary files not read: ${first}:mixed.bin, ${second}:mixed.bin`,
+    expect(closingBlock(two.stdout)).toContain(
+      `\n  binary file not read: ${first}:mixed.bin\n  binary file not read: ${second}:mixed.bin\n`,
     );
   });
 
@@ -774,7 +806,7 @@ describe("--staged", () => {
     }
   });
 
-  test("a fixture path with a newline is quoted as git quotes it, in the hit's label and in the summary, so every line stays one line", () => {
+  test("a fixture path with a newline is quoted as git quotes it, in the hit's label and in the closing block, so every line stays one line", () => {
     const { repo } = scratch();
     const name = "f\nx.json";
     writeFileSync(join(repo, name), "{}\n");
@@ -788,9 +820,9 @@ describe("--staged", () => {
     );
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toContain('fixture "f\\nx.json":1: contact: ExampleCorp');
-    expect(lines(result.stdout).at(-1)).toMatch(/none from "f\\nx\.json"\)$/);
+    expect(closingBlock(result.stdout)).toContain('\n  no figure in "f\\nx.json"\n');
     for (const line of lines(result.stdout))
-      expect(line).toMatch(/^(index:[0-9]+: |fixture "f\\nx\.json":|pii-grep: )/);
+      expect(line).toMatch(/^(index:[0-9]+: |fixture "f\\nx\.json":|refused: | {2}|next: )/);
   });
 
   test("a copied file publishes its content whatever diff.renames says: under copies, git would show a copy header and no hunk", () => {
@@ -825,7 +857,7 @@ describe("--staged", () => {
     git(repo, "add", "archive.tar");
     const result = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(result.code).toBe(EXIT_CLEAN);
-    expect(lines(result.stdout).at(-1)).toMatch(/; 1 binary file not read: archive\.tar$/);
+    expect(closingBlock(result.stdout)).toContain("\n  binary file not read: archive.tar\n");
   });
 
   test("BOM-less UTF-16 whose bytes read as UTF-8 passes as text, so the needle is met in the whole-file UTF-16 reading, naming the file and the form; the same text in UTF-8 hits by its own text; the other byte order is a stop", () => {
@@ -878,8 +910,8 @@ describe("--staged", () => {
     git(repo, "add", "logo.png", "bundle.tar");
     const result = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(result.code).toBe(EXIT_CLEAN);
-    expect(lines(result.stdout).at(-1)).toMatch(
-      /; 2 binary files not read: bundle\.tar, logo\.png$/,
+    expect(closingBlock(result.stdout)).toContain(
+      "\n  binary file not read: bundle.tar\n  binary file not read: logo.png\n",
     );
   });
 
@@ -888,9 +920,7 @@ describe("--staged", () => {
     git(repo, "update-index", "--chmod=+x", "notes.md");
     const result = run(["--staged", "--needles", needleFile(repo, ["notes"])], repo);
     expect(result.code).toBe(EXIT_CLEAN);
-    expect(result.stdout).toBe(
-      "pii-grep: no hits; 0 lines from 1 source (1 index) against 1 needle\n",
-    );
+    expect(result.stdout).toBe("ok: no hits\n  0 lines from 1 source: 1 index\n  1 needle\n");
   });
 
   test("a needle whose UTF-16 bytes hold a line feed or a carriage return is met all the same: the file is read whole, not line by line", () => {
@@ -934,7 +964,7 @@ describe("--staged", () => {
     expect(lines(result.stdout)).toContain(
       "index:0: log.txt, a binary file not read as text (ExampleCorp in UTF-16LE bytes)",
     );
-    expect(lines(result.stdout).at(-1)).toMatch(/; 1 binary file not read: log\.txt$/);
+    expect(closingBlock(result.stdout)).toContain("\n  binary file not read: log.txt\n");
   });
 
   test("a gzip archive is counted, not a stop: the NULs in its header are git's own rule", () => {
@@ -943,7 +973,7 @@ describe("--staged", () => {
     git(repo, "add", "contact.txt.gz");
     const result = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(result.code).toBe(EXIT_CLEAN);
-    expect(lines(result.stdout).at(-1)).toMatch(/; 1 binary file not read: contact\.txt\.gz$/);
+    expect(closingBlock(result.stdout)).toContain("\n  binary file not read: contact.txt.gz\n");
   });
 
   test("a needle whose UTF-16 bytes end in git's final line feed, run from context into an added line, or sit wholly in unchanged context is met: the file is read whole, diff context being no guide", () => {
@@ -1025,8 +1055,14 @@ describe("--staged", () => {
     git(repo, "add", "zero.bin", "test.txt.gz", "a.txt.gz");
     const result = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(result.code).toBe(EXIT_CLEAN);
-    expect(lines(result.stdout).at(-1)).toMatch(
-      /; 3 binary files not read: a\.txt\.gz, test\.txt\.gz, zero\.bin$/,
+    expect(closingBlock(result.stdout)).toContain(
+      [
+        "",
+        "  binary file not read: a.txt.gz",
+        "  binary file not read: test.txt.gz",
+        "  binary file not read: zero.bin",
+        "",
+      ].join("\n"),
     );
   });
 
@@ -1077,7 +1113,7 @@ describe("--staged", () => {
     expect(lines(staged.stdout)).toContain(
       "index:0: public.txt, a binary file not read as text (ExampleCorp in UTF-16LE bytes)",
     );
-    expect(lines(staged.stdout).at(-1)).toMatch(/; 1 binary file not read: public\.txt$/);
+    expect(closingBlock(staged.stdout)).toContain("\n  binary file not read: public.txt\n");
     git(repo, "commit", "-q", "-m", "published");
     const range = run(
       ["--range", "HEAD~1...HEAD", "--needles", needleFile(repo, ["ExampleCorp"])],
@@ -1146,7 +1182,7 @@ describe("--staged", () => {
     expect(lines(archive.stdout)).toContain(
       "index:0: bundle.tar, a binary file not read as text (ExampleCorp in UTF-16LE bytes)",
     );
-    expect(lines(archive.stdout).at(-1)).toMatch(/; 1 binary file not read: bundle\.tar$/);
+    expect(closingBlock(archive.stdout)).toContain("\n  binary file not read: bundle.tar\n");
     git(repo, "rm", "-q", "--cached", "bundle.tar");
 
     const message = join(repo, "message.txt");
@@ -1168,7 +1204,7 @@ describe("--staged", () => {
     git(repo, "add", "within.txt");
     const within = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(within.code).toBe(EXIT_CLEAN);
-    expect(lines(within.stdout).at(-1)).toMatch(/; 1 binary file not read: within\.txt$/);
+    expect(closingBlock(within.stdout)).toContain("\n  binary file not read: within.txt\n");
     git(repo, "rm", "-q", "--cached", "within.txt");
 
     writeFileSync(join(repo, "beyond.txt"), Buffer.concat([Buffer.alloc(8000, 0x61), tail]));
@@ -1283,7 +1319,7 @@ describe("--staged", () => {
     expect(range.stdout).not.toContain("not read");
   });
 
-  test("the needle file's UTF-8 signature is no part of the first needle, and a needle past the 64 KiB cap by itself is usage, never a pattern the engine refuses", () => {
+  test("the needle file's UTF-8 signature is no part of the first needle, and a needle past the pattern cap by itself is usage, never a pattern the engine refuses", () => {
     const { repo } = scratch();
     writeFileSync(join(repo, "contact.txt"), "contact: ExampleCorp\n");
     git(repo, "add", "contact.txt");
@@ -1295,7 +1331,7 @@ describe("--staged", () => {
       repo,
     );
     expect(oversized.code).toBe(EXIT_USAGE);
-    expect(oversized.stderr).toContain("characters escaped is past the 64 KiB pattern cap");
+    expect(oversized.stderr).toContain("characters escaped is past the pattern cap of 65536");
   });
 
   test("a hit's text prints a control character as git's escape, the tab aside: an ANSI-colored line cannot steer the terminal, an indented one keeps its tab", () => {
@@ -1312,7 +1348,7 @@ describe("--staged", () => {
     expect(result.stdout).not.toContain("\u001b");
   });
 
-  test("a path in a diagnostic, a label, or the summary is quoted with git's escapes, C1 and a newline included: a UTF-16 file named with ESC stops on one line, a figureless fixture named with NEL labels and sums escaped", () => {
+  test("a path in a diagnostic, a label, or the closing block is quoted with git's escapes, C1 and a newline included: a UTF-16 file named with ESC stops with its name on one line, a figureless fixture named with NEL labels and counts escaped", () => {
     const { repo } = scratch();
     const utf16 = Buffer.concat([
       Buffer.from([0xfe, 0xff]),
@@ -1327,9 +1363,10 @@ describe("--staged", () => {
       git(repo, "add", name);
       const staged = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
       expect({ label, code: staged.code }).toEqual({ label, code: EXIT_BROKEN });
-      expect(staged.stderr).toContain(`index: ${label} is UTF-16 text`);
       expect(staged.stderr).not.toContain("\u001b");
-      expect(staged.stderr.trim().split("\n")).toHaveLength(1);
+      // The fact names the file on one line; the reason sits under it.
+      expect(staged.stderr.trim().split("\n")).toHaveLength(2);
+      expect(staged.stderr).toStartWith(`broken: index: ${label} is UTF-16 text\n`);
       git(repo, "rm", "-q", "--cached", name);
     }
     writeFileSync(join(repo, "late.txt"), utf16);
@@ -1356,13 +1393,13 @@ describe("--staged", () => {
     expect(lines(labeled.stdout)).toContain(
       'fixture "f\\302\\205x.json":1: {"contact": "ExampleCorp"}',
     );
-    expect(lines(labeled.stdout).at(-1)).toContain(
-      '(0 from 1 old fixture, none from "f\\302\\205x.json")',
+    expect(closingBlock(labeled.stdout)).toContain(
+      '\n  1 needle, 0 from 1 old fixture\n  no figure in "f\\302\\205x.json"\n',
     );
     expect(labeled.stdout).not.toContain("\u0085");
   });
 
-  test("an input file named with a newline is diagnosed on one line, quoted: a needle or message file holding a NUL stops, a missing needle file is usage, the filesystem's own message rendered", () => {
+  test("an input file named with a newline is diagnosed on one line, quoted: a needle or message file holding a NUL stops, a missing needle file is usage naming it", () => {
     const { repo } = scratch();
     const name = join(repo, "bad\nname");
     writeFileSync(name, "Example\u0000Corp\n");
@@ -1373,15 +1410,14 @@ describe("--staged", () => {
           : ["--staged", "--needles", needleFile(repo, ["ExampleCorp"]), "--message", name];
       const result = run(args, repo);
       expect({ flag, code: result.code }).toEqual({ flag, code: EXIT_BROKEN });
-      expect(result.stderr.trim().split("\n")).toHaveLength(1);
-      expect(result.stderr).toContain(`${flag} "${repo}/bad\\nname"`);
+      // The fact names the file on one line; the reason sits under it.
+      expect(result.stderr.trim().split("\n")).toHaveLength(2);
+      expect(result.stderr).toStartWith(`broken: ${flag} "${repo}/bad\\nname" holds a NUL byte`);
     }
     const missing = run(["--staged", "--needles", join(repo, "missing\nname")], repo);
     expect(missing.code).toBe(EXIT_USAGE);
     const first = missing.stderr.split("\n")[0] ?? "";
-    expect(first).toContain('/missing\\nname"');
-    expect(first).toContain("ENOENT");
-    expect(first).toContain("missing\\nname'");
+    expect(first).toContain('/missing\\nname" does not exist');
   });
 
   test("a whole read as UTF-16 reports one hit per needle met per whole, each naming the needle and the first byte order that met it: two needles in one blob are two lines, so dismissing one never clears the other", () => {
@@ -1396,11 +1432,11 @@ describe("--staged", () => {
       repo,
     );
     expect(result.code).toBe(EXIT_HITS);
-    expect(lines(result.stdout).slice(0, -1)).toEqual([
+    expect(hitLines(result.stdout)).toEqual([
       "index:0: both.bin, a binary file not read as text (ExampleCorp in UTF-16LE bytes)",
       "index:0: both.bin, a binary file not read as text (Example Street in UTF-16LE bytes)",
     ]);
-    expect(lines(result.stdout).at(-1)).toContain("2 hits;");
+    expect(closingBlock(result.stdout).startsWith("refused: 2 hits\n")).toBe(true);
   });
 
   test("overlapping needles in a whole read as UTF-16 are each reported: 2026 and 20261234 in one BOM-less blob are two lines, in either byte order", () => {
@@ -1413,7 +1449,7 @@ describe("--staged", () => {
       git(repo, "add", name);
       const result = run(["--staged", "--needles", needleFile(repo, ["2026", "20261234"])], repo);
       expect({ name, code: result.code }).toEqual({ name, code: EXIT_HITS });
-      expect(lines(result.stdout).slice(0, -1)).toEqual([
+      expect(hitLines(result.stdout)).toEqual([
         `index:0: ${name}, a binary file not read as text (2026 in UTF-16${order} bytes)`,
         `index:0: ${name}, a binary file not read as text (20261234 in UTF-16${order} bytes)`,
       ]);
@@ -1494,7 +1530,7 @@ describe("--staged", () => {
     const needles = run(["--staged", "--needles", latin1Needles], repo);
     expect(needles.code).toBe(EXIT_BROKEN);
     expect(needles.stdout).toBe("");
-    expect(needles.stderr).toContain(`--needles ${latin1Needles}: not valid UTF-8`);
+    expect(needles.stderr).toContain(`--needles ${latin1Needles} is not valid UTF-8`);
   });
 
   test("a bare CR is a line break, in an added line, in the message, and in the needle file", () => {
@@ -1509,8 +1545,14 @@ describe("--staged", () => {
     const out = lines(result.stdout);
     expect(out).toContain("message:2: ExampleCorp again");
     expect(out.some((line) => /^index:\d+: contact: ExampleCorp$/.test(line))).toBe(true);
-    expect(out.at(-1)).toMatch(
-      /^pii-grep: 2 hits; 9 lines from 2 sources \(1 index, 1 message\) against 2 needles$/,
+    expect(closingBlock(result.stdout)).toBe(
+      [
+        "refused: 2 hits",
+        "  9 lines from 2 sources: 1 index, 1 message",
+        "  2 needles",
+        NEXT,
+        "",
+      ].join("\n"),
     );
   });
 
@@ -1530,7 +1572,7 @@ describe("--staged", () => {
     );
     expect(result).toEqual({
       code: EXIT_HITS,
-      stdout: `message:1: ${OMICRON_SIGMA_ALPHA}\nmessage:2: by EXAMPLECORP\npii-grep: 2 hits; 2 lines from 2 sources (1 index, 1 message) against 2 needles\n`,
+      stdout: `message:1: ${OMICRON_SIGMA_ALPHA}\nmessage:2: by EXAMPLECORP\nrefused: 2 hits\n  2 lines from 2 sources: 1 index, 1 message\n  2 needles\n${NEXT}\n`,
       stderr: "",
     });
   });
@@ -1545,64 +1587,131 @@ describe("--staged", () => {
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toEqual([
       "message:1: the figure 299999 rides along",
-      "pii-grep: 1 hit; 1 line from 2 sources (1 index, 1 message) against 200000 needles",
+      "refused: 1 hit",
+      "  1 line from 2 sources: 1 index, 1 message",
+      "  200000 needles",
+      NEXT,
     ]);
   });
 
-  test("a clean index is exit 0 with the summary alone, --flag=value read like --flag value", () => {
+  test("a clean index is exit 0 with the closing block alone, --flag=value read like --flag value", () => {
     const { repo } = scratch();
     writeFileSync(join(repo, "notes.md"), "clean\nReal Name\nanother line\n");
     git(repo, "add", "notes.md");
     const result = run(["--staged", `--needles=${needleFile(repo, ["ExampleCorp"])}`], repo);
     expect(result).toEqual({
       code: EXIT_CLEAN,
-      stdout: "pii-grep: no hits; 2 lines from 1 source (1 index) against 1 needle\n",
+      stdout: "ok: no hits\n  2 lines from 1 source: 1 index\n  1 needle\n",
       stderr: "",
     });
   });
 });
 
 describe("usage", () => {
-  const cases: readonly [string, (needles: string, dir: string) => string[]][] = [
-    ["no --needles", () => ["--pr", "42"]],
-    ["two forms", (needles) => ["--pr", "42", "--range", "a...b", "--needles", needles]],
-    ["--repo without --pr", (needles) => ["--staged", "--repo", REPO, "--needles", needles]],
+  // Every refusal before a read is pinned whole: the fact, the three forms, and the way to the
+  // help. parseArgs words the unknown option, the dash-led value, and the positional; the script's
+  // own quoting keeps a value on one line.
+  const SYNOPSIS = [
+    "  pii-grep.mts --pr <n> [--repo <owner/repo>] --needles <file> [--fixture <path>]...",
+    "  pii-grep.mts --range <base>...<head> --needles <file> [--fixture <path>]...",
+    "  pii-grep.mts --staged --needles <file> [--message <file>] [--fixture <path>]...",
+    "next: rerun with --help",
+    "",
+  ];
+  const cases: readonly [
+    string,
+    (needles: string, dir: string) => string[],
+    (needles: string, dir: string) => string,
+  ][] = [
+    ["no --needles", () => ["--pr", "42"], () => "--needles is required"],
+    [
+      "two forms",
+      (needles) => ["--pr", "42", "--range", "a...b", "--needles", needles],
+      () => "one form at a time, got --pr, --range",
+    ],
+    [
+      "three forms",
+      (needles) => ["--pr", "42", "--range", "a...b", "--staged", "--needles", needles],
+      () => "one form at a time, got --pr, --range, --staged",
+    ],
+    [
+      "--repo without --pr",
+      (needles) => ["--staged", "--repo", REPO, "--needles", needles],
+      () => "--repo goes with --pr",
+    ],
     [
       "--message without --staged",
       (needles) => ["--pr", "42", "--message", "m.txt", "--needles", needles],
+      () => "--message goes with --staged",
     ],
-    ["a PR number that is not one", (needles) => ["--pr", "forty", "--needles", needles]],
-    ["a range without three dots", (needles) => ["--range", "main..feature", "--needles", needles]],
-    ["a flag given twice", (needles) => ["--staged", "--needles", needles, "--needles", needles]],
     [
-      "a flag parseArgs rejects, which the script turns into its own usage exit",
+      "a PR number that is not one",
+      (needles) => ["--pr", "forty", "--needles", needles],
+      () => "--pr needs a pull request number, got forty",
+    ],
+    [
+      "an empty flag value, shown as two quotes",
+      (needles) => ["--pr=", "--needles", needles],
+      () => '--pr needs a pull request number, got ""',
+    ],
+    [
+      "a range without three dots",
+      (needles) => ["--range", "main..feature", "--needles", needles],
+      () => "--range needs <base>...<head>, got main..feature",
+    ],
+    [
+      "a flag given twice",
+      (needles) => ["--staged", "--needles", needles, "--needles", needles],
+      () => "--needles given twice",
+    ],
+    [
+      "a flag parseArgs rejects",
       (needles) => ["--staged", "--needles", needles, "--bogus"],
+      () => "Unknown option '--bogus'",
+    ],
+    [
+      "a flag whose value parseArgs reads as another flag, cut to its first line",
+      (needles) => ["--pr", "--staged", "--needles", needles],
+      () => "Option '--pr' argument is ambiguous",
+    ],
+    [
+      "a positional, cut before parseArgs's explanation whatever punctuation it holds",
+      (needles) => ["--staged", "--needles", needles, "Part'. Draft.md"],
+      () => "Unexpected argument 'Part'. Draft.md'",
     ],
     [
       "a --fixture path from the working directory",
       (needles) => ["--staged", "--needles", needles, "--fixture", "./fixture.json"],
+      () => "--fixture needs a path from the repository root, got ./fixture.json",
     ],
     [
       "an absolute --fixture path",
       (needles) => ["--staged", "--needles", needles, "--fixture", "/repo/fixture.json"],
+      () => "--fixture needs a path from the repository root, got /repo/fixture.json",
     ],
     [
       "one --fixture path twice",
       (needles) => ["--staged", "--needles", needles, "--fixture", "a.json", "--fixture", "a.json"],
+      () => "--fixture names one path twice",
     ],
-    ["a missing needle file", (_, dir) => ["--staged", "--needles", join(dir, "absent.txt")]],
+    [
+      "a missing needle file",
+      (_, dir) => ["--staged", "--needles", join(dir, "absent.txt")],
+      (_, dir) => `--needles ${join(dir, "absent.txt")} does not exist`,
+    ],
     [
       "a --message file that does not exist",
       (needles, dir) => ["--staged", "--needles", needles, "--message", join(dir, "absent.txt")],
+      (_, dir) => `--message ${join(dir, "absent.txt")} does not exist`,
     ],
   ];
-  for (const [name, argv] of cases) {
-    test(`${name}: exit 2 with the usage on stderr, nothing on stdout`, () => {
+  for (const [name, argv, fact] of cases) {
+    test(`${name}: exit 2 with the usage block on stderr, nothing on stdout`, () => {
       const dir = temp.dir("pii-grep-usage-");
-      const result = run(argv(needleFile(dir), dir), dir);
-      expect(result.code).toBe(EXIT_USAGE);
-      expect(result.stdout).toBe("");
-      expect(result.stderr).toContain("usage: pii-grep.mts");
+      const needles = needleFile(dir);
+      const result = run(argv(needles, dir), dir);
+      expect([result.code, result.stdout]).toEqual([EXIT_USAGE, ""]);
+      expect(result.stderr).toBe([`usage: ${fact(needles, dir)}`, ...SYNOPSIS].join("\n"));
     });
   }
 

@@ -36,7 +36,9 @@ Fully green counts EVERY check on the PR, required or not, and on every PR in it
 
 READY also requires that nothing the PR publishes carries PII. The title, body, commit messages, added lines of the diff, and review, issue, and CI comments tell a reader nothing about who the author is, how they work, or how their machine is set up. The `/pr-and-issue-discipline` skill's redaction rule owns the definition, the substitutes, and the contract exception.
 
-`scripts/pii-grep.mts` reads all of it from the PR itself, never from local HEAD, and greps it with a needle file of fixed strings, one per line. The needle file lives outside the repository, never in a worktree or a commit, and goes when the session ends. `bun "<skill-dir>/scripts/pii-grep.mts" --help` lists its forms, flags, output, and exits.
+`scripts/pii-grep.mts` reads all of it from the PR itself, never from local HEAD, and greps it with a needle file of fixed strings, one per line. The needle file lives outside the repository, never in a worktree or a commit, and goes when the session ends.
+
+`bun "<skill-dir>/scripts/pii-grep.mts" --help` lists its forms, flags, and exits. What each form reads, how a hit counts its line, what the closing block says, and every stop are on the [pii-grep page](references/pii-grep.md).
 
 ```bash
 bun "<skill-dir>/scripts/pii-grep.mts" --pr 42 --repo example-org/example \
@@ -45,7 +47,7 @@ bun "<skill-dir>/scripts/pii-grep.mts" --pr 42 --repo example-org/example \
 
 The `--pr` form needs gh 2.97 or later: its raw reads ask gh for escape sequences, a flag older versions lack.
 
-- **Exit 0** is clean for everything the script read, and the PR may flip once any binary file the summary counts as not read is read by eye at the commit it names.
+- **Exit 0** is clean for everything the script read, and the PR may flip once any binary file the closing block lists as not read is read by eye at the commit it names.
 - **Exit 1** holds it and lists the hits, one `<where>:<line>: <text>` per line and each read before it is called.
 - **Exit 3** means a read failed and the run says nothing about the PR.
 

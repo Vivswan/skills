@@ -146,6 +146,24 @@ export function lines(text: string): string[] {
   return text.split("\n").filter((line) => line !== "");
 }
 
+/** The closing block of a run: the verdict line and every line under it, the trailing newline kept, so a pin reads it whole or by a line of its own. */
+export function closingBlock(stdout: string): string {
+  const all = stdout.split("\n");
+  const start = all.findIndex((line) => /^(ok|refused): /.test(line));
+  return start === -1 ? "" : all.slice(start).join("\n");
+}
+
+/** The hit lines of a run: everything printed before the closing block. */
+export function hitLines(stdout: string): string[] {
+  const all = lines(stdout);
+  const start = all.findIndex((line) => /^(ok|refused): /.test(line));
+  return start === -1 ? all : all.slice(0, start);
+}
+
+/** The next step a refusal ends on. */
+export const NEXT =
+  "next: each hit is a finding unless one of the page's two readings dismisses it";
+
 /** The endpoints the shim served, with the Accept header each call carried. */
 export function served(gh: Shim): string[] {
   return gh.calls().map((call) => {
