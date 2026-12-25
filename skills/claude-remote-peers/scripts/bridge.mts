@@ -126,7 +126,8 @@ function socketPresent(path: string): boolean {
 async function listLiveRemoteSessions(): Promise<SessionRecord[]> {
   const program = `
 import json, os, stat, sys
-sessions = os.path.expanduser("~/.claude/sessions")
+config_dir = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+sessions = os.path.join(config_dir, "sessions")
 try:
     names = sorted(n for n in os.listdir(sessions) if n.endswith(".json"))
 except FileNotFoundError:

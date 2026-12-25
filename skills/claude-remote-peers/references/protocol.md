@@ -43,8 +43,8 @@ sequenceDiagram
 ## What every session owns on its own machine
 
 - **Inbox:** `/tmp/cc-socks-<uid>/<pid>.sock`, a Unix socket the session listens on.
-- **Registry record:** `~/.claude/sessions/<pid>.json`, with `pid`, `name`, `messagingSocketPath`, `status`, and more. `ListAgents` reads these.
-- **Key file:** `~/.claude/sessions/<pid>.<sha256(socketPath)>.key`, holding `{"peerToken": <32 hex>, ...}`, presented by senders when present.
+- **Registry record:** `sessions/<pid>.json` under Claude Code's config dir (`~/.claude`, or `CLAUDE_CONFIG_DIR` where set), with `pid`, `name`, `messagingSocketPath`, `status`, and more. `ListAgents` reads these.
+- **Key file:** `sessions/<pid>.<sha256(socketPath)>.key` in the same directory, holding `{"peerToken": <32 hex>, ...}`, presented by senders when present.
 
 Wire format, one connection per message. The first line is omitted when the sender has no key for that path:
 
@@ -63,13 +63,13 @@ Wire format, one connection per message. The first line is omitted when the send
 
 ## Why the bridge copies nothing
 
-Copying B's registry record into A's `~/.claude/sessions/` makes `ListAgents` list B by name. A record whose `pidDomain` (pid namespace id) is foreign skips the pid check. That rule exists for containers sharing a home folder.
+Copying B's registry record into A's `sessions/` directory makes `ListAgents` list B by name. A record whose `pidDomain` (pid namespace id) is foreign skips the pid check. That rule exists for containers sharing a home folder.
 
 But the copy is a snapshot. `status` and `name` go stale, the entry outlives B, and Claude Code never sweeps a foreign-domain record. Addressing by path avoids all of that, so the bridge does not copy.
 
 ## The one-time lookup
 
-The bridge needs B's socket path once. `scripts/bridge.mts` runs a short python program on B over ssh that reads every `~/.claude/sessions/*.json` and prints the records that are live.
+The bridge needs B's socket path once. `scripts/bridge.mts` runs a short python program on B over ssh that reads every `sessions/*.json` under B's config dir (`CLAUDE_CONFIG_DIR` where B's shell exports it to an ssh command, else `~/.claude`) and prints the records that are live.
 
 A record alone does not mean a live session. One counts only when its pid answers a signal 0 and its inbox path is a socket. The newest live one wins unless a pid is given.
 

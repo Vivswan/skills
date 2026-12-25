@@ -31,7 +31,7 @@ bridge ok
 </cross-session-message>
 ```
 
-No file was written to either machine's `~/.claude`.
+No file was written to either machine's Claude Code config dir (`~/.claude`, or `CLAUDE_CONFIG_DIR`).
 
 ## Permission
 
@@ -85,12 +85,12 @@ bun "<skill-dir>/scripts/bridge.mts" user@10.0.0.7 -- -p 2222 -i ~/.ssh/other_ke
 
 **`no live Claude Code session with a messaging socket on box-b`**
 
-- **Means:** no session over there, or its socket is gone.
-- **Do:** start or check the remote session, then rerun.
+- **Means:** no session over there, or its socket is gone. Or the remote keeps its registry under `CLAUDE_CONFIG_DIR` and exports it only where its shell runs interactively or at login (`.zshrc`, `.bash_profile`, or behind an interactivity check), so the ssh command never sees it.
+- **Do:** start or check the remote session, then rerun. For a custom config dir, export `CLAUDE_CONFIG_DIR` unconditionally, in a file the remote shell reads for a non-interactive command too.
 
 **`could not read the session registry on box-b`**
 
-- **Means:** ssh failed, `python3` is missing there, or `~/.claude/sessions` is unreadable.
+- **Means:** ssh failed, `python3` is missing there, or the `sessions` directory under its config dir is unreadable.
 - **Do:** run `ssh box-b python3 --version`. The line above it carries the remote error.
 
 **`ssh to box-b failed (exit 255)`**
