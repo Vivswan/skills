@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   appendFileSync,
+  chmodSync,
   mkdirSync,
   renameSync,
   statSync,
@@ -1279,5 +1280,25 @@ describe("the files Claude Code writes", () => {
       subagentsDir: join(configDir, "projects", "-home-user-linked", linked, "subagents"),
     });
     expect(locateSession(SESSION, temp.dir("fleet-noconfig-"), "/home/user/repo")).toBeNull();
+  });
+
+  test("a candidate nobody can read is reported once, one line each, only after the whole search found nothing", () => {
+    // Root reads through a 000 directory, so the refusal cannot be staged there.
+    if (process.getuid?.() === 0) return;
+    const home = temp.dir("fleet-home-");
+    const configDir = join(home, ".claude");
+    const sealed = join(configDir, "projects", "-home-user-repo");
+    mkdirSync(sealed, { recursive: true });
+    chmodSync(sealed, 0o000);
+    try {
+      // The cwd guess and the directory scan stat the same path: the candidate is listed once.
+      expect(() => locateSession(SESSION, configDir, "/home/user/repo")).toThrow(
+        new RegExp(
+          `^could not locate transcript ${SESSION}\\.jsonl under .*\\n1 candidate could not be read\\n[^\\n]*EACCES[^\\n]*$`,
+        ),
+      );
+    } finally {
+      chmodSync(sealed, 0o700);
+    }
   });
 });

@@ -141,11 +141,11 @@ A stuck call, a still child, or a stall already a day old when first judged: the
 
 A worktree no agent claims by sidecar or by its own commands, with no worker process lsof could read and no dirty-tree change, after a worker or a change was seen there earlier in this watch. One where nothing ever worked never says it. The liveness line for a Codex or Copilot worker, and expected on a parked worker, per the ledger.
 
-**`worktree <branch>: 130 files at HEAD -> 3`** (alert, `wipe`)
+**`worktree <branch>: tree at HEAD shrank from 130 files to 3`** (alert, `wipe`)
 
 A commit on top of deleting the repo reads normal on every other reading. The tree is read before the track lands.
 
-**`worktree <branch>: head moved to <sha12>`** (note, `head`)
+**`worktree <branch>: head moved to <sha7>`** (note, `head`)
 
 The `sha` field is the new head. Content claims about the track are re-verified on it at its report.
 
