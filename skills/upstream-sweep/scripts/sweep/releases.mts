@@ -6,6 +6,7 @@
 
 import { arrayOf, type Gh, isRecord, recordOf, refPath, stringField } from "./gh.mts";
 import type { Merge, Ship } from "./records.mts";
+import { escapeRegExp } from "./traces.mts";
 
 /** More releases than this after a merge means the fix shipped long ago or never will. */
 const RELEASES_READ = 30;
@@ -94,7 +95,7 @@ function notesName(gh: Gh, repo: string, tag: string, number: number): boolean |
   if (body === null) return undefined;
 
   const asNumber = new RegExp(`(^|[^0-9A-Za-z])#${number}\\b`);
-  const asUrl = new RegExp(`github\\.com/${repo.replace(/[.]/g, "\\.")}/pull/${number}\\b`, "i");
+  const asUrl = new RegExp(`github\\.com/${escapeRegExp(repo)}/pull/${number}\\b`, "i");
   return asNumber.test(body) || asUrl.test(body);
 }
 

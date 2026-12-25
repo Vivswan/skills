@@ -27,6 +27,9 @@ const MAX_TEXT_BYTES = 1_000_000;
 /** Longer than this is generated text, not a comment; a regex over it would crawl. */
 const MAX_LINE_CHARS = 2000;
 
+/** A cheap sign a line may name an item, a hash before a digit or a GitHub URL; the item regex decides. */
+const ITEM_HINT = /#\d|github\.com\//;
+
 /** An upstream as `owner/repo`, inside a larger pattern. */
 const SLUG = "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+";
 
@@ -48,7 +51,8 @@ interface ItemMatcher {
   readonly matches: (line: string) => boolean;
 }
 
-function escapeRegExp(text: string): string {
+/** Text as a regex matches it literally: every metacharacter escaped. */
+export function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
@@ -146,7 +150,7 @@ export function traceItems(
 function referenceFile(rel: string, lines: readonly string[], seen: Map<string, Reference>): void {
   for (const [index, line] of lines.entries()) {
     if (line.length > MAX_LINE_CHARS) continue;
-    if (!line.includes("#") && !line.includes("github.com/")) continue;
+    if (!ITEM_HINT.test(line)) continue;
 
     for (const match of line.matchAll(ANY_ITEM)) {
       const repo = match[1] ?? match[3] ?? "";
