@@ -58,8 +58,8 @@ describe("each command prints its usage block on --help and -h", () => {
           `bun ${script} --help prints its usage block`,
         ).toBe(true);
         const lines = long.stdout.replace(/\n$/, "").split("\n");
-        // Plain ASCII and no tab, so a line's length is its width.
-        const wide = lines.filter((line) => line.length > 99 || line.includes("\t"));
+        // Terminal columns, not code units, and no tab, whose width depends on the column it lands in.
+        const wide = lines.filter((line) => Bun.stringWidth(line) > 99 || line.includes("\t"));
         expect(wide, `bun ${script} --help lines under 100 columns, no tab`).toEqual([]);
         expect(
           {
