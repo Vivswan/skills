@@ -15,9 +15,9 @@ const DATE_TOKEN = /(\d{4}-\d{2}-\d{2})([^\s,|]*)/;
 /** A range's lower bound, `>=3.12` or `^1.104.0`, read before any other token whatever the clause order. */
 const LOWER_BOUND = /(?:>=|>|~=|\^|~)\s*(\d+(?:\.\d+)*)([^\s,|]*)/;
 
-/** A marker that names a pre-release: `-beta2`, `a3`, `rc1`, `.dev4`, `-nightly`; a flavor such as `-alpine` is none. */
+/** A marker that names a pre-release: `-beta2`, `a3`, `rc1`, `.dev4`, `-nightly`, `-next.1`; a flavor such as `-alpine` is none. */
 const PRE_RELEASE =
-  /^(?:[-.]|(?=[a-z]))(?:a|b|c|rc|alpha|beta|dev|pre|nightly|preview|canary|snapshot)\d*(?![a-z])/i;
+  /^(?:[-.]|(?=[a-z]))(?:a|b|c|rc|alpha|beta|dev|pre|nightly|preview|canary|snapshot|next)\d*(?![a-z])/i;
 
 interface Version {
   /** The dotted numbers, in order. */

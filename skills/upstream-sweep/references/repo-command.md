@@ -57,7 +57,7 @@ When a thread adopts a new release of a wrapped platform, it bumps this line in 
 A calendar version (`2025.1.0`) reads like any other: its year is the first segment.
 
 - **The numbers decide first;** only equal numbers fall to the pre-release marker, so `4.0.1-beta2` is a patch behind `4.0.1` and ahead of `4.0.0`.
-- **A marker** is one of `alpha`, `beta`, `rc`, `a`, `b`, `c`, `dev`, `pre`, `nightly`, `preview`, `canary`, `snapshot`; a flavor such as `-alpine` is none.
+- **A marker** is one of `alpha`, `beta`, `rc`, `a`, `b`, `c`, `dev`, `pre`, `nightly`, `preview`, `canary`, `snapshot`, `next`; a flavor such as `-alpine` is none.
 - **Two pre-releases on equal numbers** compare only when their markers are one word, by every number the markers carry: `rc.1` to `rc.2` is a patch, `alpha.2` against `beta.1` does not order.
 
 A flake input reads `newer` only when GitHub's compare of the locked commit against the branch head reads `ahead`. A branch reset behind the locked commit is a `blind` line, never `newer`.

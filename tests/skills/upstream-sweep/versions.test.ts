@@ -42,6 +42,7 @@ describe("the gap from a pin to the latest", () => {
     ["1.0.0-nightly.20261202.1", "1.0.0-nightly.20261201.9", "ahead"],
     ["1.2.0-alpine", "v1.2.0", "same"],
     ["1.0.0-SNAPSHOT", "1.0.0", "patch"],
+    ["2.0.0-next.1", "2.0.0", "patch"],
     [">=3.12,<3.14", "3.12.1", "patch"],
     ["3.14.0a3", "3.14.0", "patch"],
     [">=3.12", "v3.13.1", "minor"],
