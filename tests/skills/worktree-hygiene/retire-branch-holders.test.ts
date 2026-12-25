@@ -11,12 +11,12 @@ import {
 import { join, sep } from "node:path";
 import { parse } from "@babel/parser";
 import { type Node, traverseFast } from "@babel/types";
-import { PRUNE_POINTER } from "../../../skills/worktree-hygiene/scripts/retire/read.mts";
 import {
   ALLOW_NO_TREE,
   afterGates,
   allowWithTree,
   BRANCH,
+  block,
   buildRepo,
   clean,
   commitOnBranch,
@@ -42,6 +42,8 @@ import {
   NO_TREE,
   type Outcome,
   onNth,
+  PRUNE_LINES,
+  PRUNE_NEXT_LINE,
   REAL_GIT,
   RETIRED,
   retire,
@@ -50,6 +52,7 @@ import {
   SCRIPT,
   spawnText,
   topicInTree,
+  USAGE_FORMS,
 } from "./harness";
 
 const { scenario, rootless } = retireHarness();
@@ -69,7 +72,7 @@ describe("retire-branch.mts private refs under --branch", () => {
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, landedByMerge()),
         stderr: holdsWork("<ws>/brholder-tree", [
-          "refs/worktree/hold holds <sha3>, which no branch, tag, or remote-tracking ref reaches (the retiring branch does not count); the ref dies with the tree",
+          "refs/worktree/hold holds <sha3>, which no branch, tag, or remote-tracking ref reaches\n  the retiring branch aside\n  the ref dies with the tree",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -107,7 +110,7 @@ describe("retire-branch.mts private refs under --branch", () => {
         stderr: holdsWork(
           "<ws>/brholdermove-tree",
           [
-            "refs/worktree/hold holds <sha3>, which no branch, tag, or remote-tracking ref reaches (the retiring branch does not count); the ref dies with the tree",
+            "refs/worktree/hold holds <sha3>, which no branch, tag, or remote-tracking ref reaches\n  the retiring branch aside\n  the ref dies with the tree",
           ],
           " while the final checks ran",
         ),
@@ -132,7 +135,7 @@ describe("retire-branch.mts private refs under --branch", () => {
           status: EXIT_BROKEN,
           stdout: "",
           stderr:
-            "BROKEN: the registration at <ws>/brlosthead-tree has an unreadable HEAD, so which branch it holds is unknown",
+            "broken: the registration at <ws>/brlosthead-tree has an unreadable HEAD, so which branch it holds is unknown\nnext: fix what is named, then rerun",
           branch: "unchanged",
           tree: "present",
         });
@@ -167,7 +170,7 @@ describe("retire-branch.mts private refs under --branch", () => {
           status: EXIT_BROKEN,
           stdout: lines(FETCH, BRANCH, landedByMerge()),
           stderr:
-            "BROKEN: <ws>/brsealedtags/.git/refs/tags cannot be read (EACCES); the private refs of <ws>/brsealedtags-tree are unknown",
+            "broken: <ws>/brsealedtags/.git/refs/tags cannot be read, EACCES\n  the private refs of <ws>/brsealedtags-tree are unknown\nnext: fix what is named, then rerun",
           branch: "unchanged",
           tree: "present",
         });
@@ -240,9 +243,15 @@ describe("retire-branch.mts branch holders", () => {
         guard: 1,
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED),
-        stderr:
-          `REFUSED: <ws>/${name}-tree holds refs/heads/topic through an operation in progress (${row.marker}) ` +
-          `while its HEAD is ${row.detached ? "detached" : "refs/heads/park"}; finish or abort the operation first`,
+        stderr: block(
+          "refused",
+          `<ws>/${name}-tree holds refs/heads/topic through an operation in progress`,
+          [
+            `the operation: ${row.marker}`,
+            `its HEAD is ${row.detached ? "detached" : "refs/heads/park"}`,
+          ],
+          "finish or abort the operation, then rerun",
+        ),
         branch: "unchanged",
         tree: "present",
       });
@@ -292,9 +301,12 @@ describe("retire-branch.mts branch holders", () => {
       expect(await retire(ws, { repo, tree }, args)).toEqual({
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED),
-        stderr: holdsWork("<ws>/brgone-tree", [
-          `<ws>/brgone-tree no longer exists (recorded HEAD <sha2>); ${PRUNE_POINTER}`,
-        ]),
+        stderr: block(
+          "refused",
+          "the worktree <ws>/brgone-tree cannot be measured",
+          ["<ws>/brgone-tree no longer exists, its recorded HEAD is <sha2>", ...PRUNE_LINES],
+          PRUNE_NEXT_LINE,
+        ),
         branch: "unchanged",
         tree: "absent",
       });
@@ -344,7 +356,7 @@ describe("retire-branch.mts branch holders", () => {
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, landedByMerge()),
         stderr:
-          "REFUSED: <ws>/brupdaterefs-tree holds refs/heads/topic through an operation in progress (rebase-merge) while its HEAD is detached; finish or abort the operation first",
+          "refused: <ws>/brupdaterefs-tree holds refs/heads/topic through an operation in progress\n  the operation: rebase-merge\n  its HEAD is detached\nnext: finish or abort the operation, then rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -378,7 +390,7 @@ describe("retire-branch.mts branch holders", () => {
         status: EXIT_BROKEN,
         stdout: lines(FETCH, BRANCH, LANDED),
         stderr:
-          "BROKEN: <ws>/brparent-parent/tree cannot be resolved (EACCES); whether it still exists is unknown",
+          "broken: <ws>/brparent-parent/tree cannot be resolved, EACCES\n  whether it still exists is unknown\nnext: fix what is named, then rerun",
         branch: "unchanged",
         tree: "none",
         kept: true,
@@ -415,11 +427,15 @@ describe("retire-branch.mts branch holders", () => {
         status: EXIT_REFUSED,
         stdout: lines(
           FETCH,
-          `[branch] refs/heads/${name} is at <sha2>`,
-          `[landed] by ancestry: ${name} is contained in <sha1>`,
+          `branch    refs/heads/${name} is at <sha2>`,
+          `landed    by ancestry, ${name} is contained in <sha1>`,
         ),
-        stderr:
-          "REFUSED: <ws>/brnbsp-tree holds refs/heads/topic\u00a0 through an operation in progress (BISECT_LOG) while its HEAD is detached; finish or abort the operation first",
+        stderr: block(
+          "refused",
+          "<ws>/brnbsp-tree holds refs/heads/topic\u00a0 through an operation in progress",
+          ["the operation: BISECT_LOG", "its HEAD is detached"],
+          "finish or abort the operation, then rerun",
+        ),
         branch: "unchanged",
         tree: "present",
       });
@@ -492,7 +508,7 @@ describe("retire-branch.mts branch holders", () => {
               status: EXIT_BROKEN,
               stdout: FETCH,
               stderr:
-                "BROKEN: refs/heads/topic does not resolve to a commit: an unanswered question, not a passed gate",
+                "broken: refs/heads/topic does not resolve to a commit\n  an unanswered question, not a passed gate\nnext: fix what is named, then rerun",
               branch: "absent",
               tree: "none",
               literalKept: true,
@@ -523,7 +539,7 @@ describe("retire-branch.mts branch holders", () => {
           FETCH,
           BRANCH,
           LANDED,
-          "[landed] by ancestry: the pre-rebase tip is contained in <sha1>",
+          "landed    by ancestry, the pre-rebase tip is contained in <sha1>",
           NO_TREE,
           HELD,
           DELETED,
@@ -565,11 +581,11 @@ describe("retire-branch.mts branch holders", () => {
         status: EXIT_REFUSED,
         stdout: lines(
           FETCH,
-          "[branch] refs/heads/feature is at <sha2>",
-          "[landed] by ancestry: feature is contained in <sha1>",
+          "branch    refs/heads/feature is at <sha2>",
+          "landed    by ancestry, feature is contained in <sha1>",
         ),
         stderr:
-          "REFUSED: <ws>/brboth-tree holds refs/heads/feature through an operation in progress (BISECT_LOG) while its HEAD is detached; finish or abort the operation first",
+          "refused: <ws>/brboth-tree holds refs/heads/feature through an operation in progress\n  the operation: BISECT_LOG\n  its HEAD is detached\nnext: finish or abort the operation, then rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -598,11 +614,11 @@ describe("retire-branch.mts branch holders", () => {
         status: EXIT_REFUSED,
         stdout: lines(
           FETCH,
-          `[branch] refs/heads/${name} is at <sha2>`,
-          `[landed] by ancestry: ${name} is contained in <sha1>`,
+          `branch    refs/heads/${name} is at <sha2>`,
+          `landed    by ancestry, ${name} is contained in <sha1>`,
         ),
         stderr:
-          "REFUSED: <ws>/brliteral-tree holds refs/heads/refs/heads/feature through an operation in progress (BISECT_LOG) while its HEAD is detached; finish or abort the operation first",
+          "refused: <ws>/brliteral-tree holds refs/heads/refs/heads/feature through an operation in progress\n  the operation: BISECT_LOG\n  its HEAD is detached\nnext: finish or abort the operation, then rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -631,7 +647,7 @@ describe("retire-branch.mts branch holders", () => {
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED, clean("<ws>/brdetachlate-tree"), HELD),
         stderr:
-          "REFUSED: <ws>/brdetachlate-tree no longer holds refs/heads/topic on its own (now held by: nobody)",
+          "refused: <ws>/brdetachlate-tree no longer holds refs/heads/topic on its own\n  held now by:\n    nobody\nnext: rerun",
         branch: "unchanged",
         tree: "present",
         detachedAt: late,
@@ -649,9 +665,16 @@ describe("retire-branch.mts branch holders", () => {
       expect(await retire(ws, { repo, tree }, args)).toEqual({
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED),
-        stderr: holdsWork("<ws>/brlockedgone-tree", [
-          `<ws>/brlockedgone-tree no longer exists (recorded HEAD <sha2>); it is locked (on removable media), which a prune skips, so unlock it; ${PRUNE_POINTER}`,
-        ]),
+        stderr: block(
+          "refused",
+          "the worktree <ws>/brlockedgone-tree cannot be measured",
+          [
+            "<ws>/brlockedgone-tree no longer exists, its recorded HEAD is <sha2>",
+            "it is locked, on removable media, which a prune skips, so unlock it",
+            ...PRUNE_LINES,
+          ],
+          PRUNE_NEXT_LINE,
+        ),
         branch: "unchanged",
         tree: "absent",
       });
@@ -661,152 +684,194 @@ describe("retire-branch.mts branch holders", () => {
 
 describe("retire-branch.mts usage", () => {
   scenario(
-    "USAGE: --help as the first argument answers before anything after it is parsed",
+    "USAGE: --help answers from any position, first on the line before anything after it is parsed",
     async (ws) => {
       const { repo } = await buildRepo(ws, "helpfirst");
-      const run = await spawnText([process.execPath, SCRIPT, "--help", "--branch"], {
-        cwd: repo,
-        timeoutMs: 60_000,
-      });
-      expect({ status: run.status, stdout: run.stdout.trimEnd(), stderr: run.stderr }).toEqual({
-        status: EXIT_OK,
-        stdout: await help(),
-        stderr: "",
-      });
+      // First on the line it answers before the parse, later it is one option among the others.
+      for (const args of [
+        ["--help", "--branch"],
+        ["--branch", "topic", "--help"],
+      ]) {
+        const run = await spawnText([process.execPath, SCRIPT, ...args], {
+          cwd: repo,
+          timeoutMs: 60_000,
+        });
+        expect({ status: run.status, stdout: run.stdout.trimEnd(), stderr: run.stderr }).toEqual({
+          status: EXIT_OK,
+          stdout: await help(),
+          stderr: "",
+        });
+      }
     },
   );
 
-  const LOSSY =
-    " holds U+FFFD, which also stands for bytes the runtime could not decode, so it is ambiguous; give a spelling without it (a directory through a symbolic link with a plain name)";
-  const usageCases: Array<{ id: string; args: string[]; reason: string }> = [
+  const lossy = (flag: string): Usage => ({
+    fact: `${flag} holds U+FFFD`,
+    detail: [
+      "U+FFFD also stands for bytes the runtime could not decode, so the spelling is ambiguous",
+    ],
+    next: "give a spelling without it, a directory through a symbolic link with a plain name",
+  });
+  interface Usage {
+    fact: string;
+    detail?: string[];
+    next?: string;
+  }
+  const usageCases: Array<{ id: string; args: string[]; reason: Usage }> = [
     {
       id: "a flag without a value",
       args: ["--branch"],
-      reason: "Option '--branch <value>' argument missing",
+      reason: { fact: "--branch needs a value" },
     },
     {
       id: "a value that is really the next flag",
       args: ["--branch", "--execute"],
-      reason:
-        "Option '--branch' argument is ambiguous.\nDid you forget to specify the option argument for '--branch'?\nTo specify an option argument starting with a dash use '--branch=-XYZ'.",
+      reason: {
+        fact: "--branch needs a value, the word after it is an option",
+        next: "pass a value that starts with a dash as --branch=<value>",
+      },
     },
-    { id: "no branch at all", args: ["--execute"], reason: "--branch or --worktree is required" },
-    { id: "an empty value", args: ["--worktree", ""], reason: "--worktree needs a value" },
+    {
+      id: "no branch at all",
+      args: ["--execute"],
+      reason: { fact: "--branch or --worktree is required" },
+    },
+    {
+      id: "an empty value",
+      args: ["--worktree", ""],
+      reason: { fact: "--worktree needs a value" },
+    },
     {
       id: "an empty value shadowed by a later one",
       args: ["--worktree", "", "--worktree", "tree"],
-      reason: "--worktree needs a value",
+      reason: { fact: "--worktree needs a value" },
     },
     {
       id: "both forms at once",
       args: ["--branch", "topic", "--worktree", "tree"],
-      reason: "--branch and --worktree are two forms of one command; pass one of them",
+      reason: {
+        fact: "--branch and --worktree are two forms of one command",
+        next: "pass one of them",
+      },
     },
     {
       id: "a branch-only flag under --worktree",
       args: ["--worktree", "tree", "--original-tip", "abc"],
-      reason: "--original-tip applies to the --branch form only",
+      reason: { fact: "--original-tip applies to the --branch form only" },
     },
     {
       id: "--pushed under --worktree",
       args: ["--worktree", "tree", "--pushed"],
-      reason: "--pushed applies to the --branch form only",
+      reason: { fact: "--pushed applies to the --branch form only" },
     },
     {
       id: "--pushed with a pre-rebase tip",
       args: ["--branch", "topic", "--pushed", "--original-tip", "abc"],
-      reason:
-        "--original-tip and --pushed do not combine: a pre-rebase tip is proven against the mainline, which --pushed never consults",
+      reason: {
+        fact: "--original-tip and --pushed do not combine",
+        detail: ["a pre-rebase tip is proven against the mainline, which --pushed never consults"],
+      },
     },
     {
       id: "--pushed with a mainline",
       args: ["--branch", "topic", "--pushed", "--mainline", "develop"],
-      reason:
-        "--mainline and --pushed do not combine: --pushed judges the branch against its remote ref, never the mainline",
+      reason: {
+        fact: "--mainline and --pushed do not combine",
+        detail: ["--pushed judges the branch against its remote ref, never the mainline"],
+      },
     },
     {
       id: "an unknown option",
       args: ["--branch", "topic", "--nope"],
-      reason: "Unknown option '--nope'",
+      reason: { fact: "unknown option: --nope" },
     },
     {
       id: "a positional argument",
       args: ["--worktree", "tree", "extra words"],
-      reason: "Unexpected argument 'extra words'. This command does not take positional arguments",
+      reason: { fact: "unexpected argument: extra words" },
     },
     {
       id: "an unknown option holding a quote",
       args: ["--worktree", "tree", "--don't"],
-      reason: "Unknown option '--don't'",
+      reason: { fact: "unknown option: --don't" },
     },
     {
       id: "an unknown option holding a newline",
       args: ["--worktree", "tree", "--don't\nme"],
-      reason: "Unknown option '--don't\nme'",
+      reason: { fact: "unknown option: --don't\nme" },
     },
     {
       id: "a positional holding a quote",
       args: ["--worktree", "tree", "don't"],
-      reason: "Unexpected argument 'don't'. This command does not take positional arguments",
+      reason: { fact: "unexpected argument: don't" },
     },
     {
       id: "branch and mainline naming the same ref",
       args: ["--branch", "main", "--mainline", "main", "--execute"],
-      reason:
-        "--branch and --mainline are both 'main'; that would judge the mainline against itself and then delete it",
+      reason: {
+        fact: "--branch and --mainline are both main",
+        detail: ["that would judge the mainline against itself, then delete it"],
+      },
     },
     // The runtime replaces a byte it cannot decode with U+FFFD, so the character names
     // two things at once: the spelled name, and a lossy reading of a sibling.
     {
       id: "a worktree path holding U+FFFD",
       args: ["--worktree", "tree\uFFFD"],
-      reason: `--worktree${LOSSY}`,
+      reason: lossy("--worktree"),
     },
     {
       id: "a branch name holding U+FFFD",
       args: ["--branch", "topic\uFFFD"],
-      reason: `--branch${LOSSY}`,
+      reason: lossy("--branch"),
     },
     {
       id: "a repo root holding U+FFFD",
       args: ["--repo-root", "/repo\uFFFD", "--branch", "topic"],
-      reason: `--repo-root${LOSSY}`,
+      reason: lossy("--repo-root"),
     },
     {
       id: "a mainline holding U+FFFD",
       args: ["--branch", "topic", "--mainline", "main\uFFFD"],
-      reason: `--mainline${LOSSY}`,
+      reason: lossy("--mainline"),
     },
     {
       id: "a remote holding U+FFFD",
       args: ["--branch", "topic", "--remote", "origin\uFFFD"],
-      reason: `--remote${LOSSY}`,
+      reason: lossy("--remote"),
     },
     {
       id: "an original tip holding U+FFFD",
       args: ["--branch", "topic", "--original-tip", "abc\uFFFD"],
-      reason: `--original-tip${LOSSY}`,
+      reason: lossy("--original-tip"),
     },
   ];
+
   scenario(
-    "USAGE: every mistake exits 2 with its reason, then the help text, before the repository is read",
+    "USAGE: every mistake exits 2 on a usage block, the fact, the three forms, and the next step, before the repository is read",
     async (ws) => {
-      // One repository for every row: a usage error ends the run before the first git call, so the
-      // rows run side by side over it.
+      // One repository for every row, and a root that is no repository: a run that read its root
+      // before its arguments would end broken there, so the usage block proves the order.
       const { repo } = await buildRepo(ws, "usage");
+      const nowhere = join(ws, "nowhere");
+      mkdirSync(nowhere);
       const outcomes = await Promise.all(
         usageCases.map(async (row) => ({
           id: row.id,
-          ...(await retire(ws, { repo, branch: "main" }, ["--repo-root", repo, ...row.args])),
+          ...(await retire(ws, { repo, branch: "main" }, ["--repo-root", nowhere, ...row.args])),
         })),
       );
-      const helpText = await help();
       expect(outcomes).toEqual(
         usageCases.map((row) => ({
           id: row.id,
           status: EXIT_USAGE,
           stdout: "",
-          stderr: `${row.reason}\n\n${helpText}`,
+          stderr: block(
+            "usage",
+            row.reason.fact,
+            [...(row.reason.detail ?? []), ...USAGE_FORMS],
+            row.reason.next ?? "rerun with --help",
+          ),
           branch: "unchanged",
           tree: "none",
         })),

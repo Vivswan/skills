@@ -58,7 +58,7 @@ Git treats the grafted boundary as a root, so history it cannot see reads as "no
 
 A branch whose pull request waits, open and unmerged, is preserved somewhere the landing gates never look: on the remote branch it is pushed to. Before `--pushed`, the only way out was `--worktree` plus a hand `git branch -D`, the deletion this page's first section exists to prevent.
 
-The proof is opt-in. The `--branch` form's exit 0 promises "landed", and a pushed, unlanded branch accepted without a flag would read as landed to whoever skims it. So `--pushed` is said, the gate line reads `[pushed]`, and the last line reads `PUSHED`, never `LANDED`.
+The proof is opt-in. The `--branch` form's exit 0 promises "landed", and a pushed, unlanded branch accepted without a flag would read as landed to whoever skims it. So `--pushed` is said, the gate line reads `pushed`, and the closing line reads `ok: <branch> retired at <sha>, <remote>/<branch> holds it`, never `it landed on`.
 
 What it reads:
 

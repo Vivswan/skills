@@ -8,9 +8,11 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   afterGates,
+  block,
   buildRepo,
   clean,
   commitOnBranch,
+  count,
   EXIT_BROKEN,
   EXIT_OK,
   EXIT_REFUSED,
@@ -24,6 +26,7 @@ import {
   retire,
   retireHarness,
   rev,
+  step,
   tip,
   topicInTree,
 } from "./harness";
@@ -31,17 +34,29 @@ import {
 const { scenario } = retireHarness();
 
 const fetched = (name: string): string =>
-  `[fetch] ${name} -> <sha1> (the remote-tracking ref was already current)`;
+  step("fetch", `${name} is at <sha1>, the remote-tracking ref was already current`);
 const holds = (name: string, sha: string): string =>
-  `[pushed] ${name} holds ${sha}; the remote ref stays`;
-const unmoved = (name: string): string => `[recheck] ${name} did not move; the gates still hold`;
-const deleted = (sha: string): string => `[delete] deleted refs/heads/topic (was ${sha})`;
+  step("pushed", `${name} holds ${sha}, the remote ref stays`);
+const unmoved = (name: string): string =>
+  step("recheck", `${name} did not move, the gates still hold`);
+const deleted = (sha: string): string =>
+  step("delete", `deleted refs/heads/topic, it was at ${sha}`);
 const retired = (name: string, sha: string): string =>
-  `PUSHED: topic retired at ${sha}; ${name} holds it`;
-const unpushed = (label: string, subject: string, reference: string, count = 1) =>
-  `REFUSED: ${label} (${subject}) is NOT held by origin/topic (${reference}): ${count} commit(s) are not pushed there. Push them first.`;
+  block("ok", `topic retired at ${sha}, ${name} holds it`);
+const unpushed = (label: string, subject: string, reference: string, ahead = 1) =>
+  block(
+    "refused",
+    `${label} at ${subject} is not held by origin/topic at ${reference}`,
+    [`${count(ahead, "commit")} ${ahead === 1 ? "is" : "are"} not pushed there`],
+    ahead === 1 ? "push it first" : "push them first",
+  );
 const self = (remote: string): string =>
-  `BROKEN: ${remote} is this repository itself; a branch proves nothing against its own refs (name another with --remote)`;
+  block(
+    "broken",
+    `${remote} is this repository itself`,
+    ["a branch proves nothing against its own refs"],
+    "name another remote with --remote",
+  );
 
 describe("retire-branch.mts --pushed", () => {
   scenario(
@@ -68,7 +83,7 @@ describe("retire-branch.mts --pushed", () => {
         status: EXIT_OK,
         stdout: lines(
           fetched("origin/topic"),
-          "[branch] refs/heads/topic is at <sha1>",
+          "branch    refs/heads/topic is at <sha1>",
           holds("origin/topic", "<sha1>"),
           clean("<ws>/pushed-tree"),
           unmoved("origin/topic"),
@@ -111,7 +126,7 @@ describe("retire-branch.mts --pushed", () => {
       status: EXIT_OK,
       stdout: lines(
         fetched("origin/topic"),
-        "[branch] refs/heads/topic is at <sha2>",
+        "branch    refs/heads/topic is at <sha2>",
         holds("origin/topic", "<sha2>"),
         NO_TREE,
         unmoved("origin/topic"),
@@ -145,7 +160,7 @@ describe("retire-branch.mts --pushed", () => {
         ]),
       ).toEqual({
         status: EXIT_REFUSED,
-        stdout: lines(fetched("origin/topic"), "[branch] refs/heads/topic is at <sha2>"),
+        stdout: lines(fetched("origin/topic"), "branch    refs/heads/topic is at <sha2>"),
         stderr: unpushed("topic", "<sha2>", "<sha1>", 2),
         branch: "unchanged",
         tree: "present",
@@ -178,7 +193,7 @@ describe("retire-branch.mts --pushed", () => {
       }).toEqual({
         sameTree: true,
         status: EXIT_REFUSED,
-        stdout: lines(fetched("origin/topic"), "[branch] refs/heads/topic is at <sha2>"),
+        stdout: lines(fetched("origin/topic"), "branch    refs/heads/topic is at <sha2>"),
         stderr: unpushed("topic", "<sha2>", "<sha1>"),
         branch: "unchanged",
         tree: "none",
@@ -203,7 +218,7 @@ describe("retire-branch.mts --pushed", () => {
         status: EXIT_BROKEN,
         stdout: "",
         stderr:
-          "BROKEN: refs/heads/no-such-branch is not a branch of this repository: an unanswered question, not a passed gate",
+          "broken: refs/heads/no-such-branch is not a branch of this repository\n  an unanswered question, not a passed gate\nnext: pass a branch git branch lists",
         branch: "unchanged",
         tree: "none",
       } as const;
@@ -236,7 +251,7 @@ describe("retire-branch.mts --pushed", () => {
         ]),
       ).toEqual({
         status: EXIT_REFUSED,
-        stdout: lines(fetched("origin/topic"), "[branch] refs/heads/topic is at <sha2>"),
+        stdout: lines(fetched("origin/topic"), "branch    refs/heads/topic is at <sha2>"),
         stderr: unpushed("topic", "<sha2>", "<sha1>"),
         branch: "unchanged",
         tree: "none",
@@ -267,7 +282,8 @@ describe("retire-branch.mts --pushed", () => {
         noTracking: 2,
         status: EXIT_BROKEN,
         stdout: "",
-        stderr: "BROKEN: origin advertises no refs/heads/topic; nothing there holds topic",
+        stderr:
+          "broken: origin advertises no refs/heads/topic\n  nothing there holds topic\nnext: push the branch first, or name the remote that holds it with --remote",
         branch: "unchanged",
         tree: "none",
       });
@@ -297,7 +313,7 @@ describe("retire-branch.mts --pushed", () => {
         status: EXIT_OK,
         stdout: lines(
           fetched("origin/topic"),
-          "[branch] refs/heads/topic is at <sha1>",
+          "branch    refs/heads/topic is at <sha1>",
           holds("origin/topic", "<sha1>"),
           NO_TREE,
           unmoved("origin/topic"),
@@ -342,11 +358,11 @@ describe("retire-branch.mts --pushed", () => {
           status: EXIT_OK,
           stdout: lines(
             fetched("fork/topic"),
-            "[branch] refs/heads/topic is at <sha1>",
+            "branch    refs/heads/topic is at <sha1>",
             holds("fork/topic", "<sha1>"),
             NO_TREE,
-            "[delete] would delete refs/heads/topic at <sha1> (add --execute)",
-            "REHEARSED: every gate passed for topic; nothing was destroyed",
+            "delete    would delete refs/heads/topic at <sha1>",
+            "ok: every gate passed for topic, nothing was destroyed\nnext: add --execute to delete refs/heads/topic",
           ),
           stderr: "",
           branch: "unchanged",
@@ -355,7 +371,8 @@ describe("retire-branch.mts --pushed", () => {
         byFlag: {
           status: EXIT_BROKEN,
           stdout: "",
-          stderr: "BROKEN: origin advertises no refs/heads/topic; nothing there holds topic",
+          stderr:
+            "broken: origin advertises no refs/heads/topic\n  nothing there holds topic\nnext: push the branch first, or name the remote that holds it with --remote",
           branch: "unchanged",
           tree: "none",
         },
@@ -406,7 +423,7 @@ describe("retire-branch.mts --pushed", () => {
           status: EXIT_OK,
           stdout: lines(
             fetched("origin/topic"),
-            "[branch] refs/heads/topic is at <sha1>",
+            "branch    refs/heads/topic is at <sha1>",
             holds("origin/topic", "<sha1>"),
             NO_TREE,
             unmoved("origin/topic"),
@@ -441,7 +458,7 @@ describe("retire-branch.mts --pushed", () => {
         status: EXIT_OK,
         stdout: lines(
           fetched("fork/topic"),
-          "[branch] refs/heads/topic is at <sha1>",
+          "branch    refs/heads/topic is at <sha1>",
           holds("fork/topic", "<sha1>"),
           NO_TREE,
           unmoved("fork/topic"),
@@ -487,16 +504,12 @@ describe("retire-branch.mts --pushed", () => {
         status: EXIT_REFUSED,
         stdout: lines(
           fetched("origin/topic"),
-          "[branch] refs/heads/topic is at <sha1>",
+          "branch    refs/heads/topic is at <sha1>",
           holds("origin/topic", "<sha1>"),
           clean("<ws>/rewound-tree"),
-          "[recheck] origin/topic moved <sha1> -> <sha2> while the gates ran",
+          "recheck   origin/topic moved from <sha1> to <sha2> while the gates ran",
         ),
-        stderr: unpushed(
-          "topic (re-checked: origin/topic moved <sha1> -> <sha2> while the gates ran)",
-          "<sha1>",
-          "<sha2>",
-        ),
+        stderr: unpushed("topic", "<sha1>", "<sha2>"),
         branch: "unchanged",
         tree: "present",
       });

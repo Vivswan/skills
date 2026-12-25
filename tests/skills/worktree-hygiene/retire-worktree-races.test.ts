@@ -27,6 +27,7 @@ import {
   retire,
   retireHarness,
   shimDir,
+  step,
   topicInTree,
   wouldRemove,
 } from "./harness";
@@ -34,8 +35,16 @@ import {
 const { scenario } = retireHarness();
 
 const oneIgnored = (tree: string): string =>
-  "[worktree] 1 ignored entry(ies) will be destroyed with the tree, a nested repository counting once (list them with: " +
-  `git -C '${tree}' -c core.ignoreCase=false -c core.fsmonitor=false status --porcelain -uall --ignore-submodules=none --ignored)`;
+  lines(
+    step(
+      "worktree",
+      "1 ignored entry will be destroyed with the tree, a nested repository counting once",
+    ),
+    step(
+      "worktree",
+      `list them with: git -C '${tree}' -c core.ignoreCase=false -c core.fsmonitor=false status --porcelain -uall --ignore-submodules=none --ignored`,
+    ),
+  );
 
 // Every state the judge reads can change while it runs: these pins write during a read
 // and show which read sees it. The writer probe is the first read; every working-tree
@@ -62,7 +71,7 @@ describe("retire-branch.mts --worktree form, writes during the run", () => {
         status: EXIT_REFUSED,
         stdout: lines(detachedAt("<ws>/wtlatecommit-tree"), reachable("refs/heads/topic")),
         stderr:
-          "REFUSED: <ws>/wtlatecommit-tree committed while the final checks ran (HEAD is now at <sha2>, judged at <sha1>)",
+          "refused: <ws>/wtlatecommit-tree committed while the final checks ran\n  HEAD is now at <sha2>, judged at <sha1>\nnext: rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -90,7 +99,7 @@ describe("retire-branch.mts --worktree form, writes during the run", () => {
         status: EXIT_REFUSED,
         stdout: lines(detachedAt("<ws>/wtlateanchor-tree"), reachable("refs/heads/topic")),
         stderr:
-          "REFUSED: <ws>/wtlateanchor-tree committed while the final checks ran (HEAD is now at <sha2>, judged at <sha1>)",
+          "refused: <ws>/wtlateanchor-tree committed while the final checks ran\n  HEAD is now at <sha2>, judged at <sha1>\nnext: rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -116,7 +125,7 @@ describe("retire-branch.mts --worktree form, writes during the run", () => {
         status: EXIT_REFUSED,
         stdout: lines(detachedAt("<ws>/wtlatetag-tree"), reachable("refs/tags/keep")),
         stderr:
-          "REFUSED: refs/tags/keep vanished while the final checks ran; HEAD <sha1> was reachable from it",
+          "refused: refs/tags/keep vanished while the final checks ran\n  HEAD <sha1> was reachable from it\nnext: rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -146,7 +155,7 @@ describe("retire-branch.mts --worktree form, writes during the run", () => {
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wtlateprivanchor-tree"), reachable("refs/heads/topic")),
         stderr:
-          "REFUSED: refs/tags/keep vanished while the final checks ran; refs/worktree/a (<sha2>) was reachable from it",
+          "refused: refs/tags/keep vanished while the final checks ran\n  refs/worktree/a at <sha2> was reachable from it\nnext: rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -173,7 +182,7 @@ describe("retire-branch.mts --worktree form, writes during the run", () => {
         stderr: holdsWork(
           "<ws>/wtnestedlate-tree",
           [
-            "a repository is nested at dir (.git directory); its history and stashes die with the tree",
+            "a repository is nested at dir\n  its .git directory, with its history and stashes, dies with the tree",
           ],
           " while the final checks ran",
         ),
@@ -197,7 +206,7 @@ describe("retire-branch.mts --worktree form, writes during the run", () => {
         status: EXIT_OK,
         stdout: lines(
           detachedAt("<ws>/wtunanchored-tree"),
-          "[head] <sha1> is now reachable from refs/tags/late (was unanchored)",
+          "head      <sha1> is now reachable from refs/tags/late, it was unanchored",
           clean("<ws>/wtunanchored-tree"),
           wouldRemove("<ws>/wtunanchored-tree"),
           rehearsedTree("<ws>/wtunanchored-tree"),
@@ -225,7 +234,7 @@ describe("retire-branch.mts --worktree form, writes during the run", () => {
         stdout: lines(
           detachedAt("<ws>/wtanchorswap-tree"),
           reachable("refs/tags/old"),
-          "[head] <sha1> is now reachable from refs/tags/new (was refs/tags/old)",
+          "head      <sha1> is now reachable from refs/tags/new, it was reachable from refs/tags/old",
           clean("<ws>/wtanchorswap-tree"),
           wouldRemove("<ws>/wtanchorswap-tree"),
           rehearsedTree("<ws>/wtanchorswap-tree"),
@@ -275,7 +284,7 @@ describe("retire-branch.mts --worktree form, writes during the run", () => {
         stdout: lines(holds("<ws>/wtmidhidden-tree"), reachable("refs/heads/topic")),
         stderr: holdsWork(
           "<ws>/wtmidhidden-tree",
-          ["1 change(s) hidden from status: t.txt (assume-unchanged, edited)"],
+          ["1 change hidden from status:", "  t.txt, assume-unchanged, edited"],
           " while the final checks ran",
         ),
         branch: "unchanged",
@@ -314,7 +323,7 @@ describe("retire-branch.mts --worktree form, writes during the run", () => {
           ),
           stderr: holdsWork(
             "<ws>/wtmidcase-tree",
-            ["1 uncommitted change(s): ?? IMPORTANT.txt"],
+            ["1 uncommitted change:", "  ?? IMPORTANT.txt"],
             " while the final checks ran",
           ),
           branch: "unchanged",
@@ -379,7 +388,8 @@ describe("retire-branch.mts --worktree form, writes during the run", () => {
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wtlatehidden-tree"), reachable("refs/heads/topic")),
         stderr: holdsWork("<ws>/wtlatehidden-tree", [
-          `1 change(s) hidden from status: t.txt (${flag}, edited)`,
+          "1 change hidden from status:",
+          `  t.txt, ${flag}, edited`,
         ]),
         branch: "unchanged",
         tree: "present",
@@ -440,14 +450,14 @@ describe("retire-branch.mts --worktree form, writes during the run", () => {
         rmSync(join(site.tree, "sub", "draft.txt"));
         outcomes[`${row.name} emptied`] = await retire(ws, site, args);
         const shown = `<ws>/${row.name}-tree`;
-        const holdsOther = `[worktree] ${shown} holds refs/heads/other at <sha1>; the branch stays`;
+        const holdsOther = `worktree  ${shown} holds refs/heads/other at <sha1>, the branch stays`;
         expected[row.name] = {
           status: EXIT_REFUSED,
           stdout: lines(holdsOther, reachable("refs/heads/main, refs/heads/other")),
           stderr: holdsWork(
             shown,
             [
-              "the submodule directory sub is not initialized yet holds 1 file(s), which status never looks at",
+              "the submodule directory sub is not initialized yet holds 1 file, which status never looks at",
             ],
             row.late,
           ),
@@ -505,7 +515,10 @@ describe("retire-branch.mts --worktree form, writes during the run", () => {
             holds("<ws>/wtlatecase-tree"),
             reachable("refs/heads/other, refs/heads/topic"),
           ),
-          stderr: holdsWork("<ws>/wtlatecase-tree", ["1 uncommitted change(s): ?? IMPORTANT.txt"]),
+          stderr: holdsWork("<ws>/wtlatecase-tree", [
+            "1 uncommitted change:",
+            "  ?? IMPORTANT.txt",
+          ]),
           branch: "unchanged",
           tree: "present",
         },
@@ -540,7 +553,7 @@ describe("retire-branch.mts --worktree form, writes during the run", () => {
           oneIgnored("<ws>/wtlatenested-tree"),
         ),
         stderr: holdsWork("<ws>/wtlatenested-tree", [
-          "another worktree lies inside this tree: <ws>/wtlatenested-tree/child (remove it first)",
+          "another worktree lies inside this tree, <ws>/wtlatenested-tree/child, remove it first",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -566,7 +579,7 @@ describe("retire-branch.mts --worktree form, writes during the run", () => {
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wtlatebisect-tree"), reachable("refs/heads/topic")),
         stderr: holdsWork("<ws>/wtlatebisect-tree", [
-          "an operation is in progress (BISECT_LOG present)",
+          "an operation is in progress, BISECT_LOG is present",
         ]),
         branch: "unchanged",
         tree: "present",

@@ -13,6 +13,7 @@ import {
   containment,
   type Gates,
   judgeWorktree,
+  originalTipNext,
   type Removal,
   type Retiring,
   refuse,
@@ -20,12 +21,14 @@ import {
   requirePushed,
   reverify,
   step,
+  UNLANDED_NEXT,
 } from "./retire/judge.mts";
 import {
   armTeardown,
+  type Block,
   broken,
   COMMIT_ID,
-  type Exit,
+  closing,
   emit,
   exitWith,
   FETCH_TIMEOUT_MS,
@@ -49,6 +52,7 @@ import {
   runTeardown,
   short,
   stashesOnBranch,
+  sublist,
   type Target,
   type Worktree,
   ZERO_HEAD,
@@ -56,29 +60,44 @@ import {
 
 const EXIT_USAGE = 2;
 
+const SYNOPSIS = [
+  "retire-branch.mts --branch <name> [options]",
+  "retire-branch.mts --branch <name> --pushed [options]",
+  "retire-branch.mts --worktree <path> [options]",
+];
 const USAGE = [
-  "usage: retire-branch.mts --branch <name> [options]           retire a LANDED branch: worktree, then ref",
-  "       retire-branch.mts --branch <name> --pushed [options]  retire a PUSHED branch: worktree, then local ref; the remote ref stays",
-  "       retire-branch.mts --worktree <path> [options]         remove one worktree; its branch stays",
-  "",
-  "  --branch <name>       the branch to retire",
-  "  --worktree <path>     the worktree to remove, on an unlanded branch or detached",
-  "  --repo-root <path>    repository to operate in (default: cwd)",
-  "  --no-writer-check     skip the lsof live-writer probe (hosts without a usable lsof)",
-  "  --execute             actually remove the worktree and, under --branch, delete the ref",
-  "  --branch only:",
-  "  --pushed              prove the tip held by <remote>/<name> instead of landed; the remote ref stays",
-  "  --remote <name>       remote of the mainline (default: origin), or under --pushed of the branch (default: where git push sends it)",
-  "  --mainline <name>     branch the work must have landed on; not with --pushed (default: main)",
-  "  --original-tip <sha>  pre-rebase tip to also prove landed; not with --pushed",
-  "",
-  "prints: one [gate] line per step; without --execute the destructive steps read 'would ... (add --execute)' and",
-  "        the run ends 'REHEARSED: every gate passed for <branch or path>; nothing was destroyed'",
-  "exits: 0 every requested step passed; 1 a gate refused on the evidence;",
-  "       2 usage error; 3 broken measurement (the question was never answered)",
+  `usage: ${SYNOPSIS[0]}`,
+  ...SYNOPSIS.slice(1).map((form) => `       ${form}`),
+  "  --branch <name>       retire this branch once its work is proven landed, worktree then ref",
+  "  --pushed              with --branch: prove the tip held by <remote>/<name>, the remote ref stays",
+  "  --worktree <path>     remove this one worktree, landed or not, its branch stays",
+  "  --repo-root <path>    the repository to operate in (default: cwd)",
+  "  --remote <name>       with --branch: the mainline's remote (default: origin)",
+  "                        under --pushed the branch's remote (default: where git push sends it)",
+  "  --mainline <name>     with --branch: the branch the work must have landed on (default: main)",
+  "                        not with --pushed",
+  "  --original-tip <sha>  with --branch: a pre-rebase tip to prove landed too, not with --pushed",
+  "  --no-writer-check     skip the lsof live-writer probe",
+  "  --execute             remove the worktree and, under --branch, delete the ref",
+  "  --help, -h            this help, from any position on the line",
+  "prints: one line per gate step, its label first",
+  "        without --execute the destructive steps read would ..., and the run closes on ok:",
+  "exits:  0  every requested step passed",
+  "        1  a gate refused on the evidence",
+  "        2  usage",
+  "        3  broken, the question was never answered",
 ].join("\n");
 
-const usage: Exit = (message) => exitWith(EXIT_USAGE, `${message}\n\n${USAGE}`);
+// The usage block: the fact, any detail, the three forms, and the way out.
+function usage(fact: string, block: Block = {}): never {
+  return exitWith(
+    EXIT_USAGE,
+    closing("usage", fact, {
+      detail: [...(block.detail ?? []), ...SYNOPSIS],
+      next: block.next ?? "rerun with --help",
+    }),
+  );
+}
 
 const OPTIONS = {
   branch: { type: "string" },
@@ -110,9 +129,28 @@ function parsed(argv: string[]) {
       tokens: true,
     });
   } catch (error) {
-    // parseArgs's own words: the usage contract is its grammar.
-    return usage(error instanceof Error ? error.message : String(error));
+    const fault = argumentFault(error instanceof Error ? error.message : String(error));
+    return usage(fault.fact, fault.next === undefined ? {} : { next: fault.next });
   }
+}
+
+// parseArgs's four faults in the block's own words; any other message is passed on by its first sentence,
+// since the usage contract is parseArgs's grammar.
+function argumentFault(message: string): { fact: string; next?: string } {
+  const missing = /^Option '(--[^ ']+)[^']*' argument missing/.exec(message);
+  if (missing?.[1] !== undefined) return { fact: `${missing[1]} needs a value` };
+  const dashed = /^Option '(--[^']+)' argument is ambiguous/.exec(message);
+  if (dashed?.[1] !== undefined) {
+    return {
+      fact: `${dashed[1]} needs a value, the word after it is an option`,
+      next: `pass a value that starts with a dash as ${dashed[1]}=<value>`,
+    };
+  }
+  const unknown = /^Unknown option '(.+)'$/s.exec(message);
+  if (unknown?.[1] !== undefined) return { fact: `unknown option: ${unknown[1]}` };
+  const positional = /^Unexpected argument '(.+)'\. This command/s.exec(message);
+  if (positional?.[1] !== undefined) return { fact: `unexpected argument: ${positional[1]}` };
+  return { fact: message.split(". ")[0]?.replace(/\.$/, "") ?? message };
 }
 
 type Values = ReturnType<typeof parsed>["values"];
@@ -123,9 +161,12 @@ type Values = ReturnType<typeof parsed>["values"];
 // a ref lookup would then select the other, so every value is refused at the boundary.
 function spellable(value: string, what: string): string {
   if (value.includes("\uFFFD"))
-    usage(
-      `${what} holds U+FFFD, which also stands for bytes the runtime could not decode, so it is ambiguous; give a spelling without it (a directory through a symbolic link with a plain name)`,
-    );
+    usage(`${what} holds U+FFFD`, {
+      detail: [
+        "U+FFFD also stands for bytes the runtime could not decode, so the spelling is ambiguous",
+      ],
+      next: "give a spelling without it, a directory through a symbolic link with a plain name",
+    });
   return value;
 }
 
@@ -134,13 +175,13 @@ function spellable(value: string, what: string): string {
 function parseProof(values: Values): Proof {
   if (values.pushed === true) {
     if (values["original-tip"] !== undefined)
-      usage(
-        "--original-tip and --pushed do not combine: a pre-rebase tip is proven against the mainline, which --pushed never consults",
-      );
+      usage("--original-tip and --pushed do not combine", {
+        detail: ["a pre-rebase tip is proven against the mainline, which --pushed never consults"],
+      });
     if (values.mainline !== undefined)
-      usage(
-        "--mainline and --pushed do not combine: --pushed judges the branch against its remote ref, never the mainline",
-      );
+      usage("--mainline and --pushed do not combine", {
+        detail: ["--pushed judges the branch against its remote ref, never the mainline"],
+      });
     return { kind: "pushed", remote: values.remote ?? null };
   }
   const mainline: RemoteBranch = {
@@ -148,9 +189,9 @@ function parseProof(values: Values): Proof {
     branch: values.mainline ?? "main",
   };
   if (values.branch === mainline.branch)
-    usage(
-      `--branch and --mainline are both '${values.branch}'; that would judge the mainline against itself and then delete it`,
-    );
+    usage(`--branch and --mainline are both ${values.branch}`, {
+      detail: ["that would judge the mainline against itself, then delete it"],
+    });
   return { kind: "landed", mainline, originalTip: values["original-tip"] ?? null };
 }
 
@@ -158,7 +199,7 @@ function parseProof(values: Values): Proof {
 // the proof flags only under --branch, so no later step asks which form it is in.
 function parseTarget(values: Values): Target {
   if (values.branch !== undefined && values.worktree !== undefined)
-    usage("--branch and --worktree are two forms of one command; pass one of them");
+    usage("--branch and --worktree are two forms of one command", { next: "pass one of them" });
   if (values.worktree !== undefined) {
     const branchOnly = {
       "--remote": values.remote,
@@ -175,7 +216,8 @@ function parseTarget(values: Values): Target {
 }
 
 function parseOptions(argv: string[]): Options {
-  // Help as the first argument answers whatever follows it, as the page promises.
+  // Help as the first argument answers before anything after it is parsed; later on the line,
+  // the parser accepts it among the options.
   if (argv[0] === "--help" || argv[0] === "-h") {
     emit(1, USAGE);
     process.exit(0);
@@ -195,19 +237,23 @@ function parseOptions(argv: string[]): Options {
   return {
     target: parseTarget(values),
     repoRoot:
-      values["repo-root"] ??
-      spellable(process.cwd(), "the current directory (the default --repo-root)"),
+      values["repo-root"] ?? spellable(process.cwd(), "the current directory as --repo-root"),
     wantWriterCheck: values["no-writer-check"] !== true,
     execute: values.execute === true,
   };
 }
 
 function requireWorkTree(root: string): void {
-  // A BARE repository answers "false" on a ZERO exit; the answer is the stdout.
-  const inside = git(root, ["rev-parse", "--is-inside-work-tree"]);
-  if (inside.status !== 0) broken(`${root} is not a git working tree: ${inside.err}`);
-  if (inside.text.trim() !== "true")
-    broken(`${root} is a bare repository; a working tree is needed`);
+  // A bare repository, and a root inside a .git directory, answer "false" on a ZERO exit; the
+  // answer is the stdout, and the second question tells the two apart.
+  const inside = git(root, ["rev-parse", "--is-inside-work-tree", "--is-bare-repository"]);
+  if (inside.status !== 0) broken(`${root} is not a git working tree`, { detail: [inside.err] });
+  const [inWorkTree = "", bare = ""] = inside.text.trim().split("\n");
+  if (inWorkTree === "true") return;
+  const what = bare === "true" ? "a bare repository" : "inside a git directory";
+  broken(`${root} is ${what}, a working tree is needed`, {
+    next: "pass a working tree as --repo-root",
+  });
 }
 
 // `root` honours --repo-root for every gate; the survivor is a directory this run
@@ -221,16 +267,16 @@ function survivorFor(root: string, tree: Worktree | undefined, worktrees: Worktr
   // commands after the removal would run nowhere, so nothing is judged.
   const physical = physicalPath(root);
   if (physical.kind === "unresolved")
-    broken(
-      `${root} cannot be resolved to a physical path (${physical.reason}); the commands after the removal would run there, so nothing is judged`,
-    );
+    broken(`${root} cannot be resolved to a physical path, ${physical.reason}`, {
+      detail: ["the commands after the removal would run there, so nothing is judged"],
+    });
   const survivor = physical.path;
   // A tree whose path does not resolve (gone, pruned) contains nothing, root included.
   if (tree === undefined || tree.isMain || containment(root, tree.path).kind !== "within")
     return survivor;
   step(
     "anchor",
-    `--repo-root is inside the worktree being removed; the removal and the steps after it run from ${mainWorktree.path}`,
+    `--repo-root is inside the tree being removed, the removal and later steps run from ${mainWorktree.path}`,
   );
   return mainWorktree.path;
 }
@@ -240,9 +286,9 @@ function findHolder(root: string, branchRef: string): Holding {
   const worktrees = listWorktrees(root);
   const holders = worktrees.filter((tree) => holdsBranch(tree, branchRef));
   if (holders.length > 1)
-    refuse(
-      `${branchRef} is checked out in ${holders.length} worktrees at once; release all but one first`,
-    );
+    refuse(`${branchRef} is checked out in ${holders.length} worktrees at once`, {
+      next: "release all but one, then rerun",
+    });
   const holder = holders[0];
   return { holder, survivor: survivorFor(root, holder, worktrees) };
 }
@@ -250,7 +296,7 @@ function findHolder(root: string, branchRef: string): Holding {
 // The root as the filesystem spells it; requireWorkTree already proved it a checkout.
 function physicalRoot(root: string): string {
   const at = physicalPath(root);
-  if (at.kind !== "resolved") broken(`${root} cannot be resolved (${at.reason})`);
+  if (at.kind !== "resolved") broken(`${root} cannot be resolved, ${at.reason}`);
   return at.path;
 }
 
@@ -261,9 +307,9 @@ function findTree(root: string, path: string): { tree: Worktree; survivor: strin
   const given = isAbsolute(path) ? path : `${root}${sep}${path}`;
   const physical = physicalPath(given);
   if (physical.kind === "unresolved" && physical.reason === NOT_UTF8)
-    broken(
-      `${given} resolves to a path that is not valid UTF-8; this process cannot name it, so nothing is judged`,
-    );
+    broken(`${given} resolves to a path that is not valid UTF-8`, {
+      detail: ["this process cannot name it, so nothing is judged"],
+    });
   // Only a path that is not there is "missing": one this process cannot reach (EACCES)
   // may well exist, and git's prune dry run lists such a tree as missing too.
   if (
@@ -271,9 +317,9 @@ function findTree(root: string, path: string): { tree: Worktree; survivor: strin
     physical.reason !== "ENOENT" &&
     physical.reason !== "ENOTDIR"
   )
-    broken(
-      `${given} cannot be resolved (${physical.reason}); whether it exists is unknown, so nothing is judged and nothing should be pruned`,
-    );
+    broken(`${given} cannot be resolved, ${physical.reason}`, {
+      detail: ["whether it exists is unknown, so nothing is judged and nothing should be pruned"],
+    });
   // The registration first: a path git does not list is a mistake to refuse, not a
   // tree to prune. A path that resolves is matched physically; one that is missing
   // is matched as spelled (never collapsed: `..` through a missing directory names nothing).
@@ -287,24 +333,28 @@ function findTree(root: string, path: string): { tree: Worktree; survivor: strin
     return candidatePath.kind === "resolved" && candidatePath.path === physical.path;
   });
   if (tree === undefined)
-    refuse(
-      `${given} is not a registered worktree of ${root}; git worktree list names: ${worktrees.map((candidate) => candidate.path).join(", ")}`,
-    );
+    refuse(`${given} is not a registered worktree of ${root}`, {
+      detail: [
+        "git worktree list names:",
+        ...sublist(worktrees.map((candidate) => candidate.path)),
+      ],
+      next: "pass one of them",
+    });
   if (physical.kind === "unresolved")
-    broken(
-      `${given} does not resolve to an existing directory (${physical.reason}); ${PRUNE_POINTER}`,
-    );
+    broken(`${given} does not resolve to an existing directory, ${physical.reason}`, PRUNE_POINTER);
   return { tree, survivor: survivorFor(root, tree, worktrees) };
 }
 
 function requireHead(tree: Worktree): string {
   const head = tree.head;
   if (head === null || !COMMIT_ID.test(head))
-    broken(`git worktree list reported no HEAD for ${tree.path} (${head ?? "none"})`);
+    broken(`git worktree list reported no HEAD for ${tree.path}`, {
+      detail: [`it printed ${head ?? "nothing"}`],
+    });
   if (ZERO_HEAD.test(head))
-    broken(
-      `${tree.path} has an unborn HEAD (${tree.branch ?? "detached"} holds no commit yet); the gates have nothing to judge`,
-    );
+    broken(`${tree.path} has an unborn HEAD, ${tree.branch ?? "detached"} holds no commit yet`, {
+      detail: ["the gates have nothing to judge"],
+    });
   return head;
 }
 
@@ -314,33 +364,38 @@ const named = (refs: readonly string[]): string =>
 function trackingNote(at: RemoteBranch, trackingBefore: string | null, reference: string): string {
   if (trackingBefore === null) return "no remote-tracking ref existed to compare";
   if (trackingBefore === reference) return "the remote-tracking ref was already current";
-  return `the pre-fetch ${at.remote}/${at.branch} was STALE at ${short(trackingBefore)}`;
+  return `the pre-fetch ${at.remote}/${at.branch} was stale at ${short(trackingBefore)}`;
 }
 
 // A remote-tracking ref is a CACHE: after a non-fast-forward rewrite it may still
 // contain the branch. Read first only to show the operator; judged never.
-function fetchReference(root: string, at: RemoteBranch): string {
+function fetchReference(root: string, at: RemoteBranch, form: Proof["kind"]): string {
   const trackingBefore = resolveCommit(root, `refs/remotes/${at.remote}/${at.branch}`);
-  const reference = fetchRemoteBranch(root, at);
+  const reference = fetchRemoteBranch(root, at, form);
   const note = trackingNote(at, trackingBefore, reference);
-  step("fetch", `${at.remote}/${at.branch} -> ${reference} (${note})`);
+  step("fetch", `${at.remote}/${at.branch} is at ${short(reference)}, ${note}`);
   return reference;
 }
 
 function requireBranchTip(root: string, branchRef: string): string {
   const branchTip = resolveCommit(root, branchRef);
   if (branchTip === null)
-    broken(`${branchRef} does not resolve to a commit: an unanswered question, not a passed gate`);
+    broken(`${branchRef} does not resolve to a commit`, {
+      detail: ["an unanswered question, not a passed gate"],
+    });
   // `update-ref -d` dereferences by default: deleting a symbolic refs/heads/topic
   // that points at main deletes MAIN while every gate passes (verified).
   const symbolic = git(root, ["symbolic-ref", "-q", "--", branchRef]);
   if (symbolic.status === 0)
-    refuse(
-      `${branchRef} is a SYMBOLIC ref -> ${symbolic.text.trim()}; deleting it would delete that target. Resolve the symbolic ref before retrying.`,
-    );
+    refuse(`${branchRef} is a symbolic ref to ${symbolic.text.trim()}`, {
+      detail: ["deleting it would delete that target"],
+      next: "resolve the symbolic ref, then rerun",
+    });
   if (symbolic.status !== 1)
-    broken(`git symbolic-ref could not say whether ${branchRef} is symbolic: ${symbolic.err}`);
-  step("branch", `${branchRef} is at ${branchTip}`);
+    broken(`git symbolic-ref could not say whether ${branchRef} is symbolic`, {
+      detail: [symbolic.err],
+    });
+  step("branch", `${branchRef} is at ${short(branchTip)}`);
   return branchTip;
 }
 
@@ -349,13 +404,24 @@ function landedOriginalTip(
   given: string | null,
   shallow: boolean,
   reference: string,
+  branchTip: string,
 ): string | null {
   if (given === null) return null;
   const originalTip = resolveRevisionCommit(root, given);
-  if (originalTip === null) broken(`--original-tip ${given} does not resolve to a commit`);
+  if (originalTip === null)
+    broken(`--original-tip ${given} does not resolve to a commit`, {
+      next: "pass a commit this repository holds",
+    });
   step(
     "landed",
-    requireLanded({ root, shallow, label: "the pre-rebase tip", subject: originalTip, reference }),
+    requireLanded({
+      root,
+      shallow,
+      label: "the pre-rebase tip",
+      subject: originalTip,
+      reference,
+      next: originalTipNext(root, originalTip, branchTip),
+    }),
   );
   return originalTip;
 }
@@ -363,10 +429,20 @@ function landedOriginalTip(
 // Each proof returns what the destructive phase re-proves.
 function proveLanded(retiring: Retiring, proof: Proof & { kind: "landed" }): Gates {
   const { root, branch, shallow, branchRef } = retiring;
-  const reference = fetchReference(root, proof.mainline);
+  const reference = fetchReference(root, proof.mainline, "landed");
   const branchTip = requireBranchTip(root, branchRef);
-  step("landed", requireLanded({ root, shallow, label: branch, subject: branchTip, reference }));
-  const originalTip = landedOriginalTip(root, proof.originalTip, shallow, reference);
+  step(
+    "landed",
+    requireLanded({
+      root,
+      shallow,
+      label: branch,
+      subject: branchTip,
+      reference,
+      next: UNLANDED_NEXT,
+    }),
+  );
+  const originalTip = landedOriginalTip(root, proof.originalTip, shallow, reference, branchTip);
   return {
     ...retiring,
     branchTip,
@@ -381,7 +457,7 @@ function provePushed(retiring: Retiring, proof: Proof & { kind: "pushed" }): Gat
   // The local listing first, override or not: it is also where an unknown branch stops.
   const pushedTo = pushRemoteOf(root, branch);
   const at: RemoteBranch = { remote: proof.remote ?? pushedTo, branch };
-  const reference = fetchReference(root, at);
+  const reference = fetchReference(root, at, "pushed");
   const branchTip = requireBranchTip(root, branchRef);
   step(
     "pushed",
@@ -393,8 +469,11 @@ function provePushed(retiring: Retiring, proof: Proof & { kind: "pushed" }): Gat
 // The last line names the proof: a skim of exit 0 must not read a pushed branch as landed.
 function verdict(gates: Gates): string {
   const { branch, branchTip, at, proven } = gates;
-  if (proven.kind === "landed") return `LANDED: ${branch} retired at ${branchTip}`;
-  return `PUSHED: ${branch} retired at ${branchTip}; ${at.remote}/${at.branch} holds it`;
+  const tip = short(branchTip);
+  if (proven.kind === "landed") {
+    return closing("ok", `${branch} retired at ${tip}, it landed on ${at.remote}/${at.branch}`);
+  }
+  return closing("ok", `${branch} retired at ${tip}, ${at.remote}/${at.branch} holds it`);
 }
 
 function removeTree(survivor: string, path: string): void {
@@ -408,16 +487,16 @@ function removeTree(survivor: string, path: string): void {
     [...REMOVE_SAFETY, "worktree", "remove", "--", path],
     FETCH_TIMEOUT_MS,
   );
-  if (removed.status !== 0) broken(`git worktree remove ${path} failed: ${removed.err}`);
+  if (removed.status !== 0) broken(`git worktree remove ${path} failed`, { detail: [removed.err] });
   // The postcondition, checked rather than inferred from the exit code: the path must
   // be gone (ENOENT), not merely out of reach.
   const left = physicalPath(path);
   if (left.kind === "resolved")
     broken(`git worktree remove reported success but ${path} still exists`);
   if (left.reason !== "ENOENT" && left.reason !== "ENOTDIR")
-    broken(
-      `git worktree remove reported success but whether ${path} is gone cannot be confirmed (${left.reason})`,
-    );
+    broken(`git worktree remove reported success but whether ${path} is gone cannot be confirmed`, {
+      detail: [left.reason],
+    });
   if (listWorktrees(survivor).some((tree) => tree.path === path))
     broken(`git worktree remove reported success but ${path} is still registered`);
   step("worktree", `removed ${path}`);
@@ -439,24 +518,25 @@ function deletePinned(gates: Gates, survivor: string): void {
   if (deleted.status !== 0) {
     const nowAt = resolveRef(survivor, branchRef);
     if (nowAt.kind === "broken")
-      broken(
-        `${branchRef} could not be deleted (${deleted.err}) AND could not be re-read (${nowAt.reason})`,
-      );
+      broken(`${branchRef} could not be deleted, and could not be re-read`, {
+        detail: [deleted.err, nowAt.reason],
+      });
     if (nowAt.kind === "resolved" && nowAt.sha === branchTip)
-      broken(
-        `${branchRef} is still at the verified ${short(branchTip)} but the deletion failed: ${deleted.err}. The lease held; the write did not.`,
-      );
-    const now = nowAt.kind === "absent" ? "the ref is gone" : `now ${short(nowAt.sha)}`;
-    refuse(
-      `${branchRef} was not deleted: it is no longer at the verified ${short(branchTip)} (${now}). Something landed between the gate and the deletion; re-run.`,
-    );
+      broken(`${branchRef} is still at the verified ${short(branchTip)}, but the deletion failed`, {
+        detail: [deleted.err, "the lease held, the write did not"],
+      });
+    const now = nowAt.kind === "absent" ? "the ref is gone" : `it is now at ${short(nowAt.sha)}`;
+    refuse(`${branchRef} was not deleted, it is no longer at the verified ${short(branchTip)}`, {
+      detail: [now, "something landed between the gate and the deletion"],
+      next: "rerun",
+    });
   }
   // The postcondition, checked rather than inferred: only ABSENT confirms it.
   const afterDelete = resolveRef(survivor, branchRef);
   if (afterDelete.kind === "broken")
-    broken(
-      `update-ref reported success but ${branchRef} could not be re-read to confirm it (${afterDelete.reason})`,
-    );
+    broken(`update-ref reported success but ${branchRef} could not be re-read to confirm it`, {
+      detail: [afterDelete.reason],
+    });
   if (afterDelete.kind === "resolved")
     broken(
       `update-ref reported success but ${branchRef} still resolves to ${short(afterDelete.sha)}`,
@@ -489,17 +569,26 @@ function retireBranch(options: Options, target: Target & { kind: "branch" }): vo
     step("worktree", `no worktree holds ${branchRef}`);
     const stashes = stashesOnBranch(root, name, branchTip);
     if (stashes.length > 0)
-      refuse(`${name} has unfinished stashed work:\n  - ${stashes.join("\n  - ")}`);
+      refuse(`${name} has unfinished stashed work`, {
+        detail: stashes,
+        next: "pop or drop each stash, then rerun",
+      });
   } else {
     judgeWorktree(removal, "first");
     step("worktree", cleanVerdict(removal.tree.path, options.wantWriterCheck));
-    if (!options.execute) step("worktree", `would remove ${removal.tree.path} (add --execute)`);
+    if (!options.execute) step("worktree", `would remove ${removal.tree.path}`);
   }
 
   if (!options.execute) {
-    step("delete", `would delete ${branchRef} at ${branchTip} (add --execute)`);
+    step("delete", `would delete ${branchRef} at ${short(branchTip)}`);
     runTeardown();
-    emit(1, `REHEARSED: every gate passed for ${name}; nothing was destroyed`);
+    const removes = removal === null ? "" : `remove ${removal.tree.path} and `;
+    emit(
+      1,
+      closing("ok", `every gate passed for ${name}, nothing was destroyed`, {
+        next: `add --execute to ${removes}delete ${branchRef}`,
+      }),
+    );
     return;
   }
   // Every network read and content gate runs BEFORE the removal; between the
@@ -513,11 +602,12 @@ function retireBranch(options: Options, target: Target & { kind: "branch" }): vo
   }
   const holdersNow = listWorktrees(survivor).filter((tree) => holdsBranch(tree, branchRef));
   if (holdersNow.length > 0)
-    refuse(
-      `${branchRef} acquired a worktree while the gates ran (${holdersNow.map((tree) => tree.path).join(", ")})`,
-    );
+    refuse(`${branchRef} acquired a worktree while the gates ran`, {
+      detail: holdersNow.map((tree) => tree.path),
+      next: "rerun",
+    });
   deletePinned(gates, survivor);
-  step("delete", `deleted ${branchRef} (was ${branchTip})`);
+  step("delete", `deleted ${branchRef}, it was at ${short(branchTip)}`);
   runTeardown();
   emit(1, verdict(gates));
 }
@@ -527,11 +617,11 @@ function removeWorktree(options: Options, path: string): void {
   const root = options.repoRoot;
   const { tree, survivor } = findTree(root, path);
   const head = requireHead(tree);
-  if (tree.branch === null) step("worktree", `${tree.path} is DETACHED at ${head}`);
+  if (tree.branch === null) step("worktree", `${tree.path} is detached at ${short(head)}`);
   else {
     // Only a branch is a ref of the shared store; HEAD symbolic to a per-worktree ref dies with it.
-    const stays = tree.branch.startsWith("refs/heads/") ? "; the branch stays" : "";
-    step("worktree", `${tree.path} holds ${tree.branch} at ${head}${stays}`);
+    const stays = tree.branch.startsWith("refs/heads/") ? ", the branch stays" : "";
+    step("worktree", `${tree.path} holds ${tree.branch} at ${short(head)}${stays}`);
   }
 
   // Read from the survivor, never from inside the tree: a ref that lives only
@@ -551,17 +641,28 @@ function removeWorktree(options: Options, path: string): void {
   if (anchors.join(",") !== reachedFrom.join(","))
     step(
       "head",
-      `${short(head)} is now reachable from ${named(anchors)} (was ${reachedFrom.length > 0 ? named(reachedFrom) : "unanchored"})`,
+      `${short(head)} is now reachable from ${named(anchors)}, it was ${reachedFrom.length > 0 ? `reachable from ${named(reachedFrom)}` : "unanchored"}`,
     );
   step("worktree", cleanVerdict(tree.path, options.wantWriterCheck));
 
   if (!options.execute) {
-    step("worktree", `would remove ${tree.path} (add --execute)`);
-    emit(1, `REHEARSED: every gate passed for ${tree.path}; nothing was destroyed`);
+    step("worktree", `would remove ${tree.path}`);
+    emit(
+      1,
+      closing("ok", `every gate passed for ${tree.path}, nothing was destroyed`, {
+        next: "add --execute to remove it",
+      }),
+    );
     return;
   }
   removeTree(survivor, tree.path);
-  emit(1, `REMOVED: ${tree.path}; its HEAD ${short(head)} stays reachable from ${named(anchors)}`);
+  emit(
+    1,
+    closing(
+      "ok",
+      `removed ${tree.path}, its HEAD ${short(head)} stays reachable from ${named(anchors)}`,
+    ),
+  );
 }
 
 function retire(options: Options): void {

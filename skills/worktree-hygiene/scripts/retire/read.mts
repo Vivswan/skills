@@ -58,7 +58,7 @@ export function runTeardown(): void {
   if (root === null) return;
   teardownRoot = null;
   const dropped = spawn(["git", "-C", root, "update-ref", "-d", "--no-deref", fetchRef()]);
-  if (dropped.status !== 0) emit(2, `note: ${fetchRef()} was left behind in ${root}`);
+  if (dropped.status !== 0) emit(2, `warning: ${fetchRef()} was left behind in ${root}`);
 }
 
 export function armTeardown(root: string): void {
@@ -75,15 +75,47 @@ export function exitWith(code: number, message: string): never {
   process.exit(code);
 }
 
+// The lines under a closing block's first line: the detail, indented, and the one next step last.
+export interface Block {
+  readonly detail?: readonly string[];
+  readonly next?: string;
+}
+
+// A closing block: `<verdict>: <fact>`, the detail indented two spaces, `next: <step>` last. A
+// detail item that holds git's lines is split into them, and an empty one, git silent, is dropped.
+export function closing(verdict: string, fact: string, block: Block = {}): string {
+  const detail = (block.detail ?? [])
+    .flatMap((item) => item.split("\n"))
+    .filter((line) => line !== "")
+    .map((line) => `  ${line}`);
+  const lines = [`${verdict}: ${fact}`, ...detail];
+  if (block.next !== undefined) lines.push(`next: ${block.next}`);
+  return lines.join("\n");
+}
+
 // Explicit function types: TypeScript narrows after a `never` call only when the
 // callee's type is declared, not inferred.
-export type Exit = (message: string) => never;
+export type Exit = (fact: string, block?: Block) => never;
 
 // Exit 3 as the usage text promises: the question was never answered, so no gate passed and none failed.
-export const broken: Exit = (message) => exitWith(EXIT_BROKEN, `BROKEN: ${message}`);
+export const broken: Exit = (fact, block = {}) =>
+  exitWith(
+    EXIT_BROKEN,
+    closing("broken", fact, { next: "fix what is named, then rerun", ...block }),
+  );
 
-// Twelve hex digits: tests/skills/worktree-hygiene/harness.ts normalizes a sha at this width.
-export const short = (sha: string): string => sha.slice(0, 12);
+// Seven hex digits: tests/skills/worktree-hygiene/harness.ts normalizes a sha at this width.
+export const short = (sha: string): string => sha.slice(0, 7);
+
+// A count and its noun, inflected.
+export const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+// Up to ten items, one line each, indented under the line that counts them, then how many more there are.
+export function sublist(items: readonly string[]): string[] {
+  const shown = items.slice(0, 10).map((item) => `  ${item}`);
+  const more = items.length - shown.length;
+  return more > 0 ? [...shown, `  and ${more} more`] : shown;
+}
 
 // Repository-selecting GIT_* variables are exported to hooks, and a hook-spawned run would retarget every command; only transport variables pass through.
 const GIT_TRANSPORT = new Set(["GIT_SSH", "GIT_SSH_COMMAND", "GIT_ASKPASS", "GIT_PROXY_COMMAND"]);
@@ -111,8 +143,24 @@ interface Run {
   readonly err: string;
 }
 
+// The subcommand of a git invocation, past `-C <dir>`, `-c key=value`, and other options, so
+// a failure heading names the command and not its configuration.
+function subcommandOf(args: readonly string[]): string {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] ?? "";
+    if (arg === "-c" || arg === "-C") i += 1;
+    else if (!arg.startsWith("-")) return arg;
+  }
+  return args.join(" ");
+}
+
+// The heading for a child that failed to run: `git <subcommand>`, or the whole command line.
+const commandOf = (argv: readonly string[]): string =>
+  argv[0] === "git" ? `git ${subcommandOf(argv.slice(1))}` : argv.join(" ");
+
 // Raw stdout: a path listing need not be valid UTF-8. A null status is a child
-// killed by a signal (the timeout path) and must not read as an exit code.
+// killed by a signal and must not read as an exit code; a timeout arrives as an
+// error first, with the child's partial output.
 function spawn(argv: string[], timeoutMs = PROBE_TIMEOUT_MS, input?: Buffer): Run {
   const [command = "", ...args] = argv;
   const result = spawnSync(command, args, {
@@ -121,8 +169,11 @@ function spawn(argv: string[], timeoutMs = PROBE_TIMEOUT_MS, input?: Buffer): Ru
     maxBuffer: 64 * 1024 * 1024,
     input,
   });
-  if (result.error) broken(`${argv.join(" ")}: ${result.error.message}`);
-  if (result.status === null) broken(`${argv.join(" ")}: killed by ${result.signal ?? "?"}`);
+  if (result.error !== undefined && errnoCode(result.error) === "ETIMEDOUT")
+    broken(`${commandOf(argv)} timed out after ${timeoutMs / 1000} s`);
+  if (result.error) broken(`${commandOf(argv)} did not run`, { detail: [result.error.message] });
+  if (result.status === null)
+    broken(`${commandOf(argv)} was killed by ${result.signal ?? "a signal"}`);
   const out = result.stdout ?? Buffer.alloc(0);
   const err = (result.stderr ?? Buffer.alloc(0)).toString("utf-8").trim();
   return { status: result.status, out, text: out.toString("utf-8"), err };
@@ -142,9 +193,10 @@ export function git(
 // so a read whose answer must be complete treats a warning as no answer.
 function gitRead(root: string, args: string[], quiet: boolean): string {
   const run = git(root, args);
-  if (run.status !== 0) broken(`git ${args.join(" ")} failed (exit ${run.status}): ${run.err}`);
+  const command = subcommandOf(args);
+  if (run.status !== 0) broken(`git ${command} exited ${run.status}`, { detail: [run.err] });
   if (quiet && run.err !== "")
-    broken(`git ${args.join(" ")} warned, so its reading is incomplete: ${run.err}`);
+    broken(`git ${command} warned, so its reading is incomplete`, { detail: [run.err] });
   return run.text;
 }
 
@@ -155,12 +207,13 @@ export const gitQuiet = (root: string, args: string[]): string => gitRead(root, 
 // and a lossy spelling could name another directory.
 function gitPath(root: string, args: string[]): string {
   const run = git(root, args);
-  if (run.status !== 0) broken(`git ${args.join(" ")} failed (exit ${run.status}): ${run.err}`);
+  const command = subcommandOf(args);
+  if (run.status !== 0) broken(`git ${command} exited ${run.status}`, { detail: [run.err] });
   const spelled = decodeStrict(run.out);
   if (spelled === null)
-    broken(
-      `git ${args.join(" ")} printed a path that is not valid UTF-8 (${unterminated(run.text)}); this process cannot name it, so nothing is judged`,
-    );
+    broken(`git ${command} printed a path that is not valid UTF-8`, {
+      detail: [unterminated(run.text), "this process cannot name it, so nothing is judged"],
+    });
   return unterminated(spelled);
 }
 
@@ -218,9 +271,10 @@ type RefFormat = "files" | "reftable";
 function refFormat(root: string): RefFormat {
   const value = gitOrBroken(root, ["rev-parse", "--show-ref-format"]).trim();
   if (value === "files" || value === "reftable") return value;
-  return broken(
-    `git did not report its ref format (${value}); rev-parse --show-ref-format needs git 2.44 or newer (the script's floor is 2.45)`,
-  );
+  return broken(`git did not report its ref format, it printed ${value}`, {
+    detail: ["rev-parse --show-ref-format needs git 2.44 or newer, the script's floor is 2.45"],
+    next: "upgrade git",
+  });
 }
 
 // for-each-ref says nothing about a directory it cannot open, the refs root
@@ -248,7 +302,7 @@ function requireReadableDir(path: Buffer, unknown: string, recursive: boolean): 
   } catch (error) {
     const code = errnoCode(error);
     if (code === "ENOENT") return;
-    broken(`${path.toString("utf-8")} cannot be read (${code}); ${unknown}`);
+    broken(`${path.toString("utf-8")} cannot be read, ${code}`, { detail: [unknown] });
   }
   if (!recursive) return;
   for (const name of names) {
@@ -259,7 +313,7 @@ function requireReadableDir(path: Buffer, unknown: string, recursive: boolean): 
     } catch (error) {
       const code = errnoCode(error);
       if (code !== "ENOENT")
-        broken(`${child.toString("utf-8")} cannot be examined (${code}); ${unknown}`);
+        broken(`${child.toString("utf-8")} cannot be examined, ${code}`, { detail: [unknown] });
     }
     if (isDirectory) requireReadableDir(child, unknown, true);
   }
@@ -339,11 +393,11 @@ export function resolveRevision(root: string, ref: string): Resolved {
 }
 
 // A DANGLING symref reads as missing to rev-parse while the name is still there
-// (verified); reading it as absent prints LANDED over a branch that exists.
+// (verified); reading it as absent prints the landed verdict over a branch that exists.
 function absentUnlessDangling(root: string, ref: string): Resolved {
   const symref = git(root, ["symbolic-ref", "-q", "--", ref]);
   if (symref.status === 0)
-    return { kind: "broken", reason: `${ref} is a dangling symbolic ref -> ${symref.text.trim()}` };
+    return { kind: "broken", reason: `${ref} is a dangling symbolic ref to ${symref.text.trim()}` };
   if (symref.status !== 1)
     return {
       kind: "broken",
@@ -371,10 +425,12 @@ function fetchRef(): string {
 // The slot's marker for the self probe: the empty tree, which mktree writes if absent.
 function writeMarker(root: string): void {
   const tree = git(root, ["mktree"], PROBE_TIMEOUT_MS, Buffer.alloc(0));
-  if (tree.status !== 0) broken(`git mktree failed (exit ${tree.status}): ${tree.err}`);
+  if (tree.status !== 0) broken(`git mktree exited ${tree.status}`, { detail: [tree.err] });
   const written = git(root, ["update-ref", "--no-deref", fetchRef(), unterminated(tree.text)]);
   if (written.status !== 0)
-    broken(`${fetchRef()} could not be written for the self-remote probe: ${written.err}`);
+    broken(`${fetchRef()} could not be written for the self-remote probe`, {
+      detail: [written.err],
+    });
 }
 
 // What the remote advertises, read once and by exact name: ls-remote matches a pattern
@@ -391,7 +447,8 @@ function advertisement(root: string, at: RemoteBranch): Map<string, string> {
     ["ls-remote", "--end-of-options", at.remote, ...patterns],
     FETCH_TIMEOUT_MS,
   );
-  if (listed.status !== 0) broken(`git ls-remote ${at.remote}: ${listed.err}`);
+  if (listed.status !== 0)
+    broken(`git ls-remote ${at.remote} exited ${listed.status}`, { detail: [listed.err] });
   const refs = new Map<string, string>();
   for (const line of listed.text.split("\n").filter(Boolean)) {
     const [sha = "", name = ""] = line.split("\t");
@@ -400,22 +457,32 @@ function advertisement(root: string, at: RemoteBranch): Map<string, string> {
   return refs;
 }
 
+// The step when the remote lacks the ref, by what the form asked it to prove.
+const ABSENT_NEXT = {
+  landed: "name the mainline it landed on, with --mainline or --remote",
+  pushed: "push the branch first, or name the remote that holds it with --remote",
+} as const;
+
 // The tip of a remote branch as the remote has it now, never as the remote-tracking
 // ref cached it.
-export function fetchRemoteBranch(root: string, at: RemoteBranch): string {
+export function fetchRemoteBranch(root: string, at: RemoteBranch, form: Proof["kind"]): string {
   const branchRef = `refs/heads/${at.branch}`;
   const refs = advertisement(root, at);
   if (refs.has(fetchRef()))
-    broken(
-      `${at.remote} is this repository itself; a branch proves nothing against its own refs (name another with --remote)`,
-    );
+    broken(`${at.remote} is this repository itself`, {
+      detail: ["a branch proves nothing against its own refs"],
+      next: "name another remote with --remote",
+    });
   if (!refs.has(branchRef))
-    broken(`${at.remote} advertises no ${branchRef}; nothing there holds ${at.branch}`);
+    broken(`${at.remote} advertises no ${branchRef}`, {
+      detail: [`nothing there holds ${at.branch}`],
+      next: ABSENT_NEXT[form],
+    });
   // --no-deref: a fetch force-updating a SYMBOLIC ref writes its target (verified:
   // main lost a commit), so whatever sits at this name is removed as itself first.
   const cleared = git(root, ["update-ref", "-d", "--no-deref", fetchRef()]);
   if (cleared.status !== 0)
-    broken(`${fetchRef()} could not be cleared before fetching: ${cleared.err}`);
+    broken(`${fetchRef()} could not be cleared before fetching`, { detail: [cleared.err] });
   const refspec = `+${branchRef}:${fetchRef()}`;
   // --refmap= : the remote's configured mapping would also write every ref it maps the
   // fetched branch to, and a mirror's refs/heads/* mapping overwrites the branch being
@@ -430,7 +497,10 @@ export function fetchRemoteBranch(root: string, at: RemoteBranch): string {
     refspec,
   ];
   const fetched = git(root, args, FETCH_TIMEOUT_MS);
-  if (fetched.status !== 0) broken(`git fetch ${at.remote} ${at.branch}: ${fetched.err}`);
+  if (fetched.status !== 0)
+    broken(`git fetch ${at.remote} ${at.branch} exited ${fetched.status}`, {
+      detail: [fetched.err],
+    });
   const tip = resolveRef(root, fetchRef());
   if (tip.kind !== "resolved") broken(`the fetch left no usable ${at.branch} tip`);
   return tip.sha;
@@ -449,7 +519,10 @@ export function pushRemoteOf(root: string, branch: string): string {
     .map((line) => line.split("\0"))
     .find(([name]) => name === ref)?.[1];
   if (configured === undefined)
-    broken(`${ref} is not a branch of this repository: an unanswered question, not a passed gate`);
+    broken(`${ref} is not a branch of this repository`, {
+      detail: ["an unanswered question, not a passed gate"],
+      next: "pass a branch git branch lists",
+    });
   if (configured !== "") return configured;
   const remotes = gitQuiet(root, ["remote"]).split("\n").filter(Boolean);
   return remotes.length === 1 ? (remotes[0] ?? "origin") : "origin";
@@ -526,9 +599,18 @@ export function mergeInto(
   if (run.status !== 0 && run.status !== 1) {
     const version =
       run.status === 129
-        ? ` (${git(root, ["--version"]).text.trim() || "git version unknown"}; 2.45 or newer is required)`
-        : "";
-    broken(`${why} ${command} exited ${run.status}${version}: ${run.err}`);
+        ? [
+            `${git(root, ["--version"]).text.trim() || "git version unknown"}, 2.45 or newer is required`,
+          ]
+        : [];
+    broken(why, {
+      detail: [
+        "the merge check could not run",
+        `${command} exited ${run.status}`,
+        ...version,
+        run.err,
+      ],
+    });
   }
   const messages = run.out.indexOf(Buffer.from([0, 0]));
   const [tree = Buffer.alloc(0), ...conflicted] = splitBytes(
@@ -536,13 +618,20 @@ export function mergeInto(
   );
   const id = tree.toString("utf-8");
   if (!COMMIT_ID.test(id))
-    broken(`${why} ${command} printed no tree (exit ${run.status}): ${run.err}`);
+    broken(why, {
+      detail: [
+        "the merge check could not run",
+        `${command} printed no tree, exit ${run.status}`,
+        run.err,
+      ],
+    });
   return run.status === 1 ? { kind: "conflict", conflicted } : { kind: "clean", tree: id };
 }
 
 export function isShallow(root: string): boolean {
   const answer = gitOrBroken(root, ["rev-parse", "--is-shallow-repository"]).trim();
-  if (answer !== "true" && answer !== "false") broken(`--is-shallow-repository printed ${answer}`);
+  if (answer !== "true" && answer !== "false")
+    broken(`rev-parse --is-shallow-repository printed ${answer}`);
   return answer === "true";
 }
 
@@ -607,19 +696,22 @@ function attachRegistrations(root: string, listings: Listing[]): Worktree[] {
   } catch (error) {
     const code = errnoCode(error);
     if (code !== "ENOENT")
-      broken(`${admin} cannot be read (${code}); the registrations are unknown`);
+      broken(`${admin} cannot be read, ${code}`, { detail: ["the registrations are unknown"] });
   }
   const owners = new Map<Listing, { id: string; path: string }>();
   for (const id of ids) {
     const path = registeredPath(admin, id);
     const listing = listings.find((tree) => tree.path === path || samePlace(tree.path, path));
     if (listing === undefined)
-      broken(`the registration ${id} names ${path}, which git worktree list did not report`);
+      broken(
+        `the registration ${id} names ${path}, which git worktree list did not report`,
+        PRUNE_POINTER,
+      );
     const other = owners.get(listing);
     if (other !== undefined)
-      broken(
-        `the registrations ${other.id} and ${id} both name ${listing.path}; which one is this tree's is unknown`,
-      );
+      broken(`the registrations ${other.id} and ${id} both name ${listing.path}`, {
+        detail: ["which one is this tree's is unknown"],
+      });
     owners.set(listing, { id, path });
   }
   return listings.map((listing) => {
@@ -644,9 +736,9 @@ function attachRegistrations(root: string, listings: Listing[]): Worktree[] {
 function registeredPath(admin: string, id: string): string {
   const pointer = readText(join(admin, id, "gitdir"));
   if (pointer.kind === "failed")
-    return broken(
-      `the registration ${id} cannot be read (${pointer.code}); git worktree list omits it silently`,
-    );
+    return broken(`the registration ${id} cannot be read, ${pointer.code}`, {
+      detail: ["git worktree list omits it silently"],
+    });
   return dirname(resolve(join(admin, id), unterminated(pointer.text)));
 }
 
@@ -665,9 +757,9 @@ function worktreeField(field: Buffer): { key: string; value: string } {
   const bytes = space === -1 ? Buffer.alloc(0) : field.subarray(space + 1);
   const value = decodeStrict(bytes);
   if (value === null)
-    broken(
-      `git worktree list printed a ${key} that is not valid UTF-8 (${bytes.toString("utf-8")}); this process cannot name it, so nothing is judged`,
-    );
+    broken(`git worktree list printed a ${key} that is not valid UTF-8`, {
+      detail: [bytes.toString("utf-8"), "this process cannot name it, so nothing is judged"],
+    });
   return { key, value };
 }
 
@@ -675,8 +767,8 @@ function readAttribute(tree: Listing, key: string, value: string): void {
   if (key === "HEAD") tree.head = value;
   else if (key === "branch") tree.branch = value;
   else if (key === "detached") tree.detached = true;
-  else if (key === "locked") tree.locked = value || "(no reason given)";
-  else if (key === "prunable") tree.prunable = value || "(no reason given)";
+  else if (key === "locked") tree.locked = value || "no reason given";
+  else if (key === "prunable") tree.prunable = value || "no reason given";
 }
 
 // -z: one NUL per attribute and an empty field between records, so a path with a
@@ -685,7 +777,7 @@ export function listWorktrees(root: string): Worktree[] {
   const trees: Listing[] = [];
   const listed = git(root, ["worktree", "list", "--porcelain", "-z"]);
   if (listed.status !== 0)
-    broken(`git worktree list --porcelain -z failed (exit ${listed.status}): ${listed.err}`);
+    broken(`git worktree list --porcelain -z exited ${listed.status}`, { detail: [listed.err] });
   for (const field of splitBytes(listed.out)) {
     const { key, value } = worktreeField(field);
     if (key === "worktree") {
@@ -745,9 +837,9 @@ function operationRefs(adminDir: string): string[] {
     const text = readText(join(adminDir, file));
     if (text.kind === "text") return text.text;
     if (text.code === "ENOENT") return null;
-    return broken(
-      `${join(adminDir, file)} cannot be read (${text.code}); which branches that tree is operating on is unknown`,
-    );
+    return broken(`${join(adminDir, file)} cannot be read, ${text.code}`, {
+      detail: ["which branches that tree is operating on is unknown"],
+    });
   };
   const refs: string[] = [];
   for (const { file, short, behind } of OPERATION_BRANCH_FILES) {
@@ -801,7 +893,7 @@ function standsAt(path: string, unknown: string): boolean {
   } catch (error) {
     const code = errnoCode(error);
     if (code === "ENOENT" || code === "ENOTDIR") return false;
-    return broken(`${path} cannot be examined (${code}); ${unknown}`);
+    return broken(`${path} cannot be examined, ${code}`, { detail: [unknown] });
   }
 }
 
@@ -820,9 +912,9 @@ function operationMarkers(tree: Worktree): string[] {
     const read = git(tree.path, ["show-ref", "--exists", marker]);
     if (read.status === 0) present.push(marker);
     else if (read.status !== 2)
-      broken(
-        `git show-ref --exists ${marker} in ${tree.path} failed (exit ${read.status}): ${read.err}`,
-      );
+      broken(`git show-ref --exists ${marker} in ${tree.path} exited ${read.status}`, {
+        detail: [read.err],
+      });
   }
   return present;
 }
@@ -866,7 +958,8 @@ function indexEntry(entry: Buffer): IndexEntry {
 
 function blobOf(treePath: string, content: Buffer): string {
   const hashed = git(treePath, ["hash-object", "--stdin"], PROBE_TIMEOUT_MS, content);
-  if (hashed.status !== 0) broken(`git hash-object --stdin failed: ${hashed.err}`);
+  if (hashed.status !== 0)
+    broken(`git hash-object --stdin exited ${hashed.status}`, { detail: [hashed.err] });
   return hashed.text.trim();
 }
 
@@ -876,9 +969,9 @@ function fileBytes(treePath: string, path: string): Buffer {
     return readFileSync(join(treePath, path));
   } catch (error) {
     const code = errnoCode(error);
-    return broken(
-      `${join(treePath, path)} cannot be read (${code}); its hidden-edit check needs its bytes`,
-    );
+    return broken(`${join(treePath, path)} cannot be read, ${code}`, {
+      detail: ["its hidden-edit check needs its bytes"],
+    });
   }
 }
 
@@ -897,9 +990,9 @@ function symlinkDifference(
   try {
     target = readlinkSync(join(treePath, path), { encoding: "buffer" });
   } catch (error) {
-    return broken(
-      `${join(treePath, path)} cannot be read as a symlink (${errnoCode(error)}); its hidden-edit check needs its target`,
-    );
+    return broken(`${join(treePath, path)} cannot be read as a symlink, ${errnoCode(error)}`, {
+      detail: ["its hidden-edit check needs its target"],
+    });
   }
   return blobOf(treePath, target) === entry.blob ? null : "edited";
 }
@@ -918,7 +1011,8 @@ function fileDifference(
   // The bytes a checkout of the index blob would write, so a clean filter that
   // drops a local line cannot make the file hash as unchanged.
   const checkout = git(treePath, ["cat-file", "--filters", `--path=${path}`, entry.blob]);
-  if (checkout.status !== 0) broken(`git cat-file --filters ${path} failed: ${checkout.err}`);
+  if (checkout.status !== 0)
+    broken(`git cat-file --filters ${path} exited ${checkout.status}`, { detail: [checkout.err] });
   return checkout.out.equals(fileBytes(treePath, path)) ? null : "edited";
 }
 
@@ -936,9 +1030,9 @@ function treeConfig(treePath: string): TreeConfig {
     const value = git(treePath, ["config", "--type=bool", key]);
     if (value.status === 1) return unset;
     if (value.status !== 0)
-      broken(
-        `git config --type=bool ${key} in ${treePath} failed (exit ${value.status}): ${value.err}`,
-      );
+      broken(`git config --type=bool ${key} in ${treePath} exited ${value.status}`, {
+        detail: [value.err],
+      });
     return value.text.trim() === "true";
   };
   return {
@@ -963,7 +1057,7 @@ function standing(treePath: string, path: string): Standing {
   } catch (error) {
     const code = errnoCode(error);
     if (code === "ENOENT") return { kind: "absent" };
-    return broken(`${join(treePath, path)} cannot be examined (${code})`);
+    return broken(`${join(treePath, path)} cannot be examined, ${code}`);
   }
 }
 
@@ -977,7 +1071,7 @@ function parentsAreDirectories(treePath: string, path: string): boolean {
     } catch (error) {
       const code = errnoCode(error);
       if (code === "ENOTDIR") return false;
-      if (code !== "ENOENT") broken(`${join(treePath, parent)} cannot be examined (${code})`);
+      if (code !== "ENOENT") broken(`${join(treePath, parent)} cannot be examined, ${code}`);
     }
   }
   return true;
@@ -1007,11 +1101,11 @@ function hiddenEdit(treePath: string, entry: IndexEntry, config: TreeConfig): st
   if (flag === null) return null;
   const skipped = flag === "skip-worktree";
   if (entry.path === null)
-    return `${entry.shown} (${flag}, its name is not valid UTF-8, so it cannot be compared)`;
+    return `${entry.shown}, ${flag}, its name is not valid UTF-8, so it cannot be compared`;
   const difference = hiddenDifference(treePath, entry, entry.path, config);
   if (difference === null) return null;
   if (difference === "deleted" && skipped) return null;
-  return `${entry.path} (${flag}, ${difference})`;
+  return `${entry.path}, ${flag}, ${difference}`;
 }
 
 interface IndexFindings {
@@ -1049,16 +1143,18 @@ function nestedRepositories(treePath: string, dirs: Buffer[]): string[] {
     } catch (error) {
       const code = errnoCode(error);
       if (code === "ENOENT" || code === "ENOTDIR") continue;
-      broken(
-        `${dotGit.toString("utf-8")} cannot be examined (${code}); whether a repository is nested there is unknown`,
-      );
+      broken(`${dotGit.toString("utf-8")} cannot be examined, ${code}`, {
+        detail: ["whether a repository is nested there is unknown"],
+      });
     }
-    const where = `a repository is nested at ${dir.toString("utf-8")}`;
-    found.push(
-      kind === "directory"
-        ? `${where} (.git directory); its history and stashes die with the tree`
-        : `${where} (.git ${kind} to a git directory elsewhere); the nested checkout is removed with the tree, and the pointer with it`,
-    );
+    found.push(`a repository is nested at ${dir.toString("utf-8")}`);
+    if (kind === "directory")
+      found.push("  its .git directory, with its history and stashes, dies with the tree");
+    else
+      found.push(
+        `  its .git ${kind} points to a git directory elsewhere`,
+        "  the nested checkout and the pointer go with the tree",
+      );
   }
   return found;
 }
@@ -1078,16 +1174,16 @@ function gitlinkFinding(treePath: string, entry: IndexEntry): string | null {
     return `the submodule path ${path} now holds a file, not a directory, which status never looks at`;
   const populated = `whether a submodule is checked out at ${path} is unknown`;
   if (standsAt(join(treePath, path, ".git"), populated))
-    return `a submodule is checked out at ${path}; git refuses to remove a tree holding one`;
+    return `a submodule is checked out at ${path}, which git refuses to remove with the tree`;
   let entries: string[] = [];
   try {
     entries = readdirSync(join(treePath, path));
   } catch (error) {
     const code = errnoCode(error);
-    return broken(`the submodule directory ${join(treePath, path)} cannot be read (${code})`);
+    return broken(`the submodule directory ${join(treePath, path)} cannot be read, ${code}`);
   }
   if (entries.length === 0) return null;
-  return `the submodule directory ${path} is not initialized yet holds ${entries.length} file(s), which status never looks at`;
+  return `the submodule directory ${path} is not initialized yet holds ${plural(entries.length, "file")}, which status never looks at`;
 }
 
 // Through a symlink, as git's own test does; a missing path is no directory, and a
@@ -1098,7 +1194,7 @@ function isDirectory(path: string): boolean {
   } catch (error) {
     const code = errnoCode(error);
     if (code === "ENOENT" || code === "ENOTDIR") return false;
-    return broken(`${path} cannot be examined (${code})`);
+    return broken(`${path} cannot be examined, ${code}`);
   }
 }
 
@@ -1108,7 +1204,7 @@ function isDirectory(path: string): boolean {
 function missingGitlinkEdit(treePath: string, entry: IndexEntry): string | null {
   if (entry.flag !== "assume-unchanged" || entry.path === null) return null;
   return standing(treePath, entry.path).kind === "absent"
-    ? `${entry.path} (assume-unchanged, deleted)`
+    ? `${entry.path}, assume-unchanged, deleted`
     : null;
 }
 
@@ -1121,13 +1217,13 @@ function indexFindings(treePath: string, gitDir: string, config: TreeConfig): In
   // rename, or a removed gitlink leaves one.
   if (isDirectory(join(gitDir, "modules")))
     submodules.push(
-      "the tree's git dir holds a submodule store (modules/); git refuses to remove a tree holding one",
+      "the tree's git dir holds a submodule store at modules/, which git refuses to remove with the tree",
     );
   // Past the filesystem monitor like the status reads: a hook that fails or talks
   // on stderr would otherwise break this read, and it has nothing to tell it.
   const listed = git(treePath, [...NO_MONITOR, "ls-files", "-v", "-s", "-z"]);
   if (listed.status !== 0 || listed.err !== "")
-    broken(`git ls-files -v -s -z could not list the index: ${listed.err}`);
+    broken("git ls-files -v -s -z could not list the index", { detail: [listed.err] });
   const dirs = new Map<string, Buffer>();
   for (const raw of splitBytes(listed.out)) {
     const entry = indexEntry(raw);
@@ -1254,32 +1350,48 @@ export function tagObjectAnchors(survivor: string, tagId: string): Anchor[] {
     );
 }
 
-// Where the prune procedure lives: the page owns it, the script points at it.
-export const PRUNE_POINTER =
-  "a missing worktree is pruned, not removed: follow 'Pruning a stale entry' in the skill's SKILL.md " +
-  "(enumerate the sweep, anchor the refs, keep the registration, anchor its objects, then prune; " +
-  "a failed write-tree stops you: resolve what it reports first)";
+// The steps the skill's page walks for a tree that is gone, as the refusal lists them.
+export const PRUNE_STEPS = [
+  "a missing worktree is pruned, not removed",
+  "its steps are to enumerate the sweep, anchor the refs, and keep the registration",
+  "after those, anchor its objects and prune",
+  "a failed write-tree stops you, resolve what it reports first",
+];
+
+// The page that owns the prune procedure, as the refusal's next line names it.
+export const PRUNE_NEXT = "follow Pruning a stale entry in the skill's SKILL.md";
+
+// The block a missing tree's refusal ends on.
+export const PRUNE_POINTER: Block = { detail: PRUNE_STEPS, next: PRUNE_NEXT };
 
 // A tree nothing run inside it can measure: the refusal says why, and no probe runs
 // against its path. A prunable registration (its .git file gone) answers git commands
 // for the PARENT checkout.
-export function unmeasurable(tree: Worktree): string | null {
+export function unmeasurable(tree: Worktree): string[] | null {
   const where = physicalPath(tree.path);
   if (where.kind === "unresolved") {
     if (where.reason !== "ENOENT" && where.reason !== "ENOTDIR")
-      broken(
-        `${tree.path} cannot be resolved (${where.reason}); whether it still exists is unknown`,
-      );
+      broken(`${tree.path} cannot be resolved, ${where.reason}`, {
+        detail: ["whether it still exists is unknown"],
+      });
     const recorded = tree.head === null ? "unknown" : short(tree.head);
     // A prune skips a locked entry, so the lock comes off first.
     const unlock =
       tree.locked === null
-        ? ""
-        : `; it is locked (${tree.locked}), which a prune skips, so unlock it`;
-    return `${tree.path} no longer exists (recorded HEAD ${recorded})${unlock}; ${PRUNE_POINTER}`;
+        ? []
+        : [`it is locked, ${tree.locked}, which a prune skips, so unlock it`];
+    return [
+      `${tree.path} no longer exists, its recorded HEAD is ${recorded}`,
+      ...unlock,
+      ...PRUNE_STEPS,
+    ];
   }
   if (tree.prunable !== null)
-    return `the registration is prunable (${tree.prunable}); nothing here can be measured; ${PRUNE_POINTER}`;
+    return [
+      `the registration is prunable, ${tree.prunable}`,
+      "nothing here can be measured",
+      ...PRUNE_STEPS,
+    ];
   return null;
 }
 
@@ -1304,14 +1416,14 @@ export interface Capture {
 function requireOwnIdentity(tree: Worktree): void {
   const gitDir = gitPath(tree.path, ["rev-parse", "--absolute-git-dir"]);
   if (!samePlace(gitDir, tree.adminDir))
-    broken(
-      `${tree.path} answers for ${gitDir}, not for its own registration ${tree.adminDir}; what stands there is not this tree, so nothing measured there is`,
-    );
+    broken(`${tree.path} answers for ${gitDir}, not for its own registration ${tree.adminDir}`, {
+      detail: ["what stands there is not this tree, so nothing measured there is"],
+    });
   const top = gitPath(tree.path, ["rev-parse", "--path-format=absolute", "--show-toplevel"]);
   if (!samePlace(top, tree.path))
-    broken(
-      `${tree.path} reads the working tree ${top} (core.worktree redirects it), so nothing measured there is this tree`,
-    );
+    broken(`${tree.path} reads the working tree ${top}, core.worktree redirects it`, {
+      detail: ["nothing measured there is this tree"],
+    });
 }
 
 // No filesystem monitor: a stale core.fsmonitor cache hides a tracked edit from status.
@@ -1378,7 +1490,7 @@ function statusEntries(
 function ignoredPaths(treePath: string): Buffer[] {
   const raw = git(treePath, [...STATUS, "--ignored", "-z"]);
   if (raw.status !== 0 || raw.err !== "")
-    broken(`git status --ignored -z in ${treePath} failed or warned: ${raw.err}`);
+    broken(`git status --ignored -z in ${treePath} failed or warned`, { detail: [raw.err] });
   const bytes: Buffer[] = [];
   const fields = splitBytes(raw.out);
   for (let i = 0; i < fields.length; i += 1) {
@@ -1434,9 +1546,9 @@ function nativelyKept(treePath: string, paths: Buffer[]): Buffer[] {
   const args = [...NO_MONITOR, "check-ignore", "--no-index", "-z", "--stdin"];
   const checked = git(treePath, args, PROBE_TIMEOUT_MS, input);
   if ((checked.status !== 0 && checked.status !== 1) || checked.err !== "")
-    broken(
-      `git check-ignore --no-index in ${treePath} failed (exit ${checked.status}): ${checked.err}`,
-    );
+    broken(`git check-ignore --no-index in ${treePath} exited ${checked.status}`, {
+      detail: [checked.err],
+    });
   const ignored = new Set(splitBytes(checked.out).map((path) => path.toString("hex")));
   return paths.filter((_, i) => !ignored.has(prefixed[i]?.toString("hex") ?? ""));
 }
@@ -1448,10 +1560,12 @@ function linkRefusal(tree: Worktree): string[] {
   try {
     if (!lstatSync(tree.registeredAs).isSymbolicLink()) return [];
   } catch (error) {
-    return broken(`${tree.registeredAs} cannot be examined (${errnoCode(error)})`);
+    return broken(`${tree.registeredAs} cannot be examined, ${errnoCode(error)}`);
   }
   return [
-    `the registered path is a symbolic link; git worktree remove would empty its target and leave the link, so put the directory back in its place first`,
+    "the registered path is a symbolic link",
+    "  git worktree remove would empty its target and leave the link",
+    "  put the directory back in its place first",
   ];
 }
 
@@ -1464,15 +1578,13 @@ export function captureWorktree(tree: Worktree, counting = true): Capture {
   const refusals = linkRefusal(tree);
   const { entries, ignoredCount } = statusEntries(tree.path, config.ignoreCase, counting);
   if (entries.length > 0)
-    refusals.push(`${entries.length} uncommitted change(s): ${entries.slice(0, 10).join("; ")}`);
+    refusals.push(`${plural(entries.length, "uncommitted change")}:`, ...sublist(entries));
   const { hidden, submodules, nested } = indexFindings(tree.path, tree.adminDir, config);
   if (hidden.length > 0)
-    refusals.push(
-      `${hidden.length} change(s) hidden from status: ${hidden.slice(0, 10).join("; ")}`,
-    );
+    refusals.push(`${plural(hidden.length, "change")} hidden from status:`, ...sublist(hidden));
   refusals.push(...submodules, ...nested);
   for (const marker of operationMarkers(tree))
-    refusals.push(`an operation is in progress (${marker} present)`);
+    refusals.push(`an operation is in progress, ${marker} is present`);
   // Ignored files die with the tree; the count is the case-sensitive reading's.
   return { refusals, ignoredCount, listing: listRefs(tree) };
 }
@@ -1483,23 +1595,27 @@ export function captureWorktree(tree: Worktree, counting = true): Capture {
 export function stashesOnBranch(root: string, branch: string, branchTip: string): string[] {
   const listed = git(root, ["stash", "list", "--format=%gd%x1f%H%x1f%gs"]);
   const unread = "a stash list that failed to be read is not an empty stash list";
-  if (listed.status !== 0) broken(`git stash list failed: ${listed.err} - ${unread}`);
+  if (listed.status !== 0)
+    broken(`git stash list exited ${listed.status}`, { detail: [listed.err, unread] });
   // The list is the reflog of refs/stash, and git prints nothing, exit 0, when that
   // log cannot be opened: the ref standing with an empty list is a failed read.
   if (listed.text.trim() === "") {
     const standing = git(root, ["show-ref", "--exists", "refs/stash"]);
     if (standing.status === 0)
-      broken(
-        `refs/stash exists but git stash list printed nothing; its reflog cannot be read - ${unread}`,
-      );
+      broken("refs/stash exists but git stash list printed nothing", {
+        detail: ["its reflog cannot be read", unread],
+      });
     if (standing.status !== 2)
-      broken(`git show-ref --exists refs/stash failed (exit ${standing.status}): ${standing.err}`);
+      broken(`git show-ref --exists refs/stash exited ${standing.status}`, {
+        detail: [standing.err],
+      });
   }
   const entries: string[] = [];
   for (const line of listed.text.split("\n").filter(Boolean)) {
     const [selector = "", sha = "", subject = ""] = line.split("\x1f");
     const base = resolveRevision(root, `${sha}^1`);
-    if (base.kind !== "resolved") broken(`stash ${selector} has no readable parent - ${unread}`);
+    if (base.kind !== "resolved")
+      broken(`stash ${selector} has no readable parent`, { detail: [unread] });
     const named = subject.startsWith(`WIP on ${branch}:`) || subject.startsWith(`On ${branch}:`);
     if (named || base.sha === branchTip) entries.push(`${selector}: ${subject}`);
   }
@@ -1513,12 +1629,13 @@ function ancestorPids(): Set<string> {
   const parent = new Map<string, string>();
   const listed = spawn(["ps", "-A", "-o", "pid=,ppid="]);
   // An empty map would call the invoking shell a stranger, or a stranger the shell.
-  if (listed.status !== 0) broken(`ps -A exited ${listed.status}: ${listed.err}`);
+  if (listed.status !== 0) broken(`ps -A exited ${listed.status}`, { detail: [listed.err] });
   for (const line of listed.text.split("\n")) {
     const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
     if (match?.[1] !== undefined && match[2] !== undefined) parent.set(match[1], match[2]);
   }
-  if (parent.size === 0) broken("ps -A listed no processes: the ancestry of this run is unknown");
+  if (parent.size === 0)
+    broken("ps -A listed no processes", { detail: ["the ancestry of this run is unknown"] });
   const ancestors = new Set<string>();
   let pid = parent.get(String(process.pid));
   while (pid !== undefined && pid !== "0" && !ancestors.has(pid)) {
@@ -1598,7 +1715,7 @@ function scanCwdRecords(stdout: Buffer, treePath: string): CwdScan {
       const inside = cwd.equals(tree) || cwd.subarray(0, prefix.length).equals(prefix);
       if (inside && pid !== ownPid) {
         writers.push({
-          description: `pid ${pid} (${command}) cwd ${cwd.toString("utf-8")}`,
+          description: `pid ${pid} ${command}, cwd ${cwd.toString("utf-8")}`,
           isAncestor: ancestors.has(pid),
         });
       }
@@ -1611,17 +1728,17 @@ function scanCwdRecords(stdout: Buffer, treePath: string): CwdScan {
 // PARTIAL scan and zero records means the instrument failed (this process alone
 // has a cwd), and neither is an all-clear.
 export function liveWriters(treePath: string): Writer[] {
-  const probe = `the live-writer probe on ${treePath} could not run`;
-  const remedy =
-    "re-run where lsof works, or pass --no-writer-check to proceed without this evidence";
+  const probe = `the live-writer probe on ${treePath} failed`;
+  const remedy = "rerun where lsof works, or pass --no-writer-check to go on without this evidence";
   const resolved = physicalPath(treePath);
   if (resolved.kind === "unresolved")
-    broken(`${probe} (the path does not resolve: ${resolved.reason}); ${remedy}`);
+    broken(probe, { detail: [`the path does not resolve, ${resolved.reason}`], next: remedy });
   const physical = resolved.path;
   if (/\p{Cc}/u.test(physical) || /\p{Cc}/u.test(treePath))
-    broken(
-      `${probe} (the path holds a control character, which lsof prints ambiguously); ${remedy}`,
-    );
+    broken(probe, {
+      detail: ["the path holds a control character, which lsof prints ambiguously"],
+      next: remedy,
+    });
   // Run from "/": this process usually stands in the tree it judges, and Linux
   // lsof forks a helper that would inherit that cwd and report itself as a writer.
   const result = spawnSync("lsof", ["-w", "-d", "cwd", "-F", "pcn"], {
@@ -1631,13 +1748,27 @@ export function liveWriters(treePath: string): Writer[] {
     timeout: PROBE_TIMEOUT_MS,
     maxBuffer: 64 * 1024 * 1024,
   });
-  if (result.error || result.stdout === null) broken(`${probe} (lsof did not run); ${remedy}`);
+  if (result.error !== undefined && errnoCode(result.error) === "ETIMEDOUT")
+    broken(probe, {
+      detail: [
+        `lsof timed out after ${PROBE_TIMEOUT_MS / 1000} s, a partial scan is not an all-clear`,
+      ],
+      next: remedy,
+    });
+  if (result.error || result.stdout === null)
+    broken(probe, { detail: ["lsof did not run"], next: remedy });
+  // A null status is a signal, never an exit code.
+  const ended =
+    result.status === null
+      ? `was killed by ${result.signal ?? "a signal"}`
+      : `exited ${result.status}`;
   if (result.status !== 0)
-    broken(
-      `${probe} (lsof exited ${result.status}: a partial scan is not an all-clear); ${remedy}`,
-    );
+    broken(probe, { detail: [`lsof ${ended}, a partial scan is not an all-clear`], next: remedy });
   const scan = scanCwdRecords(result.stdout, physical);
   if (scan.records === 0)
-    broken(`${probe} (lsof returned zero cwd records: broken probe, not a quiet host); ${remedy}`);
+    broken(probe, {
+      detail: ["lsof returned zero cwd records, a broken probe, not a quiet host"],
+      next: remedy,
+    });
   return scan.writers;
 }
