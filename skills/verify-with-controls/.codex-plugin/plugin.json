@@ -1,6 +1,6 @@
 {
   "name": "verify-with-controls",
-  "description": "Controls before a zero or absent reading, an alarming finding, a success claim, or stillness becomes a conclusion: evidence-bearing probes, positive and negative controls, second derivations, postconditions over logs, and a re-measure at the moment of sending.",
+  "description": "Controls before a zero or absent reading, an alarming finding, a success claim, or stillness becomes a conclusion: evidence-bearing probes, positive and negative controls, second derivations, postconditions over logs, a re-measure at the moment of sending, and a probe brief that carries its controls, never its method.",
   "author": {
     "name": "Vivswan Shah",
     "email": "58091053+Vivswan@users.noreply.github.com",
@@ -21,7 +21,7 @@
   "interface": {
     "displayName": "Verify With Controls",
     "shortDescription": "No conclusion from an uncontrolled reading.",
-    "longDescription": "Fires when an agent is about to report a zero or absent reading, an alarming finding, a success claim, or stillness from a probe or status read, and holds the reading to six controls: evidence-or-error probes, a positive control before any trusted zero, a second derivation for alarming readings, postconditions over logs, two observations then a re-measure before sending, and a negative control proving every checker can fail.",
+    "longDescription": "Fires when an agent is about to report a zero or absent reading, an alarming finding, a success claim, or stillness from a probe or status read, or briefs someone else to take such a reading, and holds the reading to six controls: evidence-or-error probes, a positive control before any trusted zero, a second derivation for alarming readings, postconditions over logs, two observations then a re-measure before sending, and a negative control proving every checker can fail, plus one briefing rule: a probe brief carries the goal and the controls, never the method.",
     "developerName": "Vivswan",
     "category": "Developer Tools",
     "capabilities": ["Read", "Bash", "Verify"],
