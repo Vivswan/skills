@@ -86,14 +86,14 @@ export function itemMatcher(item: Pick<Item, "repo" | "number">): (line: string)
   };
 }
 
-/** The system's name for a failed read, `EACCES` for one refused. */
-function codeOf(error: unknown): string {
-  return (error as NodeJS.ErrnoException).code ?? "unknown error";
+/** The system's own words for a failed read, `EACCES: permission denied, scandir '/repo/locked'` for one refused. */
+function reasonOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** A path that is not there to read, which the walk passes over: a dangling link, a loop, a file where a directory was named. */
 function notThere(error: unknown): boolean {
-  const code = codeOf(error);
+  const code = (error as NodeJS.ErrnoException).code;
   return code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP";
 }
 
@@ -104,7 +104,11 @@ function shown(root: string, path: string): string {
 
 /** A read the system refused, as the scan's refusal naming the path: a tree that cannot be read is not a zero. */
 function refusal(root: string, path: string, what: string, error: unknown): BlindReading {
-  return new BlindReading(`${shown(root, path)}: cannot be ${what} (${codeOf(error)})`);
+  return new BlindReading(
+    `${shown(root, path)} cannot be ${what}`,
+    [reasonOf(error)],
+    "fix its permissions, then run again",
+  );
 }
 
 /** The path's stat, or the scan refused with the path named: `named` is the link when `path` is its target. */

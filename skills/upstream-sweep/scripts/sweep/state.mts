@@ -13,6 +13,19 @@ const ITEM_KEY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]*$/;
 /** A date in the ISO shape GitHub's search reads: a day, or a day and time with a zone. */
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
 
+/** The shape `mark` writes, as the refusal of another shape quotes it. */
+const SHAPE = '{"since": "<iso date>", "waiting": ["owner/repo#12", ...]}';
+
+/** A watermark file of another shape than `mark` writes: the shape expected and the text read. */
+export class WatermarkShape extends Error {
+  readonly detail: readonly string[];
+
+  constructor(path: string, text: string) {
+    super(`the watermark at ${path} is not the shape mark writes`);
+    this.detail = [`expected ${SHAPE}`, `got ${text.trim()}`];
+  }
+}
+
 /** What the state file holds. */
 export interface Watermark {
   /** The start of the last accepted run; the next window opens here. */
@@ -51,7 +64,7 @@ export function isIsoDate(value: string): boolean {
   return ISO_DATE.test(value) && isCalendarDay(value) && !Number.isNaN(Date.parse(value));
 }
 
-/** The saved watermark, or undefined when none was saved. A file of another shape throws. */
+/** The saved watermark, or undefined when none was saved. A file of another shape throws `WatermarkShape`. */
 export function readWatermark(path: string = watermarkPath()): Watermark | undefined {
   let text: string;
   try {
@@ -77,11 +90,7 @@ export function readWatermark(path: string = watermarkPath()): Watermark | undef
     isIsoDate(since) &&
     Array.isArray(waiting) &&
     waiting.every((key) => typeof key === "string" && isItemKey(key));
-  if (!shaped) {
-    throw new Error(
-      `${path}: expected {"since": "<iso date>", "waiting": ["owner/repo#12", ...]}, got ${text.trim()}`,
-    );
-  }
+  if (!shaped) throw new WatermarkShape(path, text);
   return { since, waiting: waiting as string[] };
 }
 

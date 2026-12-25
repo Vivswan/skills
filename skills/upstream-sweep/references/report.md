@@ -31,7 +31,7 @@ One table, the actions numbered and ranked, the forks, one scope line. Names and
 
 Scope: account searched, window Dec 1 to Dec 24 18:40 in the owner's zone, code search throttled after item 4, thread search blind (the transcripts answered instead).
 
-Once accepted: `upstream-sweep.mts mark 2026-12-24T23:40:12.118Z --waiting octo-org/lamps#3`
+Once accepted: `upstream-sweep.mts mark 2026-12-24T18:40:12-05:00 --waiting octo-org/lamps#3`
 ```
 
 - **Dates in the owner's zone.** The script prints them in the process's time zone; the report keeps them so.

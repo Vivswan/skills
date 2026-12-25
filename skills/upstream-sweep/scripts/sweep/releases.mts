@@ -6,11 +6,12 @@
 
 import { arrayOf, type Gh, isRecord, recordOf, refPath, stringField } from "./gh.mts";
 import type { Merge, Ship } from "./records.mts";
+import { listed } from "./text.mts";
 import { escapeRegExp } from "./traces.mts";
 import { versionOf } from "./versions.mts";
 
 /** More releases than this after a merge means the fix shipped long ago or never will. */
-const RELEASES_READ = 30;
+export const RELEASES_READ = 30;
 
 /** Compares cost one request each, so only this many releases after the merge are compared. */
 const COMPARES_CAP = 10;
@@ -31,11 +32,17 @@ export interface ShipReading {
   readonly unread: readonly string[];
 }
 
+/** The first pre-release that holds the merge, and how: its compare contains it, or its notes name it. */
+interface Held {
+  readonly release: Release;
+  readonly how: "contains" | "notes";
+}
+
 /** What comparing a run of releases against the merge left: the misses, the failed reads, and the first pre-release that holds it. */
 interface Compared {
   readonly compared: string[];
   readonly unread: string[];
-  firstPreRelease: Release | undefined;
+  firstPreRelease: Held | undefined;
 }
 
 /** The merge under comparison: where it lives, which pull request made it, and whether a pre-release counts. */
@@ -49,7 +56,7 @@ interface MergeTarget {
 /** One release against the merge. */
 type Reading =
   | { readonly kind: "ships"; readonly ship: Ship }
-  | { readonly kind: "pre-release contains" }
+  | { readonly kind: "pre-release holds"; readonly how: Held["how"] }
   | { readonly kind: "does not"; readonly status: string }
   | { readonly kind: "unread"; readonly what: string };
 
@@ -140,22 +147,35 @@ function released(release: Release, how: "contains" | "notes"): Ship {
 function readRelease(gh: Gh, target: MergeTarget, release: Release): Reading {
   const { repo, merge, number, preRelease } = target;
   const status = compareStatus(gh, repo, merge.sha, release.tag);
-  if (status === undefined) return { kind: "unread", what: `compare of ${release.tag}` };
+  if (status === undefined) return { kind: "unread", what: `the compare of ${release.tag}` };
 
   const counts = preRelease || !release.prerelease;
   if (status === "ahead" || status === "identical") {
     return counts
       ? { kind: "ships", ship: released(release, "contains") }
-      : { kind: "pre-release contains" };
+      : { kind: "pre-release holds", how: "contains" };
   }
   if (status !== "diverged") return { kind: "does not", status };
 
   const named = notesName(gh, repo, release.tag, number);
-  if (named === undefined) return { kind: "unread", what: `notes of ${release.tag}` };
+  if (named === undefined) return { kind: "unread", what: `the notes of ${release.tag}` };
   if (!named) return { kind: "does not", status };
   return counts
     ? { kind: "ships", ship: released(release, "notes") }
-    : { kind: "pre-release contains" };
+    : { kind: "pre-release holds", how: "notes" };
+}
+
+/** The blind reading for a stable page cut short: what was compared, what was not, and the pre-release that holds the merge. */
+function cutWhy(state: Compared, beyond: number, firstPreRelease: Held | undefined): string {
+  const read = `the stable list is cut, all ${RELEASES_READ} rows after the merge`;
+  const tried = state.compared.length === 0 ? "" : `, ${state.compared.length} compared without it`;
+  const more = firstPreRelease === undefined && beyond > 0 ? `, ${beyond} more not compared` : "";
+  const holds = firstPreRelease?.how === "notes" ? "names it in its notes" : "contains it";
+  const held =
+    firstPreRelease === undefined
+      ? ""
+      : `, and ${firstPreRelease.release.tag}, a pre-release, ${holds}`;
+  return `${read}${tried}${more}${held}`;
 }
 
 /** The ship state once no compared release contains the merge: a failed read first, then a stable page cut short, then a pre-release alone, then the cap, then unreleased. */
@@ -164,31 +184,22 @@ function verdictOf(
   total: number,
   state: Compared,
   stableCut: boolean,
-  firstPreRelease: Release | undefined,
+  firstPreRelease: Held | undefined,
 ): Ship {
   const { compared, unread } = state;
   const beyond = total - COMPARES_CAP;
+  const notCompared = `${beyond} more after the first ${COMPARES_CAP} ${beyond === 1 ? "was" : "were"} not compared`;
   if (unread.length > 0) {
-    const cut =
-      beyond > 0 ? `; ${beyond} more after the first ${COMPARES_CAP} were not compared` : "";
-    return { kind: "blind", why: `not readable: ${unread.join(", ")}${cut}` };
+    const cut = beyond > 0 ? `, and ${notCompared}` : "";
+    return { kind: "blind", why: `${listed(unread)} could not be read${cut}` };
   }
-  if (stableCut) {
-    const read = `the stable release list was read in part: its ${RELEASES_READ} rows are all after the merge, so older ones were not read`;
-    const tried =
-      compared.length === 0 ? "" : `; the ${compared.length} compared do not contain it`;
-    const more =
-      firstPreRelease === undefined && beyond > 0 ? `, and ${beyond} more were not compared` : "";
-    const held =
-      firstPreRelease === undefined ? "" : `; ${firstPreRelease.tag}, a pre-release, contains it`;
-    return { kind: "blind", why: `${read}${tried}${more}${held}` };
-  }
+  if (stableCut) return { kind: "blind", why: cutWhy(state, beyond, firstPreRelease) };
   if (firstPreRelease !== undefined) {
-    const { tag, publishedAt } = firstPreRelease;
+    const { tag, publishedAt } = firstPreRelease.release;
     return { kind: "pre-release only", tag, publishedAt };
   }
   if (beyond > 0) {
-    const why = `${total} releases after the merge; the first ${COMPARES_CAP} compared do not contain it`;
+    const why = `${total} releases after the merge, and the first ${COMPARES_CAP} compared do not contain it`;
     return { kind: "blind", why };
   }
   return { kind: "unreleased", base, compared };
@@ -204,11 +215,11 @@ function compareRun(
   for (const release of releases) {
     const reading = readRelease(gh, target, release);
     if (reading.kind === "ships") return reading.ship;
-    if (reading.kind === "pre-release contains") {
-      state.firstPreRelease = release;
+    if (reading.kind === "pre-release holds") {
+      state.firstPreRelease = { release, how: reading.how };
       return null;
     }
-    if (reading.kind === "does not") state.compared.push(`${release.tag}: ${reading.status}`);
+    if (reading.kind === "does not") state.compared.push(`${release.tag} reads ${reading.status}`);
     if (reading.kind === "unread") state.unread.push(reading.what);
   }
   return null;
@@ -230,9 +241,10 @@ export function shipOf(
   lists: ReleaseLists,
 ): ShipReading {
   const failed = (scope: ReleaseScope, unread: readonly string[]): ShipReading => {
-    const also = unread.length === 0 ? "" : `; also not readable: ${unread.join(", ")}`;
+    const flag = scope === "stable" ? " --exclude-pre-releases" : "";
+    const also = unread.length === 0 ? "" : `, and ${listed(unread)} could not be read`;
     return {
-      ship: { kind: "blind", why: `gh release list --repo ${repo} (${scope}) failed${also}` },
+      ship: { kind: "blind", why: `gh release list --repo ${repo}${flag} failed${also}` },
       unread,
     };
   };

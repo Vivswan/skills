@@ -3,7 +3,7 @@
 // pins are read from the manifests the repository already carries; `upstreams.yml` declares the
 // platforms it wraps that no manifest pins. A manifest that cannot be parsed refuses the read, a
 // lookup that fails is a blind line, and a repository with nothing to read is a blind reading,
-// never an empty table.
+// never an empty reading.
 
 import { spawnSync } from "node:child_process";
 import { type Dirent, readdirSync, readFileSync, statSync } from "node:fs";
@@ -19,7 +19,8 @@ import {
   stringField,
 } from "./gh.mts";
 import type { CommentReport, Gap, Pin, PinReport, RepoDocument } from "./records.mts";
-import { compareStatus, type Release, releasesOf } from "./releases.mts";
+import { compareStatus, RELEASES_READ, type Release, releasesOf } from "./releases.mts";
+import { oneLine, plural, shortSha } from "./text.mts";
 import { referencesOf } from "./traces.mts";
 import { gapOf, versionOf } from "./versions.mts";
 
@@ -64,8 +65,8 @@ const TAGS_PAGE = 30;
 /** Nested `follows` paths deeper than this form a cycle, which a lock never writes on purpose. */
 const FOLLOWS_DEPTH = 32;
 
-/** A commit in a blind line, by its first characters, as git shows it. */
-const SHORT_SHA = 12;
+/** The step after an `upstreams.yml` the read refused. */
+const WRAPS_NEXT = 'write one line per platform, as owner/repo: "<version>"';
 
 /** What one `repo` run is asked for. */
 export interface RepoOptions {
@@ -123,7 +124,11 @@ function parsed(file: string, parse: () => unknown): unknown {
   try {
     return parse();
   } catch (error) {
-    throw new BlindReading(`${file}: cannot parse (${describe(error)})`);
+    throw new BlindReading(
+      `${file} cannot be parsed`,
+      describe(error).split(/\r?\n/),
+      "fix the file, then run again",
+    );
   }
 }
 
@@ -165,15 +170,24 @@ function declaredWraps(root: string): Pin[] {
 
   const map = parsed("upstreams.yml", () => Bun.YAML.parse(text));
   if (!isRecord(map)) {
-    throw new BlindReading("upstreams.yml: expected a map of owner/repo to version");
+    throw new BlindReading("upstreams.yml is not a map of owner/repo to a version", [], WRAPS_NEXT);
   }
 
   const pins: Pin[] = [];
   for (const [upstream, pinned] of Object.entries(map)) {
-    if (!REPO_SLUG.test(upstream) || typeof pinned !== "string" || pinned === "") {
-      const got = JSON.stringify(pinned);
+    const got = [`got ${upstream}: ${JSON.stringify(pinned)}`];
+    if (!REPO_SLUG.test(upstream)) {
       throw new BlindReading(
-        `upstreams.yml: ${upstream}: expected owner/repo: "<version>", got ${got}`,
+        `upstreams.yml names ${upstream}, which is not owner/repo`,
+        got,
+        WRAPS_NEXT,
+      );
+    }
+    if (typeof pinned !== "string" || pinned === "") {
+      throw new BlindReading(
+        `upstreams.yml gives ${upstream} no "<version>" string`,
+        got,
+        WRAPS_NEXT,
       );
     }
     pins.push({ kind: "wrap", upstream, pinned, where: "upstreams.yml" });
@@ -205,7 +219,7 @@ function packagePins(root: string, blind: string[]): Pin[] {
   const text = readText(root, "package.json");
   if (text === undefined) {
     if (readText(root, "bun.lock") !== undefined) {
-      blind.push("bun.lock has no package.json beside it, so its dependencies were not read");
+      blind.push("bun.lock: no package.json beside it, so its dependencies were not read");
     }
     return [];
   }
@@ -227,21 +241,18 @@ function packagePins(root: string, blind: string[]): Pin[] {
 
   const resolved = bunLockVersions(root);
   if (resolved === undefined) {
-    blind.push(
-      "package.json names dependencies and no bun.lock resolves them, so they were not read",
-    );
+    blind.push("package.json: names dependencies and no bun.lock resolves them, so none was read");
     return pins;
   }
   for (const name of declared) {
     const lock = resolved.get(name);
     if (lock === undefined) {
-      blind.push(`package.json names ${name} and bun.lock does not resolve it`);
+      blind.push(`package.json: names ${name}, which bun.lock does not resolve`);
       continue;
     }
     if (lock.version.includes(":")) {
-      blind.push(
-        `package.json names ${name}, which bun.lock resolves to ${lock.version}, not a registry version; nothing compares`,
-      );
+      const resolves = `which bun.lock resolves to ${lock.version}, not a registry version`;
+      blind.push(`package.json: names ${name}, ${resolves}, so nothing compares`);
       continue;
     }
     pins.push({
@@ -307,15 +318,14 @@ function uvPins(
 
     const versions = resolved.get(key);
     if (versions === undefined) {
-      blind.push(`pyproject.toml names ${name} and uv.lock does not resolve it`);
+      blind.push(`pyproject.toml: names ${name}, which uv.lock does not resolve`);
       continue;
     }
     const ordered = [...versions].sort((a, b) => a.version.localeCompare(b.version));
     for (const { version, source } of ordered) {
       if (source !== null) {
-        blind.push(
-          `pyproject.toml names ${name}, which uv.lock resolves from ${source} at ${version}, not PyPI; nothing compares`,
-        );
+        const resolves = `which uv.lock resolves from ${source} at ${version}, not PyPI`;
+        blind.push(`pyproject.toml: names ${name}, ${resolves}, so nothing compares`);
         continue;
       }
       pins.push({
@@ -334,7 +344,7 @@ function pythonPins(root: string, blind: string[]): Pin[] {
   const text = readText(root, "pyproject.toml");
   if (text === undefined) {
     if (readText(root, "uv.lock") !== undefined) {
-      blind.push("uv.lock has no pyproject.toml beside it, so its dependencies were not read");
+      blind.push("uv.lock: no pyproject.toml beside it, so its dependencies were not read");
     }
     return [];
   }
@@ -359,9 +369,7 @@ function pythonPins(root: string, blind: string[]): Pin[] {
 
   const lock = readText(root, "uv.lock");
   if (lock === undefined) {
-    blind.push(
-      "pyproject.toml names dependencies and no uv.lock resolves them, so they were not read",
-    );
+    blind.push("pyproject.toml: names dependencies and no uv.lock resolves them, so none was read");
     return pins;
   }
   return [...pins, ...uvPins(declared, uvLockVersions(lock), blind)];
@@ -372,7 +380,7 @@ function flakePin(name: string, node: unknown, blind: string[]): Pin | undefined
   const original = recordIn(node, "original");
   if (original.type !== "github") {
     const kind = typeof original.type === "string" ? original.type : "unknown";
-    blind.push(`flake.lock: input ${name} is a ${kind} input; only github inputs compare`);
+    blind.push(`flake.lock: input ${name} is a ${kind} input, and only github inputs compare`);
     return undefined;
   }
 
@@ -473,7 +481,7 @@ function imagePin(
   if (ghcr === undefined) {
     const why = image.startsWith("ghcr.io/")
       ? `${image} is deeper than ghcr.io/owner/repo, so which repository releases it is not known`
-      : `no registry read for image ${image}; its tags are not compared`;
+      : `no registry read for image ${image}, so its tags are not compared`;
     blind.push(`${file}: ${why}`);
     return undefined;
   }
@@ -551,7 +559,7 @@ function registryLatest(name: string, version: string, notes: string, preRelease
   if (!preRelease && (semverPre || versionOf(version)?.preRelease === true)) {
     return blindUnreadable(
       name,
-      `latest ${version} is a pre-release; --pre-release to compare against it`,
+      `the latest, ${version}, is a pre-release, compared only with --pre-release`,
     );
   }
   return { version, publishedAt: null, notes, blind: null };
@@ -561,7 +569,12 @@ function registryLatest(name: string, version: string, notes: string, preRelease
 function npmLatest(name: string, preRelease: boolean, root: string): Latest {
   const run = spawnSync("bun", ["info", name, "version"], { encoding: "utf8", cwd: root });
   const version = run.status === 0 ? (run.stdout.trim().split("\n").at(-1) ?? "") : "";
-  if (version === "") return blindUnreadable(`npm:${name}`, `bun info ${name} version failed`);
+  if (version === "") {
+    const stderr = typeof run.stderr === "string" ? oneLine(run.stderr) : "";
+    const said = run.error?.message ?? stderr;
+    const why = `bun info ${name} version failed${said === "" ? "" : `, ${said}`}`;
+    return blindUnreadable(`npm:${name}`, why);
+  }
 
   const notes = `https://www.npmjs.com/package/${name}?activeTab=versions`;
   return registryLatest(`npm:${name}`, version, notes, preRelease);
@@ -577,7 +590,7 @@ async function pypiLatest(name: string, preRelease: boolean): Promise<Latest> {
     version = stringField(recordIn(body, "info"), "version");
     why = `${api} answered ${response.status} with no version`;
   } catch (error) {
-    why = `${api} not reachable (${describe(error)})`;
+    why = `${api} not reachable, ${describe(error)}`;
   }
   if (version === null) return blindUnreadable(`pypi:${name}`, why);
 
@@ -585,7 +598,7 @@ async function pypiLatest(name: string, preRelease: boolean): Promise<Latest> {
   return registryLatest(`pypi:${name}`, version, notes, preRelease);
 }
 
-/** The repository's latest tag that is not a pre-release, by its spelling or by GitHub's release flag (or any tag with `preRelease`), from one page. */
+/** The repository's latest versioned tag that is not a pre-release, by its spelling or by GitHub's release flag, or any versioned tag with `preRelease`, from one page. */
 function latestTag(
   gh: Gh,
   repo: string,
@@ -626,7 +639,8 @@ function githubLatest(gh: Gh, repo: string, preRelease: boolean): Latest {
   const notes = `https://github.com/${repo}/releases`;
   const releases = releasesOf(gh, repo, preRelease ? "all" : "stable");
   if (releases === undefined) {
-    return blindUnreadable(repo, `gh release list --repo ${repo} failed`);
+    const flag = preRelease ? "" : " --exclude-pre-releases";
+    return blindUnreadable(repo, `gh release list --repo ${repo}${flag} failed`);
   }
 
   const candidates = preRelease ? releases : releases.filter((release) => !release.prerelease);
@@ -637,17 +651,19 @@ function githubLatest(gh: Gh, repo: string, preRelease: boolean): Latest {
 
   const every = preRelease ? releases : releasesOf(gh, repo, "all");
   if (every === undefined) {
-    return blindUnreadable(repo, `gh release list --repo ${repo} (all) failed`);
+    return blindUnreadable(repo, `gh release list --repo ${repo} failed`);
   }
   const flagged = new Set(
     every.filter((release) => release.prerelease).map((release) => release.tag),
   );
   const tag = latestTag(gh, repo, preRelease, flagged);
-  if (tag.kind === "failed")
-    return blindUnreadable(repo, `no release, and the tags were not readable (${tag.why})`);
+  const none = preRelease ? "no release" : `no stable release among the newest ${RELEASES_READ}`;
+  if (tag.kind === "failed") {
+    return blindUnreadable(repo, `${none}, and the tags were not readable, ${tag.why}`);
+  }
   if (tag.kind === "none") {
-    const which = preRelease ? "no tag" : "no tag that is not a pre-release";
-    return blindUnreadable(repo, `no release and ${which} in the first ${TAGS_PAGE}`);
+    const which = preRelease ? "no versioned tag" : "no versioned tag that is not a pre-release";
+    return blindUnreadable(repo, `${none}, and ${which} in the first ${TAGS_PAGE}`);
   }
   return {
     version: tag.name,
@@ -663,7 +679,9 @@ function branchHead(gh: Gh, repo: string, ref: string | undefined): Latest {
   const reply = gh(["api", `repos/${repo}/commits/${refPath(at)}`]);
   const commit = recordOf(reply);
   const sha = stringField(commit, "sha");
-  if (sha === null) return blindUnreadable(`${repo}@${at}`, failureOf(reply));
+  if (sha === null) {
+    return blindUnreadable(repo, `the head of ${at} could not be read, ${failureOf(reply)}`);
+  }
 
   const committer = recordIn(commit?.commit, "committer");
   const notes = `https://github.com/${repo}/commits/${refPath(at)}`;
@@ -685,10 +703,12 @@ function flakeGap(gh: Gh, pin: Pin, head: string, blind: string[]): Gap {
   if (status === "ahead") return "newer";
   if (status === "identical") return "same";
 
-  const at = pin.ref ?? "HEAD";
-  const why = status === undefined ? "the compare was not readable" : `compare reads ${status}`;
+  const at = `${pin.ref ?? "HEAD"} at ${shortSha(head)}`;
+  const locked = `the locked ${shortSha(pin.pinned)}`;
   blind.push(
-    `${pin.upstream}: ${at} at ${head.slice(0, SHORT_SHA)} does not descend from the locked ${pin.pinned.slice(0, SHORT_SHA)} (${why})`,
+    status === undefined
+      ? `${pin.upstream}: ${at} could not be compared with ${locked}`
+      : `${pin.upstream}: ${at} does not descend from ${locked}, the compare reads ${status}`,
   );
   return "unknown";
 }
@@ -703,7 +723,8 @@ function gapFor(gh: Gh, pin: Pin, latest: string, blind: string[]): Gap {
       versionOf(pin.pinned) === undefined || versionOf(latest) === undefined
         ? "no digits to order"
         : "the pre-release markers do not order";
-    blind.push(`${pin.upstream}: ${why} the pin ${pin.pinned} against the latest ${latest}`);
+    const pinned = oneLine(pin.pinned);
+    blind.push(`${pin.upstream}: ${why} the pin ${pinned} against the latest ${oneLine(latest)}`);
   }
   return gap;
 }
@@ -759,9 +780,8 @@ function commentReports(
   const { references, scanned } = referencesOf(root);
   if (references.length > REFERENCES_CAP) {
     const beyond = references.length - REFERENCES_CAP;
-    blind.push(
-      `${beyond} upstream items named beyond the first ${REFERENCES_CAP} were not checked`,
-    );
+    const named = `${plural(beyond, "upstream item")} named beyond the first ${REFERENCES_CAP}`;
+    blind.push(`${named} ${beyond === 1 ? "was" : "were"} not checked`);
   }
   const comments: CommentReport[] = [];
   for (const reference of references.slice(0, REFERENCES_CAP)) {
@@ -769,9 +789,8 @@ function commentReports(
     const record = recordOf(reply);
     const state = commentState(record);
     if (state === "unreadable") {
-      blind.push(
-        `${reference.repo}#${reference.number}, named at ${reference.where}, could not be read (${failureOf(reply)})`,
-      );
+      const named = `${reference.repo}#${reference.number}: named at ${reference.where}`;
+      blind.push(`${named}, could not be read, ${failureOf(reply)}`);
     }
     const fallback = `https://github.com/${reference.repo}/issues/${reference.number}`;
     comments.push({
@@ -801,9 +820,10 @@ export async function sweepRepo(gh: Gh, options: RepoOptions): Promise<RepoDocum
   ];
   const { comments, scanned } = commentReports(gh, root, blind);
   if (pins.length === 0 && comments.length === 0) {
-    const seen = blind.length === 0 ? "" : `; what was seen: ${blind.join("; ")}`;
     throw new BlindReading(
-      `nothing pinned or named under ${root}: no manifest the readers know, no upstreams.yml, and no comment naming an upstream item, so there is nothing to sweep${seen}`,
+      `nothing to check under ${root}`,
+      ["no comparable pin was read, and no comment names an upstream item", ...blind],
+      "run it in a repository with a manifest, or declare what it wraps in upstreams.yml",
     );
   }
 

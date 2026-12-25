@@ -10,50 +10,56 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { BlindReading, GhFailure, ghRunner, loginOf } from "./sweep/gh.mts";
+import { ghRunner, loginOf, Stop } from "./sweep/gh.mts";
 import { sweepRepo } from "./sweep/repo.mts";
 import {
   isIsoDate,
   isItemKey,
   readWatermark,
   type Watermark,
+  WatermarkShape,
   watermarkPath,
   writeWatermark,
 } from "./sweep/state.mts";
-import { renderRepo, renderUpstream } from "./sweep/table.mts";
+import { localIso, renderRepo, renderUpstream } from "./sweep/table.mts";
+import { type Closing, closing, listed, plural } from "./sweep/text.mts";
 import { sweepUpstream } from "./sweep/upstream.mts";
 
 const EXIT_USAGE = 2;
 const EXIT_BLIND = 3;
 
+/** The command forms, as the help and every usage block print them. */
+const SYNOPSIS = {
+  upstream:
+    "upstream-sweep.mts upstream [--since <iso>] [--trace <dir>]... [--pre-release] [--json]",
+  repo: "upstream-sweep.mts repo [--root <dir>] [--pre-release] [--json]",
+  mark: "upstream-sweep.mts mark <iso> [--waiting <owner/repo#N>]...",
+} as const;
+
 const USAGE = [
-  "usage: upstream-sweep.mts upstream [--since <iso>] [--trace <dir>]... [--pre-release] [--json]",
-  "       upstream-sweep.mts repo [--root <dir>] [--pre-release] [--json]",
-  "       upstream-sweep.mts mark <iso> [--waiting <owner/repo#N>]...",
-  "",
-  "upstream  the account's pull requests and issues closed since the watermark in repositories it does",
-  "          not own, plus the items the watermark carries as waiting: why each closed, where its fix",
-  "          ships, where our own code names it; then every fork of the account, branch by branch,",
-  "          against its upstream",
-  "  --since <iso>     the window's start (default: the saved watermark; the first run gives one)",
-  "  --trace <dir>     a local clone, skills folder, or dotfiles tree to grep for each item (repeatable)",
-  "  --pre-release     a pre-release counts as shipping the fix",
-  "repo      what the repository pins (package.json engines and dependencies through bun.lock,",
-  "          pyproject.toml through uv.lock, flake.lock inputs, container image tags, hacs.json and a",
-  "          Cockpit manifest.json, upstreams.yml), each against the latest, and every upstream item a",
-  "          comment names, with its state today",
-  "  --root <dir>      the repository (default: the current directory)",
-  "  --pre-release     the latest may be a pre-release",
-  "mark      save <iso> as the watermark the next upstream run starts from; the run prints the time to give",
-  "  --waiting <key>   an item whose fix has not shipped, as owner/repo#N, read again next run (repeatable)",
-  "  --json            the document instead of the table (upstream and repo)",
-  "",
-  "state: the watermark lives at $XDG_STATE_HOME/upstream-sweep/watermark.json, else under ~/.local/state",
-  "       PYPI_URL names a PyPI mirror's JSON API in place of https://pypi.org/pypi",
-  "exits: 0 a reading was taken",
-  "       2 usage, or no watermark saved and no --since",
-  "       3 blind: gh failed, a manifest does not parse, or the window or repository read nothing and the",
-  "         control read nothing either",
+  `usage: ${SYNOPSIS.upstream}`,
+  `       ${SYNOPSIS.repo}`,
+  `       ${SYNOPSIS.mark}`,
+  "  upstream         our items closed upstream since the watermark, then our forks branch by branch",
+  "  repo             what the repository pins against the latest, and every upstream item it names",
+  "  mark             save <iso>, the start an upstream run printed, as the next run's watermark",
+  "  --since <iso>    the window's start (default: the saved watermark)",
+  "  --trace <dir>    a local tree to grep for each item, repeatable",
+  "  --pre-release    a pre-release counts as shipping a fix, or as the latest",
+  "  --root <dir>     the repository (default: the current directory)",
+  "  --waiting <key>  an item whose fix has not shipped or was not judged, as owner/repo#N, repeatable",
+  "  --json           the document instead of the lines, for upstream and repo",
+  "  PYPI_URL=<url>   a PyPI mirror's JSON API (default: https://pypi.org/pypi)",
+  "  --help, -h       print this block",
+  "prints: upstream: the window and its control, a block per item and per fork, then the closing block",
+  "        repo: each pin listed with its latest, each upstream item checked, then the closing block",
+  "        mark: the closing block, with the watermark's path",
+  "        upstream's and repo's closing block: ok with the counts, then the blind lines",
+  "        upstream's closing block ends on the mark command to run once the report is accepted",
+  "exits:  0  ok, a reading taken or the watermark saved",
+  "        2  usage, or no watermark saved and no --since",
+  "        3  refused, no reading can be taken from what was read",
+  "        3  broken, gh or the system failed a read or write the run needs",
 ].join("\n");
 
 const UPSTREAM_FLAGS = {
@@ -76,6 +82,14 @@ const MARK_FLAGS = {
   help: { type: "boolean", short: "h" },
 } as const;
 
+/** The step after a watermark that cannot be used: mark writes the file whole without reading it. */
+const MARK_REWRITES = "rewrite it with upstream-sweep.mts mark <iso>, or delete it";
+
+/** The advice parseArgs appends to an unknown option: every command here refuses a positional, so it never applies. */
+const POSITIONAL_ADVICE = /\. To specify a positional argument starting with a '-'.*$/s;
+
+type Command = keyof typeof SYNOPSIS;
+
 /** The flags a command declares: parseArgs's option shape, with the short alias and the repeat allowed. */
 type FlagTable = Readonly<
   Record<
@@ -84,13 +98,26 @@ type FlagTable = Readonly<
   >
 >;
 
-function usage(message: string): never {
-  console.error(`upstream-sweep.mts: ${message}\n\n${USAGE}`);
+/** What a usage block carries beyond its fact: the command's form alone, reasons, and a next step of its own. */
+interface Wrong {
+  readonly form?: Command;
+  readonly detail?: readonly string[];
+  readonly next?: string;
+}
+
+/** A wrong invocation: the fact, its reasons, the command forms, and the next step on stderr, exit 2. */
+function usage(fact: string, wrong: Wrong = {}): never {
+  const forms = wrong.form === undefined ? Object.values(SYNOPSIS) : [SYNOPSIS[wrong.form]];
+  const detail = [...(wrong.detail ?? []), ...forms];
+  console.error(
+    closing({ verdict: "usage", fact, detail, next: wrong.next ?? "rerun with --help" }),
+  );
   process.exit(EXIT_USAGE);
 }
 
-function blind(message: string): never {
-  console.error(`upstream-sweep.mts: ${message}`);
+/** A run that cannot go on: its closing block on stderr, exit 3. */
+function stop(end: Closing): never {
+  console.error(closing(end));
   process.exit(EXIT_BLIND);
 }
 
@@ -98,20 +125,36 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Whether the system refused a read or write: an error that names its syscall, as EACCES on a manifest does. */
+function isSystemError(error: unknown): error is NodeJS.ErrnoException {
+  const named = error as NodeJS.ErrnoException;
+  return (
+    error instanceof Error && typeof named.code === "string" && typeof named.syscall === "string"
+  );
+}
+
+/** The parser's own words for a bad option: its first line is the fact, the lines after it the reasons. */
+function parserWords(error: unknown): { fact: string; detail: string[] } {
+  const [first = "", ...rest] = describe(error).replace(POSITIONAL_ADVICE, "").split(/\r?\n/);
+  return { fact: first.replace(/\.$/, ""), detail: rest.filter((line) => line !== "") };
+}
+
 function parsed<T extends FlagTable>(
   argv: string[],
   options: T,
+  command: Command,
 ): ReturnType<typeof parseArgs<{ options: T; allowPositionals: true }>> {
   try {
     return parseArgs({ args: argv, options, allowPositionals: true, strict: true });
   } catch (error) {
-    return usage(describe(error));
+    const words = parserWords(error);
+    return usage(words.fact, { form: command, detail: words.detail });
   }
 }
 
 /** The value as an ISO date GitHub's search reads, else a usage error; a parseable date in another shape is refused too. */
-function isoOrUsage(value: string, what: string): string {
-  if (!isIsoDate(value)) usage(`${what} needs an ISO date, got '${value}'`);
+function isoOrUsage(value: string, what: string, command: Command): string {
+  if (!isIsoDate(value)) usage(`${what} needs an ISO date, got '${value}'`, { form: command });
   return value;
 }
 
@@ -120,37 +163,66 @@ function help(): number {
   return 0;
 }
 
+/** A directory a flag names, or usage: nothing there, a file in the way, or a read the system refused. */
+function directoryOrUsage(flag: string, path: string, command: Command): void {
+  try {
+    if (statSync(path).isDirectory()) return;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ENOTDIR") {
+      usage(`${flag} ${path} could not be read`, { form: command, detail: [describe(error)] });
+    }
+  }
+  usage(`${flag} ${path} is not a directory`, { form: command });
+}
+
+/** A positional a command refuses: the first named, the rest counted, so the fact stays one line. */
+function noArgument(command: Command, positionals: readonly string[]): never {
+  const [first = "", ...rest] = positionals;
+  const detail = rest.length === 0 ? [] : [`and ${plural(rest.length, "more argument")}`];
+  usage(`${command} takes no argument, got '${first}'`, { form: command, detail });
+}
+
+/** The saved watermark, or undefined when none was saved; a file that cannot be used is a usage error. */
+function savedWatermark(): Watermark | undefined {
+  try {
+    return readWatermark();
+  } catch (error) {
+    if (error instanceof WatermarkShape) {
+      usage(error.message, { form: "upstream", detail: error.detail, next: MARK_REWRITES });
+    }
+    usage(`the watermark at ${watermarkPath()} could not be read`, {
+      form: "upstream",
+      detail: [describe(error)],
+      next: "fix what the error names, then run again",
+    });
+  }
+}
+
 /** The window's start and the waiting list: the flag, else the saved watermark. */
 function watermarkOf(flag: string | undefined): Watermark {
-  let saved: Watermark | undefined;
-  try {
-    saved = readWatermark();
-  } catch (error) {
-    usage(describe(error));
+  const saved = savedWatermark();
+  if (flag !== undefined) {
+    return { since: isoOrUsage(flag, "--since", "upstream"), waiting: saved?.waiting ?? [] };
   }
-  if (flag !== undefined)
-    return { since: isoOrUsage(flag, "--since"), waiting: saved?.waiting ?? [] };
   if (saved === undefined) {
-    usage(
-      `no watermark saved at ${watermarkPath()}; give --since <iso> for this run, then save its start with: upstream-sweep.mts mark <start>`,
-    );
+    usage(`no watermark saved at ${watermarkPath()}`, {
+      form: "upstream",
+      next: "give --since <iso> for this run, then save the start it prints with mark",
+    });
   }
   return saved;
 }
 
 function runUpstream(argv: string[]): number {
-  const { values: flags, positionals } = parsed(argv, UPSTREAM_FLAGS);
+  const { values: flags, positionals } = parsed(argv, UPSTREAM_FLAGS, "upstream");
   if (flags.help === true) return help();
-  if (positionals.length > 0) usage(`upstream takes no argument, got '${positionals.join(" ")}'`);
+  if (positionals.length > 0) noArgument("upstream", positionals);
 
   const { since, waiting } = watermarkOf(flags.since);
   const start = new Date().toISOString();
   const trace = (flags.trace ?? []).map((dir) => resolve(dir));
-  for (const dir of trace) {
-    if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
-      usage(`--trace ${dir}: not a directory`);
-    }
-  }
+  for (const dir of trace) directoryOrUsage("--trace", dir, "upstream");
   const gh = ghRunner();
   const document = sweepUpstream(gh, loginOf(gh), {
     since,
@@ -164,42 +236,52 @@ function runUpstream(argv: string[]): number {
 }
 
 async function runRepo(argv: string[]): Promise<number> {
-  const { values: flags, positionals } = parsed(argv, REPO_FLAGS);
+  const { values: flags, positionals } = parsed(argv, REPO_FLAGS, "repo");
   if (flags.help === true) return help();
-  if (positionals.length > 0) usage(`repo takes no argument, got '${positionals.join(" ")}'`);
+  if (positionals.length > 0) noArgument("repo", positionals);
 
   const root = resolve(flags.root ?? ".");
-  if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) {
-    usage(`--root ${root}: not a directory`);
-  }
+  directoryOrUsage("--root", root, "repo");
   const document = await sweepRepo(ghRunner(), { root, preRelease: flags["pre-release"] === true });
   console.log(flags.json === true ? JSON.stringify(document, null, 2) : renderRepo(document));
   return 0;
 }
 
 function runMark(argv: string[]): number {
-  const { values: flags, positionals } = parsed(argv, MARK_FLAGS);
+  const { values: flags, positionals } = parsed(argv, MARK_FLAGS, "mark");
   if (flags.help === true) return help();
 
   const [iso, ...rest] = positionals;
-  if (iso === undefined || rest.length > 0)
-    usage("mark takes one ISO date, the start an upstream run printed");
+  if (iso === undefined || rest.length > 0) {
+    usage("mark takes one ISO date, the start an upstream run printed", { form: "mark" });
+  }
 
-  const since = isoOrUsage(iso, "mark");
+  const since = isoOrUsage(iso, "mark", "mark");
   const waiting: string[] = [];
   for (const key of flags.waiting ?? []) {
-    if (!isItemKey(key)) usage(`--waiting needs owner/repo#N, got '${key}'`);
+    if (!isItemKey(key)) usage(`--waiting needs owner/repo#N, got '${key}'`, { form: "mark" });
     if (!waiting.some((kept) => kept.toLowerCase() === key.toLowerCase())) waiting.push(key);
   }
-  writeWatermark({ since, waiting });
-  const carried = waiting.length === 0 ? "" : `, waiting on ${waiting.join(", ")}`;
-  console.log(`watermark: ${since} saved at ${watermarkPath()}${carried}`);
+  try {
+    writeWatermark({ since, waiting });
+  } catch (error) {
+    stop({
+      verdict: "broken",
+      fact: `the watermark could not be saved at ${watermarkPath()}`,
+      detail: [describe(error)],
+      next: "fix what the error names, then mark again",
+    });
+  }
+  // a day alone has no zone to show it in; a time is shown in the process's zone, as the pages say
+  const detail = [`since ${since.includes("T") ? localIso(since) : since}`];
+  if (waiting.length > 0) detail.push(`waiting on ${listed(waiting)}`);
+  console.log(closing({ verdict: "ok", fact: `watermark saved at ${watermarkPath()}`, detail }));
   return 0;
 }
 
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
-  if (command === undefined) usage("give a command: upstream, repo, or mark");
+  if (command === undefined) usage("no command given");
   if (command === "--help" || command === "-h") return help();
 
   try {
@@ -207,10 +289,21 @@ async function main(argv: string[]): Promise<number> {
     if (command === "repo") return await runRepo(rest);
     if (command === "mark") return runMark(rest);
   } catch (error) {
-    if (error instanceof GhFailure || error instanceof BlindReading) blind(error.message);
+    if (error instanceof Stop) {
+      const { verdict, message: fact, detail, next } = error;
+      stop({ verdict, fact, detail, next });
+    }
+    if (isSystemError(error)) {
+      stop({
+        verdict: "broken",
+        fact: "the run stopped on a read or write the system refused",
+        detail: [error.message],
+        next: "fix what the error names, then run again",
+      });
+    }
     throw error;
   }
-  return usage(`unknown command '${command}'; give upstream, repo, or mark`);
+  return usage(`unknown command '${command}'`);
 }
 
 if (import.meta.main) {

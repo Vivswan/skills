@@ -52,7 +52,7 @@ export function versionOf(text: string): Version | undefined {
   return { numbers, preRelease: PRE_RELEASE.test(marker), marker };
 }
 
-/** The numeric segments of a version, for the tests and the table: `v1.2.3-beta2` reads 1, 2, 3. */
+/** The numeric segments of a version, for the tests and the lines: `v1.2.3-beta2` reads 1, 2, 3. */
 export function segmentsOf(text: string): number[] {
   return [...(versionOf(text)?.numbers ?? [])];
 }

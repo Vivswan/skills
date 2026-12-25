@@ -14,7 +14,7 @@
   "interface": {
     "displayName": "Upstream Sweep",
     "shortDescription": "What changed upstream, and what it retires or unlocks here.",
-    "longDescription": "Invoked by the user to learn what changed upstream since we last looked. The upstream command reads the account's pull requests and issues closed since the watermark in repositories it does not own, why each closed, where its fix ships, and where our own code names it, then every fork branch by branch. The repo command reads what a repository pins and wraps against the latest, and every upstream item a comment names. The script collects with controls; the agent judges each row: a breaking change to adapt, a workaround to retire, a feature to adopt, a fork branch to prune; the report ranks the actions and a thread per repository runs on the owner's word.",
+    "longDescription": "Invoked by the user to learn what changed upstream since we last looked. The upstream command reads the account's pull requests and issues closed since the watermark in repositories it does not own, why each closed, where its fix ships, and where our own code names it, then every fork branch by branch. The repo command reads what a repository pins and wraps against the latest, and every upstream item a comment names. The script collects with controls; the agent judges each item: a breaking change to adapt, a workaround to retire, a feature to adopt, a fork branch to prune; the report ranks the actions and a thread per repository runs on the owner's word.",
     "developerName": "Vivswan",
     "category": "Developer Tools",
     "capabilities": ["Read", "Bash", "Git"],

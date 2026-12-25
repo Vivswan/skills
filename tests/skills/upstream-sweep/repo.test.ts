@@ -62,6 +62,7 @@ function fakeBun(dir: string): string {
     "    next-thing) echo 2.0.0-beta.1 ;;",
     "    edge-thing) echo 2.0.0-next.1 ;;",
     "    @scope/very-long-package-name-for-the-table) echo 1.1.0 ;;",
+    '    broken-thing) echo "error: the registry said no" >&2; echo "and gave a reason" >&2; exit 1 ;;',
     '    *) echo "no such package: $2" >&2; exit 1 ;;',
     "  esac",
     "  exit 0",
@@ -105,10 +106,6 @@ async function run(
 
 function expectConversation(result: Run, plan: PlannedCall[]): void {
   expect(result.calls).toEqual(plan.map((call) => [...call.args]));
-}
-
-function squeezed(text: string): string {
-  return text.replace(/ {2,}/g, " ");
 }
 
 interface ReleaseRow {
@@ -300,27 +297,42 @@ describe("the repo command over a repository with one pin of each kind", () => {
     const result = await run(["repo", "--root", root], plan);
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    for (const line of [
-      `repository: ${root}`,
-      "pins (1 dependency pin with a patch gap left out)",
-      "wrap octo-org/console 0.1.16 v0.1.17 patch upstreams.yml https://github.com/octo-org/console/releases",
-      "engine microsoft/vscode ^1.104.0 1.106.0 minor package.json https://github.com/microsoft/vscode/releases",
-      "dependency npm:zod 4.1.0 4.2.0 minor bun.lock https://www.npmjs.com/package/zod?activeTab=versions",
-      "engine python/cpython >=3.12 v3.13.1 minor pyproject.toml https://github.com/python/cpython/tags",
-      "dependency pypi:requests 2.32.3 2.33.0 minor uv.lock https://pypi.org/project/requests/#history",
-      "dependency pypi:typing_extensions 4.12.2 4.13.0 minor uv.lock https://pypi.org/project/typing_extensions/#history",
-      "dependency pypi:typing_extensions 4.13.0 4.13.0 same uv.lock https://pypi.org/project/typing_extensions/#history",
-      "flake input NixOS/nixpkgs abc123def456 ffffffffffff newer flake.lock https://github.com/NixOS/nixpkgs/commits/nixos-unstable",
-      "image octo-org/base 1.2.0 1.3.0 minor Dockerfile https://github.com/octo-org/base/releases",
-      "platform home-assistant/core 2025.1.0 2025.12.1 minor hacs.json https://github.com/home-assistant/core/releases",
-      "platform cockpit-project/cockpit 300 341 major manifest.json https://github.com/cockpit-project/cockpit/releases",
-      "comments naming an upstream item (7 files scanned)",
-      "octo-org/widgets #12 closed 2026-12-08 23:06 (completed) src/watch.ts:1",
-      "blind:\n Dockerfile: no registry read for image node; its tags are not compared",
-    ]) {
-      expect(text).toContain(line);
-    }
+    expect(result.stdout.replaceAll(root, "<root>")).toBe(
+      [
+        "repository: <root>",
+        "",
+        "pins: 11, and 1 dependency at a patch gap left out",
+        "upstreams.yml: wrap octo-org/console pinned 0.1.16, latest v0.1.17, gap patch",
+        "  https://github.com/octo-org/console/releases",
+        "package.json: engine microsoft/vscode pinned ^1.104.0, latest 1.106.0, gap minor",
+        "  https://github.com/microsoft/vscode/releases",
+        "bun.lock: dependency npm:zod pinned 4.1.0, latest 4.2.0, gap minor",
+        "  https://www.npmjs.com/package/zod?activeTab=versions",
+        "pyproject.toml: engine python/cpython pinned >=3.12, latest v3.13.1, gap minor",
+        "  https://github.com/python/cpython/tags",
+        "uv.lock: dependency pypi:requests pinned 2.32.3, latest 2.33.0, gap minor",
+        "  https://pypi.org/project/requests/#history",
+        "uv.lock: dependency pypi:typing_extensions pinned 4.12.2, latest 4.13.0, gap minor",
+        "  https://pypi.org/project/typing_extensions/#history",
+        "uv.lock: dependency pypi:typing_extensions pinned 4.13.0, latest 4.13.0, gap same",
+        "  https://pypi.org/project/typing_extensions/#history",
+        "flake.lock: flake input NixOS/nixpkgs pinned abc123d, latest fffffff, gap newer",
+        "  https://github.com/NixOS/nixpkgs/commits/nixos-unstable",
+        "Dockerfile: image octo-org/base pinned 1.2.0, latest 1.3.0, gap minor",
+        "  https://github.com/octo-org/base/releases",
+        "hacs.json: platform home-assistant/core pinned 2025.1.0, latest 2025.12.1, gap minor",
+        "  https://github.com/home-assistant/core/releases",
+        "manifest.json: platform cockpit-project/cockpit pinned 300, latest 341, gap major",
+        "  https://github.com/cockpit-project/cockpit/releases",
+        "",
+        "comments: 1 upstream item checked, 7 files scanned",
+        "src/watch.ts:1: octo-org/widgets#12 closed 2026-12-08 23:06, completed",
+        "",
+        "ok: 12 pins and 1 upstream item checked, 1 blind line",
+        "  Dockerfile: no registry read for image node, so its tags are not compared",
+        "",
+      ].join("\n"),
+    );
     expectConversation(result, plan);
   });
 
@@ -367,7 +379,7 @@ describe("the repo command over a repository with one pin of each kind", () => {
     ]);
     expect(document.scanned).toBe(7);
     expect(document.blind).toEqual([
-      "Dockerfile: no registry read for image node; its tags are not compared",
+      "Dockerfile: no registry read for image node, so its tags are not compared",
     ]);
     expectConversation(result, plan);
   });
@@ -378,7 +390,14 @@ describe("what the repo command refuses", () => {
     const root = temps.dir("upstream-sweep-empty-");
     writeFileSync(join(root, "README.md"), "nothing here\n");
     const result = await run(["repo", "--root", root], []);
-    expect(result.stderr).toContain(`nothing pinned or named under ${root}`);
+    expect(result.stderr).toBe(
+      [
+        `refused: nothing to check under ${root}`,
+        "  no comparable pin was read, and no comment names an upstream item",
+        "next: run it in a repository with a manifest, or declare what it wraps in upstreams.yml",
+        "",
+      ].join("\n"),
+    );
     expect(result.stdout).toBe("");
     expect(result.status).toBe(3);
     expect(result.calls).toEqual([]);
@@ -388,7 +407,8 @@ describe("what the repo command refuses", () => {
     const root = temps.dir("upstream-sweep-bad-yaml-");
     writeFileSync(join(root, "upstreams.yml"), "octo-org/console: [0.1.16\n");
     const result = await run(["repo", "--root", root], []);
-    expect(result.stderr).toContain("upstream-sweep.mts: upstreams.yml: cannot parse (");
+    expect(result.stderr).toStartWith("refused: upstreams.yml cannot be parsed\n  ");
+    expect(result.stderr).toEndWith("\nnext: fix the file, then run again\n");
     expect(result.status).toBe(3);
     expect(result.calls).toEqual([]);
   });
@@ -400,7 +420,7 @@ describe("what the repo command refuses", () => {
         "package.json": JSON.stringify({ dependencies: { "left-pad": "^1.3.0" } }),
         "bun.lock": '{ "lockfileVersion": 1, "packages": {} }\n',
       },
-      "package.json names left-pad and bun.lock does not resolve it",
+      "  package.json: names left-pad, which bun.lock does not resolve",
     ],
     [
       "a dependency the lockfile resolves outside a registry",
@@ -409,7 +429,10 @@ describe("what the repo command refuses", () => {
         "bun.lock":
           '{ "lockfileVersion": 1, "packages": { "@scope/pkg": ["@scope/pkg@workspace:packages/pkg", {}] } }\n',
       },
-      "package.json names @scope/pkg, which bun.lock resolves to workspace:packages/pkg, not a registry version; nothing compares",
+      [
+        "  package.json: names @scope/pkg, which bun.lock resolves to workspace:packages/pkg,",
+        "    not a registry version, so nothing compares",
+      ].join("\n"),
     ],
     [
       "a dependency whose resolved source holds a second @",
@@ -418,12 +441,18 @@ describe("what the repo command refuses", () => {
         "bun.lock":
           '{ "lockfileVersion": 1, "packages": { "pkg": ["pkg@file:../@scope/pkg", {}] } }\n',
       },
-      "package.json names pkg, which bun.lock resolves to file:../@scope/pkg, not a registry version; nothing compares",
+      [
+        "  package.json: names pkg, which bun.lock resolves to file:../@scope/pkg, not a registry version,",
+        "    so nothing compares",
+      ].join("\n"),
     ],
     [
       "an image deeper than ghcr.io/owner/repo",
       { Dockerfile: "FROM ghcr.io/octo-org/widgets/worker:1.0.0\n" },
-      "Dockerfile: ghcr.io/octo-org/widgets/worker is deeper than ghcr.io/owner/repo, so which repository releases it is not known",
+      [
+        "  Dockerfile: ghcr.io/octo-org/widgets/worker is deeper than ghcr.io/owner/repo,",
+        "    so which repository releases it is not known",
+      ].join("\n"),
     ],
     [
       "a Python dependency uv.lock resolves from a local source",
@@ -432,12 +461,15 @@ describe("what the repo command refuses", () => {
         "uv.lock":
           'version = 1\n\n[[package]]\nname = "requests"\nversion = "2.32.3"\nsource = { editable = "../requests" }\n',
       },
-      "pyproject.toml names requests, which uv.lock resolves from editable ../requests at 2.32.3, not PyPI; nothing compares",
+      [
+        "  pyproject.toml: names requests, which uv.lock resolves from editable ../requests at 2.32.3,",
+        "    not PyPI, so nothing compares",
+      ].join("\n"),
     ],
     [
       "a lockfile with no manifest beside it",
       { "bun.lock": '{ "lockfileVersion": 1, "packages": {} }\n' },
-      "bun.lock has no package.json beside it, so its dependencies were not read",
+      "  bun.lock: no package.json beside it, so its dependencies were not read",
     ],
   ])(
     "%s is a blind line, so a repository with nothing else is blind, exit 3",
@@ -445,18 +477,63 @@ describe("what the repo command refuses", () => {
       const root = temps.dir("upstream-sweep-lock-");
       for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
       const result = await run(["repo", "--root", root], []);
-      expect(result.stderr).toContain(`what was seen: ${line}`);
+      expect(result.stderr).toContain(`\n${line}\nnext: `);
       expect(result.status).toBe(3);
       expect(result.calls).toEqual([]);
     },
   );
 
+  test.skipIf(process.getuid?.() === 0)(
+    "a repository whose files the system refuses to read is a broken block, never a stack trace",
+    async () => {
+      const root = temps.dir("upstream-sweep-sealed-root-");
+      writeFileSync(join(root, "upstreams.yml"), "octo-org/console: 0.1.16\n");
+      chmodSync(root, 0o000);
+      let result: Run;
+      try {
+        result = await run(["repo", "--root", root], []);
+      } finally {
+        chmodSync(root, 0o755);
+      }
+      expect(result).toMatchObject({ status: 3, stdout: "" });
+      // the system's words name the file by its full path, which the wrap may carry onto a second line
+      expect(result.stderr).toStartWith(
+        "broken: the run stopped on a read or write the system refused\n  EACCES: permission denied, open",
+      );
+      expect(result.stderr).toEndWith(
+        `'${join(root, "upstreams.yml")}'\nnext: fix what the error names, then run again\n`,
+      );
+      expect(result.calls).toEqual([]);
+    },
+  );
+
+  test("an upstreams.yml whose version is not a string is refused naming the value, not the key", async () => {
+    const root = temps.dir("upstream-sweep-bad-value-");
+    writeFileSync(join(root, "upstreams.yml"), "octo-org/console: 341\n");
+    const result = await run(["repo", "--root", root], []);
+    expect(result.stderr).toBe(
+      [
+        'refused: upstreams.yml gives octo-org/console no "<version>" string',
+        "  got octo-org/console: 341",
+        'next: write one line per platform, as owner/repo: "<version>"',
+        "",
+      ].join("\n"),
+    );
+    expect(result.status).toBe(3);
+    expect(result.calls).toEqual([]);
+  });
+
   test("an upstreams.yml that is not a map of owner/repo to version is refused before any read", async () => {
     const root = temps.dir("upstream-sweep-bad-");
     writeFileSync(join(root, "upstreams.yml"), "console: 0.1.16\n");
     const result = await run(["repo", "--root", root], []);
-    expect(result.stderr).toContain(
-      'upstreams.yml: console: expected owner/repo: "<version>", got "0.1.16"',
+    expect(result.stderr).toBe(
+      [
+        "refused: upstreams.yml names console, which is not owner/repo",
+        '  got console: "0.1.16"',
+        'next: write one line per platform, as owner/repo: "<version>"',
+        "",
+      ].join("\n"),
     );
     expect(result.status).toBe(3);
     expect(result.calls).toEqual([]);
@@ -476,17 +553,19 @@ describe("what the repo command says it could not read", () => {
     );
     const stable = await run(["repo", "--root", root], []);
     expect(stable.status).toBe(0);
-    expect(squeezed(stable.stdout)).toContain("dependency npm:next-thing 1.0.0 ? unknown bun.lock");
     expect(stable.stdout).toContain(
-      "blind:\n  npm:next-thing: latest 2.0.0-beta.1 is a pre-release; --pre-release to compare against it",
+      "bun.lock: dependency npm:next-thing pinned 1.0.0, latest not compared, gap unknown\n",
+    );
+    expect(stable.stdout).toContain(
+      "1 blind line\n  npm:next-thing: the latest, 2.0.0-beta.1, is a pre-release, compared only with --pre-release\n",
     );
 
     const pre = await run(["repo", "--root", root, "--pre-release"], []);
     expect(pre.status).toBe(0);
-    expect(squeezed(pre.stdout)).toContain(
-      "dependency npm:next-thing 1.0.0 2.0.0-beta.1 major bun.lock",
+    expect(pre.stdout).toContain(
+      "bun.lock: dependency npm:next-thing pinned 1.0.0, latest 2.0.0-beta.1, gap major\n",
     );
-    expect(pre.stdout).not.toContain("blind:");
+    expect(pre.stdout).toEndWith("\nok: 1 pin and 0 upstream items checked\n");
   });
 
   test("a PyPI latest that is a pre-release is blind without --pre-release, and a package declared twice is read once", async () => {
@@ -509,11 +588,53 @@ describe("what the repo command says it could not read", () => {
     );
     const result = await run(["repo", "--root", root], []);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    expect(text).toContain("dependency pypi:nightly-thing 1.0.0 ? unknown uv.lock");
+    const text = result.stdout;
+    expect(text).toContain(
+      "uv.lock: dependency pypi:nightly-thing pinned 1.0.0, latest not compared, gap unknown",
+    );
     expect(text.split("pypi:nightly-thing").length).toBe(3);
     expect(result.stdout).toContain(
-      "blind:\n  pypi:nightly-thing: latest 2.0.0rc1 is a pre-release; --pre-release to compare against it",
+      "1 blind line\n  pypi:nightly-thing: the latest, 2.0.0rc1, is a pre-release, compared only with --pre-release\n",
+    );
+  });
+
+  test("a bun that cannot run leaves the npm latest not compared with the spawn's own words, never a crash", async () => {
+    const root = temps.dir("upstream-sweep-no-bun-");
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { zod: "^4.0.0" } }));
+    writeFileSync(
+      join(root, "bun.lock"),
+      '{ "lockfileVersion": 1, "packages": { "zod": ["zod@4.1.0", "", {}, "sha512-x"] } }\n',
+    );
+    const result = await run(["repo", "--root", root], [], { PATH: "/nonexistent" });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      "bun.lock: dependency npm:zod pinned 4.1.0, latest not compared, gap unknown\n",
+    );
+    // the spawn's own words name the executable it could not find
+    expect(result.stdout).toMatch(
+      /\n {2}npm:zod: bun info zod version failed, [^\n]*\bbun\b[^\n]*\n/,
+    );
+  });
+
+  test("a failed bun info keeps every line of its words on the blind line", async () => {
+    const root = temps.dir("upstream-sweep-bun-words-");
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { "broken-thing": "^1" } }),
+    );
+    writeFileSync(
+      join(root, "bun.lock"),
+      '{ "lockfileVersion": 1, "packages": { "broken-thing": ["broken-thing@1.0.0", "", {}, "sha512-x"] } }\n',
+    );
+    const result = await run(["repo", "--root", root], []);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toEndWith(
+      [
+        "ok: 1 pin and 0 upstream items checked, 1 blind line",
+        "  npm:broken-thing: bun info broken-thing version failed,",
+        "    error: the registry said no and gave a reason",
+        "",
+      ].join("\n"),
     );
   });
 
@@ -530,7 +651,9 @@ describe("what the repo command says it could not read", () => {
     const log = join(temps.dir("upstream-sweep-cwd-"), "cwd.log");
     const result = await run(["repo", "--root", root], [], { BUN_INFO_CWD_LOG: log });
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain("dependency npm:zod 4.1.0 4.2.0 minor bun.lock");
+    expect(result.stdout).toContain(
+      "bun.lock: dependency npm:zod pinned 4.1.0, latest 4.2.0, gap minor\n",
+    );
     expect(result.stdout).not.toContain("legacy");
     // bun info ran in the repository, so its own registry settings would apply
     expect(readFileSync(log, "utf8").trim()).toBe(realpathSync(root));
@@ -561,11 +684,16 @@ describe("what the repo command says it could not read", () => {
     );
     const result = await run(["repo", "--root", root], []);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      "dependency pypi:requests 2.32.3 2.33.0 minor uv.lock",
+    expect(result.stdout).toContain(
+      "uv.lock: dependency pypi:requests pinned 2.32.3, latest 2.33.0, gap minor\n",
     );
     expect(result.stdout).toContain(
-      "blind:\n  pyproject.toml names requests, which uv.lock resolves from editable ../requests at 2.32.3, not PyPI; nothing compares",
+      [
+        "1 blind line",
+        "  pyproject.toml: names requests, which uv.lock resolves from editable ../requests at 2.32.3,",
+        "    not PyPI, so nothing compares",
+        "",
+      ].join("\n"),
     );
   });
 
@@ -597,11 +725,14 @@ describe("what the repo command says it could not read", () => {
     ];
     const result = await run(["repo", "--root", root, "--pre-release"], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      "wrap octo-org/console 1.0.0-alpha1 1.0.0-beta1 unknown upstreams.yml",
+    expect(result.stdout).toContain(
+      "upstreams.yml: wrap octo-org/console pinned 1.0.0-alpha1, latest 1.0.0-beta1, gap unknown\n",
     );
     expect(result.stdout).toContain(
-      "  octo-org/console: the pre-release markers do not order the pin 1.0.0-alpha1 against the latest 1.0.0-beta1",
+      [
+        "  octo-org/console: the pre-release markers do not order the pin 1.0.0-alpha1 against the latest",
+        "    1.0.0-beta1",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
@@ -623,28 +754,44 @@ describe("what the repo command says it could not read", () => {
       }),
     );
     const head = "e".repeat(40);
-    const plan: PlannedCall[] = [
-      {
-        args: ["api", "repos/NixOS/nixpkgs/commits/nixos-unstable"],
-        stdout: JSON.stringify({
-          sha: head,
-          commit: { committer: { date: "2026-12-23T00:00:00Z" } },
-        }),
-      },
-      {
-        args: ["api", `repos/NixOS/nixpkgs/compare/${NIXPKGS_LOCKED}...${head}`, "--jq", ".status"],
-        stdout: "behind\n",
-      },
+    const headRead: PlannedCall = {
+      args: ["api", "repos/NixOS/nixpkgs/commits/nixos-unstable"],
+      stdout: JSON.stringify({
+        sha: head,
+        commit: { committer: { date: "2026-12-23T00:00:00Z" } },
+      }),
+    };
+    const compareArgs = [
+      "api",
+      `repos/NixOS/nixpkgs/compare/${NIXPKGS_LOCKED}...${head}`,
+      "--jq",
+      ".status",
     ];
+    const plan: PlannedCall[] = [headRead, { args: compareArgs, stdout: "behind\n" }];
     const result = await run(["repo", "--root", root], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      "flake input NixOS/nixpkgs abc123def456 eeeeeeeeeeee unknown flake.lock",
+    expect(result.stdout).toContain(
+      "flake.lock: flake input NixOS/nixpkgs pinned abc123d, latest eeeeeee, gap unknown\n",
     );
     expect(result.stdout).toContain(
-      "NixOS/nixpkgs: nixos-unstable at eeeeeeeeeeee does not descend from the locked abc123def456 (compare reads behind)",
+      [
+        "  NixOS/nixpkgs: nixos-unstable at eeeeeee does not descend from the locked abc123d,",
+        "    the compare reads behind",
+      ].join("\n"),
     );
     expectConversation(result, plan);
+
+    // a compare that could not be read establishes no ancestry, so the line claims none
+    const unread: PlannedCall[] = [
+      headRead,
+      { args: compareArgs, status: 1, stderr: "gh: Internal Server Error (HTTP 500)\n" },
+    ];
+    const failed = await run(["repo", "--root", root], unread);
+    expect(failed.status).toBe(0);
+    expect(failed.stdout).toContain(
+      "  NixOS/nixpkgs: nixos-unstable at eeeeeee could not be compared with the locked abc123d\n",
+    );
+    expectConversation(failed, unread);
   });
 
   test("a failed tags read is named as a failure, and a pin with no digits is a blind line", async () => {
@@ -666,14 +813,21 @@ describe("what the repo command says it could not read", () => {
     ];
     const result = await run(["repo", "--root", root], plan);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    expect(text).toContain("wrap octo-org/console stable v0.1.17 unknown upstreams.yml");
-    expect(text).toContain("engine python/cpython >=3.12 ? unknown pyproject.toml");
-    expect(result.stdout).toContain(
-      "  octo-org/console: no digits to order the pin stable against the latest v0.1.17",
+    const text = result.stdout;
+    expect(text).toContain(
+      "upstreams.yml: wrap octo-org/console pinned stable, latest v0.1.17, gap unknown",
+    );
+    expect(text).toContain(
+      "pyproject.toml: engine python/cpython pinned >=3.12, latest not compared, gap unknown",
     );
     expect(result.stdout).toContain(
-      "  python/cpython: no release, and the tags were not readable (gh: API rate limit exceeded (HTTP 403))",
+      "  octo-org/console: no digits to order the pin stable against the latest v0.1.17\n",
+    );
+    expect(result.stdout).toContain(
+      [
+        "  python/cpython: no stable release among the newest 30, and the tags were not readable,",
+        "    gh: API rate limit exceeded (HTTP 403)",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
@@ -694,8 +848,38 @@ describe("what the repo command says it could not read", () => {
     ];
     const result = await run(["repo", "--root", root], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      "engine python/cpython >=3.12 v3.13.1 minor pyproject.toml https://github.com/python/cpython/tags",
+    expect(result.stdout).toContain(
+      "pyproject.toml: engine python/cpython pinned >=3.12, latest v3.13.1, gap minor\n  https://github.com/python/cpython/tags\n",
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a repository with pre-releases and a digitless tag alone has no stable release, and the default run says so", async () => {
+    const root = temps.dir("upstream-sweep-pre-only-");
+    writeFileSync(
+      join(root, "pyproject.toml"),
+      '[project]\nname = "demo"\nrequires-python = ">=3.12"\n',
+    );
+    const plan: PlannedCall[] = [
+      releases("python/cpython", []),
+      allReleases("python/cpython", [{ tag: "v3.14.0b2", at: "2026-12-20T00:00:00Z", pre: true }]),
+      {
+        args: ["api", "repos/python/cpython/tags?per_page=30"],
+        stdout: JSON.stringify([{ name: "v3.14.0b2" }, { name: "continuous" }]),
+      },
+    ];
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      "pyproject.toml: engine python/cpython pinned >=3.12, latest not compared, gap unknown\n",
+    );
+    expect(result.stdout).toEndWith(
+      [
+        "ok: 1 pin and 0 upstream items checked, 1 blind line",
+        "  python/cpython: no stable release among the newest 30,",
+        "    and no versioned tag that is not a pre-release in the first 30",
+        "",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
@@ -711,8 +895,8 @@ describe("what the repo command says it could not read", () => {
     ];
     const result = await run(["repo", "--root", root], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      "wrap octo-org/console 3.0.0 v3.1.0 minor upstreams.yml",
+    expect(result.stdout).toContain(
+      "upstreams.yml: wrap octo-org/console pinned 3.0.0, latest v3.1.0, gap minor\n",
     );
     expectConversation(result, plan);
   });
@@ -728,8 +912,8 @@ describe("what the repo command says it could not read", () => {
     ];
     const result = await run(["repo", "--root", root], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      "wrap octo-org/console 3.0.0 v3.1.0 minor upstreams.yml",
+    expect(result.stdout).toContain(
+      "upstreams.yml: wrap octo-org/console pinned 3.0.0, latest v3.1.0, gap minor\n",
     );
     expectConversation(result, plan);
   });
@@ -746,10 +930,55 @@ describe("what the repo command says it could not read", () => {
     );
     const result = await run(["repo", "--root", root], []);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      "dependency pypi:requests 2.32.3 2.33.0 minor uv.lock",
+    expect(result.stdout).toContain(
+      "uv.lock: dependency pypi:requests pinned 2.32.3, latest 2.33.0, gap minor\n",
     );
-    expect(result.stdout).not.toContain("blind:");
+    expect(result.stdout).toEndWith("\nok: 1 pin and 0 upstream items checked\n");
+  });
+
+  test("a version with a newline is shown on one line, while the document keeps it as read", async () => {
+    const root = temps.dir("upstream-sweep-newline-");
+    writeFileSync(join(root, "upstreams.yml"), "octo-org/console: |\n  0.1.16\n");
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ engines: { node: ">=20 <21 ||\n>=22" } }),
+    );
+    const plan: PlannedCall[] = [
+      releases("octo-org/console", [{ tag: "v0.1.17", at: "2026-12-20T00:00:00Z" }]),
+      releases("nodejs/node", [{ tag: "v22.0.0", at: "2026-12-20T00:00:00Z" }]),
+    ];
+    const result = await run(["repo", "--root", root, "--json"], plan);
+    expect(result.status).toBe(0);
+    expect(
+      JSON.parse(result.stdout).pins.map((pin: { pin: { pinned: string } }) => pin.pin.pinned),
+    ).toEqual(["0.1.16\n", ">=20 <21 ||\n>=22"]);
+    const lines = await run(["repo", "--root", root], plan);
+    expect(lines.stdout).toContain(
+      "upstreams.yml: wrap octo-org/console pinned 0.1.16, latest v0.1.17, gap patch\n",
+    );
+    expect(lines.stdout).toContain(
+      "package.json: engine nodejs/node pinned >=20 <21 || >=22, latest v22.0.0, gap major\n",
+    );
+    expectConversation(lines, plan);
+  });
+
+  test("a version with no digits and a newline is one line in the gap reason, as read in the document", async () => {
+    const root = temps.dir("upstream-sweep-newline-gap-");
+    writeFileSync(join(root, "upstreams.yml"), "octo-org/console: |\n  stable\n");
+    const plan: PlannedCall[] = [
+      releases("octo-org/console", [{ tag: "v0.1.17", at: "2026-12-20T00:00:00Z" }]),
+    ];
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toEndWith(
+      [
+        "ok: 1 pin and 0 upstream items checked, 1 blind line",
+        "  octo-org/console: no digits to order the pin stable against the latest v0.1.17",
+        "",
+      ].join("\n"),
+    );
+    const asJson = await run(["repo", "--root", root, "--json"], plan);
+    expect(JSON.parse(asJson.stdout).pins[0].pin.pinned).toBe("stable\n");
   });
 
   test("a release whose tag spells a pre-release is one, whatever GitHub's flag", async () => {
@@ -763,8 +992,8 @@ describe("what the repo command says it could not read", () => {
     ];
     const result = await run(["repo", "--root", root], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      "wrap octo-org/console 4.0.0 v4.0.0 same upstreams.yml",
+    expect(result.stdout).toContain(
+      "upstreams.yml: wrap octo-org/console pinned 4.0.0, latest v4.0.0, gap same\n",
     );
     expectConversation(result, plan);
   });
@@ -790,10 +1019,13 @@ describe("what the repo command says it could not read", () => {
     const result = await run(["repo", "--root", root], []);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
-      "  pyproject.toml names widgets, which uv.lock resolves from registry https://example.com/simple at 1.0.0, not PyPI; nothing compares",
+      [
+        "  pyproject.toml: names widgets, which uv.lock resolves from registry https://example.com/simple at",
+        "    1.0.0, not PyPI, so nothing compares",
+      ].join("\n"),
     );
     expect(result.stdout).toContain(
-      "  npm:edge-thing: latest 2.0.0-next.1 is a pre-release; --pre-release to compare against it",
+      "  npm:edge-thing: the latest, 2.0.0-next.1, is a pre-release, compared only with --pre-release\n",
     );
   });
 
@@ -889,17 +1121,21 @@ describe("what the repo command says it could not read", () => {
     ];
     const result = await run(["repo", "--root", root], plan);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
+    const text = result.stdout;
     expect(text).toContain(
-      "flake input octo-org/flake-utils 111111111111 111111111111 same flake.lock",
+      "flake.lock: flake input octo-org/flake-utils pinned 1111111, latest 1111111, gap same",
     );
     expect(text).toContain(
-      "flake input octo-org/systems 222222222222 222222222222 same flake.lock",
+      "flake.lock: flake input octo-org/systems pinned 2222222, latest 2222222, gap same",
     );
     // `alias` follows root.tool.pkgs, which follows root.tool.deep, a node that is otherwise transitive
-    expect(text).toContain("flake input octo-org/tool 444444444444 444444444444 same flake.lock");
-    expect(text).toContain("flake input octo-org/deep 555555555555 555555555555 same flake.lock");
-    expect(text).not.toContain("octo-org/pinned 333333333333");
+    expect(text).toContain(
+      "flake.lock: flake input octo-org/tool pinned 4444444, latest 4444444, gap same",
+    );
+    expect(text).toContain(
+      "flake.lock: flake input octo-org/deep pinned 5555555, latest 5555555, gap same",
+    );
+    expect(text).not.toContain("octo-org/pinned pinned 3333333");
     expect(text).not.toContain("octo-org/orphan");
     // `cycle` follows root.ring.back, which follows itself: no node, said so, no crash
     expect(result.stdout).toContain(
@@ -933,16 +1169,17 @@ describe("what the repo command says it could not read", () => {
     ];
     const result = await run(["repo", "--root", root], plan);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    expect(text).toContain("image octo-org/base 1.2.0 1.3.0 minor Dockerfile");
-    const nodeLine = "  Dockerfile: no registry read for image node; its tags are not compared";
+    const text = result.stdout;
+    expect(text).toContain("Dockerfile: image octo-org/base pinned 1.2.0, latest 1.3.0, gap minor");
+    const nodeLine = "  Dockerfile: no registry read for image node, so its tags are not compared";
     expect(result.stdout).toContain(
       [
-        "blind:",
+        "ok: 1 pin and 0 upstream items checked, 4 blind lines",
         nodeLine,
         nodeLine,
         "  Dockerfile: ghcr.io/octo-org/runtime is pinned by digest, which no tag names, so nothing compares",
-        `  Dockerfile: ghcr.io/octo-org/base:\${BASE_VERSION:-1.2.0} is filled in from a variable, so which tag runs is not known`,
+        `  Dockerfile: ghcr.io/octo-org/base:\${BASE_VERSION:-1.2.0} is filled in from a variable,`,
+        "    so which tag runs is not known",
         "",
       ].join("\n"),
     );
@@ -978,12 +1215,12 @@ describe("what the repo command says it could not read", () => {
     const result = await run(["repo", "--root", root], plan);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
-      "  flake.lock: input widgets is a git input; only github inputs compare",
+      "  flake.lock: input widgets is a git input, and only github inputs compare",
     );
     expectConversation(result, plan);
   });
 
-  test("the last column is never cut, so a long notes link stays whole", async () => {
+  test("a long notes link stays whole on its own line under the pin", async () => {
     const root = temps.dir("upstream-sweep-notes-");
     const name = "@scope/very-long-package-name-for-the-table";
     writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { [name]: "^1" } }));
@@ -993,7 +1230,70 @@ describe("what the repo command says it could not read", () => {
     );
     const result = await run(["repo", "--root", root], []);
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain(`https://www.npmjs.com/package/${name}?activeTab=versions\n`);
+    expect(result.stdout).toContain(
+      `bun.lock: dependency npm:${name} pinned 1.0.0, latest 1.1.0, gap minor\n  https://www.npmjs.com/package/${name}?activeTab=versions\n`,
+    );
+  });
+
+  test("more items named than the scan checks are counted as checked, and the rest as not checked", async () => {
+    const root = temps.dir("upstream-sweep-cap-");
+    const numbers = Array.from({ length: 201 }, (_, i) => i + 1);
+    writeFileSync(
+      join(root, "notes.md"),
+      `${numbers.map((n) => `see octo-org/widgets#${n}`).join("\n")}\n`,
+    );
+    const plan: PlannedCall[] = numbers.slice(0, 200).map((n) => ({
+      args: ["api", `repos/octo-org/widgets/issues/${n}`],
+      stdout: JSON.stringify({
+        html_url: `https://github.com/octo-org/widgets/issues/${n}`,
+        state: "open",
+        closed_at: null,
+        state_reason: null,
+      }),
+    }));
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("\ncomments: 200 upstream items checked, 1 file scanned\n");
+    expect(result.stdout).toEndWith(
+      [
+        "ok: 0 pins and 200 upstream items checked, 1 blind line",
+        "  1 upstream item named beyond the first 200 was not checked",
+        "",
+      ].join("\n"),
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a repository with comments and no pin prints the whole reading, pins none", async () => {
+    const root = temps.dir("upstream-sweep-comments-only-");
+    writeFileSync(join(root, "notes.md"), "waiting on octo-org/widgets#12\n");
+    const plan: PlannedCall[] = [
+      {
+        args: ["api", "repos/octo-org/widgets/issues/12"],
+        stdout: JSON.stringify({
+          html_url: "https://github.com/octo-org/widgets/issues/12",
+          state: "open",
+          closed_at: null,
+          state_reason: null,
+        }),
+      },
+    ];
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout.replaceAll(root, "<root>")).toBe(
+      [
+        "repository: <root>",
+        "",
+        "pins: none",
+        "",
+        "comments: 1 upstream item checked, 1 file scanned",
+        "notes.md:1: octo-org/widgets#12 open",
+        "",
+        "ok: 0 pins and 1 upstream item checked",
+        "",
+      ].join("\n"),
+    );
+    expectConversation(result, plan);
   });
 
   test("a closed pull request a comment names says whether it merged, since that decides the workaround", async () => {
@@ -1036,13 +1336,13 @@ describe("what the repo command says it could not read", () => {
     ];
     const result = await run(["repo", "--root", root], plan);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    expect(text).toContain("octo-org/tools #9 closed 2026-12-10 20:18 (not merged) notes.md:1");
-    expect(text).toContain("octo-org/tools #10 closed 2026-12-11 09:00 (merged) notes.md:1");
-    expect(text).toContain("octo-org/tools #11 open notes.md:1");
+    const text = result.stdout;
+    expect(text).toContain("notes.md:1: octo-org/tools#9 closed 2026-12-10 20:18, not merged");
+    expect(text).toContain("notes.md:1: octo-org/tools#10 closed 2026-12-11 09:00, merged");
+    expect(text).toContain("notes.md:1: octo-org/tools#11 open");
     expectConversation(result, plan);
 
-    // an open pull request carries no reason, in the document as in the table
+    // an open pull request carries no reason, in the document as in the lines
     const asJson = await run(["repo", "--root", root, "--json"], plan);
     const reasons = JSON.parse(asJson.stdout).comments.map(
       (comment: { number: number; stateReason: string | null }) => [
@@ -1057,7 +1357,7 @@ describe("what the repo command says it could not read", () => {
     ]);
   });
 
-  test("an upstream item a comment names that cannot be read is an unreadable row and a blind line", async () => {
+  test("an upstream item a comment names that cannot be read is an unreadable line and a blind line", async () => {
     const root = temps.dir("upstream-sweep-comment-");
     writeFileSync(join(root, "notes.md"), "waiting on octo-org/widgets#12\n");
     const plan: PlannedCall[] = [
@@ -1069,9 +1369,9 @@ describe("what the repo command says it could not read", () => {
     ];
     const result = await run(["repo", "--root", root], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain("octo-org/widgets #12 unreadable notes.md:1");
+    expect(result.stdout).toContain("notes.md:1: octo-org/widgets#12 unreadable\n");
     expect(result.stdout).toContain(
-      "  octo-org/widgets#12, named at notes.md:1, could not be read (gh: Not Found (HTTP 404))",
+      "  octo-org/widgets#12: named at notes.md:1, could not be read, gh: Not Found (HTTP 404)\n",
     );
     expectConversation(result, plan);
   });

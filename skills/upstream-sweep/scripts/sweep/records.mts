@@ -127,7 +127,7 @@ export interface ForkReport {
   /** The fork's own default branch, which stays whatever its reading. */
   readonly forkDefault: string | null;
 
-  /** `passed`, or why the control compare failed, in which case no branch reading is evidence. */
+  /** `passed`, or `failed` with why, in which case no branch reading is evidence. */
   readonly control: string;
 
   /** `all`, `first 100` for a fork with more branches than one read lists, or `unread`. */
@@ -160,7 +160,7 @@ export interface UpstreamDocument {
 
 /** One thing a repository pins: a platform, a dependency, a flake input, an image, a declared wrap. */
 export interface Pin {
-  /** What the pin is: the table groups and the patch-gap cut read it. */
+  /** What the pin is: the pin's line names it, and the patch-gap cut reads it. */
   readonly kind: "engine" | "dependency" | "flake input" | "image" | "wrap" | "platform";
 
   /** `owner/repo` on GitHub, `npm:<name>`, or `pypi:<name>`. */
