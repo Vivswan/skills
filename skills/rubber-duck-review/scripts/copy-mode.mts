@@ -49,7 +49,7 @@ function git(args: string[], options: GitOptions & { absentOk?: boolean } = {}):
   if (result.status === 0) return result.stdout;
   if (result.status === 1 && options.absentOk === true) return null;
   const detail = result.error?.message ?? result.stderr.toString().trim();
-  throw new Error(`git ${args.join(" ")}: ${detail}`);
+  throw new Error(`git ${args.join(" ")}\n${detail}`);
 }
 
 /** `GIT_DIR` and its siblings name the real repository by absolute path, and
@@ -254,7 +254,7 @@ export function snapshotRepository(
     // not into a capture dir that is kept for a day.
     removeTree(copy, warn);
     const detail = error instanceof Error ? error.message : String(error);
-    return { ok: false as const, reason: `snapshot of ${launch.root} failed: ${detail}` };
+    return { ok: false as const, reason: `snapshot of ${launch.root} failed\n${detail}` };
   }
   // The cwd's twin is a directory inside the copy when the cwd holds something
   // tracked; from an untracked or ignored directory, or one a staged file or

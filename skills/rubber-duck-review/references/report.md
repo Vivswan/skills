@@ -20,7 +20,7 @@ This page owns the output side of `scripts/run-review.mts`: the launch pitfalls 
   - Leads keep working or talking: they launch with `--background` and collect the verdict with `--extract --wait` (below), or delegate the review through a harness that wakes them when it ends.
   - A subagent uses `--background` for a review that may outlast one foreground call, with the bounded waits below.
   - Killing that PID cancels the review (the signal is forwarded to the reviewer and its process group).
-- **Progress:** a foreground run prints at most two progress lines to stderr, one when the stream first shows life and one when the reviewer exits (a failure then adds its own `review FAILED` line; the codex copy mode adds its notice first).
+- **Progress:** a foreground run prints at most two progress lines to stderr, one when the stream first shows life and one when the reviewer exits (a failure then adds its own `broken: review failed` block; the codex copy mode adds its notice first).
   - Silence in between is normal.
   - A real review can take a while.
 
@@ -29,12 +29,12 @@ This page owns the output side of `scripts/run-review.mts`: the launch pitfalls 
 - **Exit 0** from a foreground run or `--extract`: stdout is one JSON report.
   - A `--background` launch also exits 0, printing only the output path and PID.
   - Its verdict comes from `--extract`.
-- **Exit 1** (`review FAILED - relaunch`): that is no review at all, never a clean pass. Relaunch it.
+- **Exit 1** (`broken: review failed`, ending on a `next:` line): that is no review at all, never a clean pass. The `next:` line is `relaunch`, except for a review still running, `wait, then extract again`, and a `--wait` that timed out, `extract again later, or relaunch`.
   - It means the reviewer was killed as stalled, the stream was empty, cut mid-turn, truncated on its final line, held a permission line naming no tool call, held a failed turn or an error with no verdict after it, ended in a message that is not the verdict object, ended in a verdict with no tool call before it (a preamble), or the reviewer exited non-zero.
-  - While the captured stream still exists, the failure message names its path.
+  - While the captured stream still exists, the block names its path on an `output kept at` line.
   - A verdict with tool calls but no read of the change before it exits 1 the same way, as `no read of the change before the final message`: only a file read, a local search, or a shell command is a read of the change, never a web search, a fetch, or an MCP tool call alone. Name the files to read and relaunch.
   - A read counts once it completed, before the final message began, and the review did not refuse it.
-  - A verdict that read the change but left a page the `## Companion review criteria` section named unread exits 1 the same way, as `no read of the companion page(s) before the final message`, naming each page. Relaunch.
+  - A verdict that read the change but left a page the `## Companion review criteria` section named unread exits 1 the same way, as `no read of 1 companion page before the final message`, then one `<name>, <page>` line per unread page. Relaunch.
   - A page is read once every non-blank line of its `## Review Criteria` section has appeared in the output of a counted read, in one call or across several. copilot's verdict is never checked for pages.
 - **Exit 2**: fix the invocation or install the missing reviewer binary. Nothing was reviewed.
 
@@ -80,17 +80,17 @@ What the call printed decides the next step, never its exit code alone, since ex
 - **Means:** the verdict.
 - **Do:** act on it (The report's fields, above, and steps 6 and 7 of `SKILL.md`).
 
-**`review FAILED - relaunch (--wait timed out: ...)` on stderr, exit 1**
+**`broken: review failed` over `--wait timed out: ...` on stderr, exit 1**
 
 - **Means:** no verdict yet.
 - **Do:** run the call again.
 
-**`review FAILED - relaunch (stalled: no stream event for <n> s ...)` on stderr, exit 1**
+**`broken: review failed` over `stalled: no stream event for <n> s` on stderr, exit 1**
 
 - **Means:** the launcher killed a reviewer whose stream went silent.
 - **Do:** relaunch it once; a second stall is tooling trouble to report.
 
-**`review FAILED - relaunch (<any other reason>)` on stderr, exit 1**
+**`broken: review failed` over any other reason on stderr, exit 1**
 
 - **Means:** the review failed.
 - **Do:** relaunch it.
@@ -110,7 +110,7 @@ For both shapes:
 - **The script polls the launch record every 2 s** until the monitor records the exit, a stall included, then prints the same JSON report. When `--timeout <seconds>` (default 3600) passes first, it exits 1 with the reason `--wait timed out` on stderr and prints no report.
 - **The stall clock is the launch's:** a silent reviewer fails at `--stall` seconds whatever the wait's `--timeout`. A shorter `--timeout` still returns first, as a timeout to run again.
 - **It validates the reviewer and output file against what the launch recorded,** so waiting on the wrong reviewer or file, or on a file with no launch record beside it, fails at once with exit 2.
-- **The lead's single wait reads the same lines as the list above,** with one difference: any `review FAILED - relaunch` line, the timeout included, means relaunch.
+- **The lead's single wait reads the same lines as the list above,** with one difference: any `broken: review failed` block, the timeout included, means relaunch.
 
 `bun "<skill-dir>/scripts/run-review.mts" <reviewer> --extract <output-file>` without `--wait` reads a finished run once: it exits 1 (`no exit status recorded`) while the reviewer is still running instead of blocking.
 
