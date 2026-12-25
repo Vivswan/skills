@@ -174,7 +174,7 @@ describe("the path check", () => {
       expect([cli.status, cli.stdout, cli.stderr]).toEqual([
         1,
         "",
-        "dead-paths: 1 finding(s)\n  docs/page.md:1: `.github/workflows/gone.yml` does not exist\n",
+        "docs/page.md:1: `.github/workflows/gone.yml` does not exist\nrefused: 1 finding\nnext: fix each path, or drop it\n",
       ]);
     },
     CLI_TIMEOUT,
@@ -258,13 +258,14 @@ describe("the CLI", () => {
         "docs/g.md": "# G\n\nSee `docs/gone.md` and [here](../README.md).\n\n[also](nowhere.md)\n",
       });
       const clean = runCheck(root, "README.md");
-      expect([clean.status, clean.stdout]).toEqual([0, "dead-paths: 1 page(s) clean\n"]);
+      expect([clean.status, clean.stdout]).toEqual([0, "ok: 1 page clean\n"]);
       const found = runCheck(root, "--root", root, "docs/g.md");
       expect(found.status).toBe(1);
       expect(found.stderr.split("\n")).toEqual([
-        "dead-paths: 2 finding(s)",
-        "  docs/g.md:3: `docs/gone.md` does not exist",
-        "  docs/g.md:5: link target nowhere.md does not exist",
+        "docs/g.md:3: `docs/gone.md` does not exist",
+        "docs/g.md:5: link target nowhere.md does not exist",
+        "refused: 2 findings",
+        "next: fix each path, or drop it",
         "",
       ]);
     },
@@ -278,9 +279,20 @@ describe("the CLI", () => {
       const usage = (name: string) =>
         [
           `usage: ${name} [--root <dir>] [--base <dir>]... <page.md>...`,
-          "  --root   the repository root paths resolve against (default: cwd)",
-          "  --base   a directory under the root that paths also resolve against (repeatable)",
-          "exits: 0 every page is clean; 1 findings, one per line as page:line: message; 2 usage or an unreadable page",
+          "  --root <dir>  the repository root paths resolve against (default: cwd)",
+          "  --base <dir>  a directory under the root that paths also resolve against, repeatable",
+          "  --help, -h    as the first argument",
+          "prints: ok: <n> pages clean",
+          "        a finding per line as page:line: fact, then refused: <n> findings",
+          "exits:  0  every page is clean",
+          "        1  findings",
+          "        2  usage, or an unreadable page",
+        ].join("\n");
+      const required = (name: string) =>
+        [
+          "usage: a page is required",
+          `  ${name} [--root <dir>] [--base <dir>]... <page.md>...`,
+          "next: rerun with --help",
         ].join("\n");
       // A vendored copy ships beside the skill's package.json, the pin list its dependencies install from.
       // --help is answered above the imports: a .ts copy never self-builds, so any other argument would load
@@ -304,11 +316,11 @@ describe("the CLI", () => {
       // Bun prints its own stack frames around the thrown message; the usage block between them is the contract.
       const lines = importer.stderr.split("\n");
       const from = lines.findIndex((l) => l.startsWith("error: usage:"));
-      const block = lines.slice(from, from + 4).join("\n");
+      const block = lines.slice(from, from + 3).join("\n");
       expect([importer.status, importer.stdout, block]).toEqual([
         1,
         "",
-        `error: ${usage("dead-paths.mts")}`,
+        `error: ${required("dead-paths.mts")}`,
       ]);
     },
     CLI_TIMEOUT,
@@ -324,7 +336,7 @@ describe("the CLI", () => {
       ["--shape-only", "a.md"],
       /Unknown option '--shape-only'/,
     ],
-    ["no pages", [], /usage: dead-paths\.mts/],
+    ["no pages", [], /^usage: a page is required\n {2}dead-paths\.mts /],
   ])(
     "%s exits 2 and says why",
     (_name, args, message) => {

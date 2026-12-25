@@ -189,7 +189,7 @@ bun "<skill-dir>/scripts/dead-paths.mts" README.md docs/*.md
 bun "<skill-dir>/scripts/dead-paths.mts" --base <template-dir> docs/*.md
 ```
 
-- **The plain run** exits 0 with `dead-paths: 4 page(s) clean`.
+- **The plain run** exits 0 with `ok: 4 pages clean`.
 - **`--base <template-dir>`:** pages that name files a template or generator writes into other repositories.
 
 `bun "<skill-dir>/scripts/dead-paths.mts" --help` lists every flag and exit code.

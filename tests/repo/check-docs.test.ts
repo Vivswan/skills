@@ -58,12 +58,16 @@ describe("check-docs", () => {
     [
       "a clean tree exits 0 over the eight repository pages; the skill pages' missing paths are no finding",
       {},
-      [0, "dead-paths: 8 page(s) clean\n", ""],
+      [0, "ok: 8 pages clean\n", ""],
     ],
     [
       "a missing path in a repository page exits 1 with the check's finding",
       { "README.md": MISSING_PATH },
-      [1, "", `dead-paths: 1 finding(s)\n  README.md:3: ${MISSING_PATH_FINDING}\n`],
+      [
+        1,
+        "",
+        `README.md:3: ${MISSING_PATH_FINDING}\nrefused: 1 finding\nnext: fix each path, or drop it\n`,
+      ],
     ],
     [
       "a pattern matching no page exits 2 naming it, before the check runs",
