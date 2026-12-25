@@ -134,11 +134,11 @@ describe("registries.mts readers", () => {
       return { status: 200, body: { response: { numFound: hit ? 1 : 0 } } };
     });
     const mixed = await checkName(mixedCase, OPTIONS, "JLargeArrays");
-    expect(cell(mixed.cells, "maven")).toEqual({ status: "taken", detail: "1 maven artifact(s)" });
+    expect(cell(mixed.cells, "maven")).toEqual({ status: "taken", detail: "1 maven artifact" });
     const cases: [Reply, Cell][] = [
       [
         { status: 200, body: { response: { numFound: 3 } } },
-        { status: "taken", detail: "3 maven artifact(s)" },
+        { status: "taken", detail: "3 maven artifacts" },
       ],
       [{ status: 200, body: { response: { numFound: 0 } } }, { status: "free" }],
       [
@@ -167,7 +167,7 @@ describe("registries.mts readers", () => {
         };
       });
     const taken = await checkName(counting(2), OPTIONS, "foo-bar");
-    expect(cell(taken.cells, "maven")).toEqual({ status: "taken", detail: "2 maven artifact(s)" });
+    expect(cell(taken.cells, "maven")).toEqual({ status: "taken", detail: "2 maven artifacts" });
     expect(seen).toEqual(["?q=a%3A%22foo-bar%22&rows=0&wt=json"]);
     const free = await checkName(counting(0), OPTIONS, "foo-bar");
     expect(cell(free.cells, "maven")).toEqual({ status: "free" });
@@ -197,7 +197,7 @@ describe("registries.mts readers", () => {
     };
     const recovered = stalling(2);
     const row = await checkName(recovered.io, OPTIONS, "lumera");
-    expect(cell(row.cells, "maven")).toEqual({ status: "taken", detail: "2 maven artifact(s)" });
+    expect(cell(row.cells, "maven")).toEqual({ status: "taken", detail: "2 maven artifacts" });
     expect(recovered.attempts()).toBe(3);
     const held = stalling(3);
     const gaveUp = await checkName(held.io, OPTIONS, "lumera");
@@ -227,7 +227,7 @@ describe("registries.mts readers", () => {
     const afterBodyStall = await checkName(bodyStall, OPTIONS, "lumera");
     expect(cell(afterBodyStall.cells, "maven")).toEqual({
       status: "taken",
-      detail: "1 maven artifact(s)",
+      detail: "1 maven artifact",
     });
     expect(bodyAttempts).toBe(2);
   });
@@ -390,7 +390,7 @@ describe("registries.mts readers", () => {
     const capped = await checkName(pages(...Array(12).fill(full)), OPTIONS, "lumera");
     expect(cell(capped.cells, "github-repo")).toEqual({
       status: "unknown",
-      detail: "github search: over 1000 repos named like it above 20 stars",
+      detail: "github search capped at 1000 repos named like it, all with 20 stars or more",
     });
   });
 

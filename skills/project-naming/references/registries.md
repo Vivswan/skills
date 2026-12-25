@@ -49,14 +49,15 @@ Two controls run with every batch. The control rows are the `/verify-with-contro
   - **The `typosquat` control needs all three lists.** It is one edit from a package on all three ranking lists, so it holds only when its cell names a hit on PyPI, npm, and crates.io.
 - **One free control:** a random string that must be free everywhere.
 
-A column that answers either wrongly is reported on stderr, and the exit code is 1 (one line, wrapped here):
+A column that answers either wrongly ends the run on a broken block on stderr, exit 1; a clean batch ends on `ok: every control answered as expected`:
 
 ```text
-instrument failed: <column> read <cell> for <control>, expected <taken or free>;
-  do not trust that column
+broken: 1 control answered wrongly
+  <column>: the <taken or free> control <control> read <cell>, not <what it had to read>
+next: drop those columns and read the others
 ```
 
-It means that column is a failed instrument. Do not read that column.
+Each indented line names a failed control. Do not read its column.
 
 ## Reading a cell
 
