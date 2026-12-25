@@ -54,10 +54,12 @@ The agent applies these on its own when the task matches:
 - [/think-in-trees](./skills/think-in-trees/SKILL.md) - The tree is the analysis: where a thing belongs and what it sits next to, for folders, CLIs, docs, menus, settings, alerts, queues, lists on a page, and failure paths
 - [/think-long-term](./skills/think-long-term/SKILL.md) - Four questions before building: should this exist, what is the family, who already owns the semantics, is this fix a dead end
 - [/session-events](./skills/session-events/SKILL.md) - One daemon per session and source carries each poll's alerts as a message in the peer envelope, quoting nothing from the polled system: the daemon behind /watch-github
+- [/understanding-text](./skills/understanding-text/SKILL.md) - Text a reader studies to understand or decide: one owner page per idea, a small figure per concept, the owner and the source linked at the first mention, every number recomputed
 - [/verify-with-controls](./skills/verify-with-controls/SKILL.md) - Controls and evidence before a zero, alarm, success claim, or stillness becomes a conclusion
 - [/watch-github](./skills/watch-github/SKILL.md) - One daemon per session, a background task of that session, delivers PR comments, reviews, CI verdicts, head moves, and merges, and branch tips' CI, as messages instead of polls
-- [/working-text](./skills/working-text/SKILL.md) - Working text a colleague scans to get work done, from a README or a comment to a PR or a diagram: shape rules, a paragraph-cap and path probe, and an architecture page that cannot rot
+- [/working-text](./skills/working-text/SKILL.md) - Working text a colleague scans to get work done, from a README or a comment to a PR or a diagram: shape rules, a dead-path check, and an architecture page that cannot rot
 - [/worktree-hygiene](./skills/worktree-hygiene/SKILL.md) - Safe worktree removal, gated retirement of landed branches, explicit handovers, shared-repo rules
+- [/writing-loop](./skills/writing-loop/SKILL.md) - Eight passes over text that already exists, each changing only what it owns, a gatekeeper after each of the first seven, a reader at the end, a re-check before publishing, and a link audit; runs only beside a kind page
 
 ### Invoked by you
 
@@ -98,6 +100,8 @@ config:
 ---
 graph LR
   wt["/working-text"]
+  ut["/understanding-text"]
+  wl["/writing-loop"]
   cs["/code-standards"]
   nw["/natural-writing"]
   om["/orchestrator-mode"]
@@ -138,7 +142,6 @@ graph LR
   rdr <--> vwc
   tlt <--> wt
 
-  wt --> rdr
   wt --> pid
   nw --> wt
   om --> rdr
@@ -168,8 +171,20 @@ graph LR
   rrd --> us
   tlt --> nis
   tlt --> rdr
+  ut <--> wt
+  ut <--> wl
+  wt <--> wl
+  wl <--> rdr
+  ut --> tit
+  wl --> tit
+  wl --> nw
+  wl --> us
+  rdr --> wt
+  rdr --> ut
 
   click wt "./skills/working-text/SKILL.md"
+  click ut "./skills/understanding-text/SKILL.md"
+  click wl "./skills/writing-loop/SKILL.md"
   click cs "./skills/code-standards/SKILL.md"
   click nw "./skills/natural-writing/SKILL.md"
   click om "./skills/orchestrator-mode/SKILL.md"
@@ -197,7 +212,7 @@ graph LR
 
 ## Vale styles
 
-Two skills ship their rules as [Vale](https://vale.sh) styles, each inside its own folder under `vale/`: [/natural-writing](./skills/natural-writing/README.md#vale-rules) (six rules) and [/working-text](./skills/working-text/README.md#vale-rule) (one). Vale names each rule `skills.<skill>.vale.<Rule>`.
+One skill ships its rules as [Vale](https://vale.sh) styles, inside its own folder under `vale/`: [/natural-writing](./skills/natural-writing/README.md#vale-rules) (six rules). Vale names each rule `skills.<skill>.vale.<Rule>`.
 
 A consumer pins this repository by sha and points Vale at the checkout root, so a skill and its lint move together. Check it out at the pinned sha, then in `.vale.ini`:
 

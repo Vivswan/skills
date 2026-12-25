@@ -11,7 +11,7 @@
     ".github/copilot-instructions.md": {"class": "mirror", "kind": "symlink", "hash": "79909577a70fc4971a7fcfd3cbec6a1af7182ca2dadc87f2979dce5e28f93ca0"},
     ".github/dependabot.yml": {"class": "managed", "hash": "b51f245037242c8bfd5715ccb966004393c71b0c17ed8f3318cbd417f54917ab"},
     ".github/instructions/review.instructions.md": {"class": "managed", "hash": "a098fb20e0474bf452485fbfa1804fdc8db427629bbd3b1515307582bc2510ef"},
-    ".github/repo-platform-manifest.json": {"class": "managed", "hash": null, "commit": "9c669e0146d0b672d94bf0335616b443c408782b"},
+    ".github/repo-platform-manifest.json": {"class": "managed", "hash": null, "commit": "7ba1d5fc0bd7a941b874ad7c8823b7b560ec06ab"},
     ".github/settings.local.yml": {"class": "starter"},
     ".github/settings.yml": {"class": "managed", "hash": "882d577174cd1a963d3530e334a0416bf74e298f598ed00db0840420f194637c"},
     ".github/workflows/auto-assign.yml": {"class": "managed", "hash": "edea90e39500a0830a3a6ba1e5dabf3901c13cf12d17cbfb8481ac3a65935a31"},
@@ -49,10 +49,12 @@
     "skills/session-events/LICENSE.md": {"class": "mirror", "hash": "e59746865d1920a21ca5b722fe65ce44117d0cee735ba9dc5440e8cb0e16a2c8"},
     "skills/think-in-trees/LICENSE.md": {"class": "mirror", "hash": "e59746865d1920a21ca5b722fe65ce44117d0cee735ba9dc5440e8cb0e16a2c8"},
     "skills/think-long-term/LICENSE.md": {"class": "mirror", "hash": "e59746865d1920a21ca5b722fe65ce44117d0cee735ba9dc5440e8cb0e16a2c8"},
+    "skills/understanding-text/LICENSE.md": {"class": "mirror", "hash": "e59746865d1920a21ca5b722fe65ce44117d0cee735ba9dc5440e8cb0e16a2c8"},
     "skills/verify-with-controls/LICENSE.md": {"class": "mirror", "hash": "e59746865d1920a21ca5b722fe65ce44117d0cee735ba9dc5440e8cb0e16a2c8"},
     "skills/watch-github/LICENSE.md": {"class": "mirror", "hash": "e59746865d1920a21ca5b722fe65ce44117d0cee735ba9dc5440e8cb0e16a2c8"},
     "skills/working-text/LICENSE.md": {"class": "mirror", "hash": "e59746865d1920a21ca5b722fe65ce44117d0cee735ba9dc5440e8cb0e16a2c8"},
     "skills/worktree-hygiene/LICENSE.md": {"class": "mirror", "hash": "e59746865d1920a21ca5b722fe65ce44117d0cee735ba9dc5440e8cb0e16a2c8"},
+    "skills/writing-loop/LICENSE.md": {"class": "mirror", "hash": "e59746865d1920a21ca5b722fe65ce44117d0cee735ba9dc5440e8cb0e16a2c8"},
     "template/LICENSE.md": {"class": "mirror", "hash": "e59746865d1920a21ca5b722fe65ce44117d0cee735ba9dc5440e8cb0e16a2c8"}
   }
 }

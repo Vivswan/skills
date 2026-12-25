@@ -24,10 +24,12 @@ body:
         - session-events
         - think-in-trees
         - think-long-term
+        - understanding-text
         - verify-with-controls
         - watch-github
         - working-text
         - worktree-hygiene
+        - writing-loop
         - Not skill-specific (catalog, install, or tooling)
     validations:
       required: true

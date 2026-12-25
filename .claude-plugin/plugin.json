@@ -27,9 +27,11 @@
     "./skills/session-events",
     "./skills/think-in-trees",
     "./skills/think-long-term",
+    "./skills/understanding-text",
     "./skills/verify-with-controls",
     "./skills/watch-github",
     "./skills/working-text",
-    "./skills/worktree-hygiene"
+    "./skills/worktree-hygiene",
+    "./skills/writing-loop"
   ]
 }

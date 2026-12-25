@@ -1,20 +1,14 @@
 #!/usr/bin/env bun
-// The page probe of /working-text: the three readings a reviewer otherwise
-// takes by eye, made exact.
-//   a paragraph or list item over the word cap (default 70)  -> finding, exit 1
-//   a list nested past one level                             -> finding, exit 1
-//   a repository path the prose names that does not exist    -> finding, exit 1
-// Block structure is the page's Markdown tree (CommonMark plus GFM tables), so
-// what counts as prose is what Markdown makes a paragraph or a tight list item:
-// headings, code (fenced or indented), tables, raw HTML, and images contribute
-// nothing, and a list is nested by the list nodes above it, never by indentation; a list under > is quoted text.
-// Front matter is blanked before parsing; a BEGIN/END GENERATED region
-// is dropped where its markers are top-level HTML blocks, so a marker quoted
-// inside a fence, under >, or mid-paragraph is text and changes nothing.
-// A path is a backticked token with a slash and an extension (or ./, ../, a
-// trailing slash), or a relative link destination; placeholders (<...>),
-// globs, owner/repo slugs, and bare file names are left alone, since a page
-// may name files the reader will create.
+// The dead-path check of /working-text: a repository path a page names that does not exist, or
+// that resolves outside the repository, each with its line.
+// A path is read wherever the page's Markdown tree (CommonMark plus GFM tables) renders a code
+// span or a link, a heading or a table cell included, and never from a fence, an indented code
+// block, or a comment. Front matter is blanked before parsing; a BEGIN/END GENERATED region is
+// dropped where its markers are top-level HTML blocks, so a marker quoted inside a fence, under >,
+// or mid-paragraph is text and changes nothing.
+// A path is a backticked token with a slash and an extension (or ./, ../, a trailing slash), or a
+// relative link destination; placeholders (<...>), globs, owner/repo slugs, and bare file names
+// are left alone, since a page may name files the reader will create.
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -32,7 +26,8 @@ import {
   utimesSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { List, Nodes, RootContent } from "mdast";
+import { parseArgs as readArgv } from "node:util";
+import type { Nodes, RootContent } from "mdast";
 import type { Position } from "unist";
 
 // The bundle <name>.<fingerprint>.js prints <name>.mts, and a vendored copy prints its own name.
@@ -40,11 +35,9 @@ const SELF = basename(import.meta.path).replace(/\.[0-9a-f]{12}\.js$/, ".mts");
 
 // The usage block `--help` prints.
 const USAGE = [
-  `usage: ${SELF} [--root <dir>] [--base <dir>]... [--max-words <n>] [--shape-only] <page.md>...`,
-  "  --root        the repository root paths resolve against (default: cwd)",
-  "  --base        a directory under the root that paths also resolve against (repeatable)",
-  "  --max-words   the cap on a paragraph or list item (default: 70)",
-  "  --shape-only  shape only (the word cap, list nesting); skip the check that named paths exist",
+  `usage: ${SELF} [--root <dir>] [--base <dir>]... <page.md>...`,
+  "  --root   the repository root paths resolve against (default: cwd)",
+  "  --base   a directory under the root that paths also resolve against (repeatable)",
   "exits: 0 every page is clean; 1 findings, one per line as page:line: message; 2 usage or an unreadable page",
 ].join("\n");
 
@@ -211,54 +204,58 @@ if (import.meta.main && (await ensureBuilt(import.meta.path))) process.exit();
 
 // Loaded below the guard: a static import is hoisted above it and would resolve on the source path.
 
+// The parser keeps source positions, which every finding's line comes from.
 const { fromMarkdown } = await import("mdast-util-from-markdown");
+
+// GFM in the tree, so tables and autolink literals are nodes rather than text.
 const { gfmFromMarkdown } = await import("mdast-util-gfm");
+
+// GFM in the tokenizer, paired with the tree extension above.
 const { gfm } = await import("micromark-extension-gfm");
+
+// A walk over the tree, for the definitions before the paths that resolve through them.
 const { visit } = await import("unist-util-visit");
 
-export const DEFAULT_MAX_WORDS = 70;
+// Any URL scheme: such a token names no file of the repository.
+const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
+// A file extension of one to ten letters or digits, the mark of a path among backticked tokens.
+const EXTENSION = /\.[a-z0-9]{1,10}$/i;
+
+// A marker line as the renderer that splices regions reads it: up to three spaces in, the name, an optional hint on BEGIN.
+const MARKER = /^ {0,3}<!-- (BEGIN|END) GENERATED: (\S+?)(?: \([^)\r\n]*\))? -->[ \t]*$/;
+
+/** One finding, as the CLI prints it: `file:line: message`. */
 export interface Finding {
   /** The page's path under the root: a finding prints it, and the page's directory is where its paths resolve from. */
   readonly file: string;
 
-  /** One-based line where the unit or token starts. */
+  /** One-based line where the token starts. */
   readonly line: number;
 
   /** What is wrong, without the location; the CLI prints it after `file:line: `. */
   readonly message: string;
 }
 
-export interface ProbeOptions {
+/** Where paths resolve from. */
+export interface CheckOptions {
   /** Repository root every slash path resolves against. */
   readonly root: string;
-
-  /** Words a paragraph or list item may reach; one more is a finding. */
-  readonly maxWords: number;
-
-  /** false: the shape checks only (the word cap, list nesting), for pages that describe another repository's files. */
-  readonly paths: boolean;
 
   /** Extra directories a slash path also resolves against: a shipped tree that mirrors the layout the page describes. */
   readonly bases?: readonly string[];
 }
 
-export interface Unit {
-  /** "item" for a tight list's item; a loose list's items render as paragraphs and are read as such. */
-  readonly kind: "paragraph" | "item";
-
-  /** One-based line where the unit starts. */
-  readonly line: number;
-
-  /** The prose as the reader sees it: link labels and code spans kept, markup gone. */
-  readonly text: string;
-}
-
+/** What a page names: its code spans and its link destinations, each with its line. */
 export interface Scan {
-  readonly units: Unit[];
-  readonly nestedLists: { readonly line: number }[];
   readonly codespans: { readonly text: string; readonly line: number }[];
   readonly links: { readonly href: string; readonly line: number }[];
+}
+
+interface CliOptions {
+  readonly root: string;
+  readonly bases: readonly string[];
+  readonly pages: readonly string[];
 }
 
 /** The page with front matter blanked, line for line, so line numbers still match the file. */
@@ -272,9 +269,6 @@ function blankFrontMatter(text: string): string[] {
   }
   return out;
 }
-
-// A marker line as the renderer that splices regions reads it: up to three spaces in, the name, an optional hint on BEGIN.
-const MARKER = /^ {0,3}<!-- (BEGIN|END) GENERATED: (\S+?)(?: \([^)\r\n]*\))? -->[ \t]*$/;
 
 /** The region name a top-level HTML block opens or closes; a comment that only begins like a marker is not one. */
 function markerName(node: RootContent, kind: "BEGIN" | "END"): string | undefined {
@@ -296,42 +290,39 @@ function withoutGenerated(blocks: readonly RootContent[]): RootContent[] {
   return kept;
 }
 
-/** A tight list renders its items' text bare; one blank line anywhere in it makes every item a paragraph. */
-function isTight(list: List): boolean {
-  return !list.spread && !list.children.some((item) => item.spread);
-}
-
-/** fromMarkdown positions every node; the type leaves it optional for trees built by hand. */
-function startLine(node: Nodes): number {
+/** The line a node starts on, or undefined for one GFM's autolink transform made without a position, which the walk places on the last line seen. */
+function startLine(node: Nodes): number | undefined {
   const position: Position | undefined = node.position;
-  if (position === undefined) throw new Error(`${node.type} node without a position`);
-  return position.start.line;
+  return position?.start.line;
 }
 
-/**
- * The text a reader sees: a comment is nothing (it joins what it sits between), any other inline
- * HTML is at most a break, a hard break is a line, an image is nothing.
- */
-function visibleText(node: Nodes): string {
-  if (node.type === "html") return node.value.startsWith("<!--") ? "" : " ";
-  if (node.type === "break") return "\n";
-  if ("value" in node) return node.value;
-  return "children" in node ? node.children.map(visibleText).join("") : "";
+/** The children the renderer shows: a table's rows read only as many cells as its header has columns. */
+function childrenRead(
+  node: RootContent & { children: RootContent[] },
+  table: { columns: number | null },
+): RootContent[] {
+  if (node.type === "table") table.columns = node.children[0]?.children.length ?? null;
+  if (node.type === "tableRow" && table.columns !== null)
+    return node.children.slice(0, table.columns);
+  return node.children;
+}
+
+/** The line the node after this one sits on when it has no position of its own: past a hard break, past the line breaks of unpositioned text, and past a positioned leaf's last line. */
+function nextLine(node: RootContent, line: number, unpositioned: boolean): number {
+  if (node.type === "break") return line + 1;
+  if (unpositioned)
+    return node.type === "text" ? line + (node.value.match(/\n/g)?.length ?? 0) : line;
+  if ("children" in node) return line;
+  return node.position?.end.line ?? line;
 }
 
 function noteNode(
   scan: Scan,
   node: RootContent,
-  itemText: boolean,
   definitions: ReadonlyMap<string, string>,
+  line: number,
 ): void {
-  const line = startLine(node);
-  if (node.type === "paragraph") {
-    const prose = visibleText(node);
-    if (prose.trim() !== "") {
-      scan.units.push({ kind: itemText ? "item" : "paragraph", line, text: prose });
-    }
-  } else if (node.type === "inlineCode") {
+  if (node.type === "inlineCode") {
     scan.codespans.push({ text: node.value, line });
   } else if (node.type === "link") {
     scan.links.push({ href: node.url, line });
@@ -341,6 +332,7 @@ function noteNode(
   }
 }
 
+/** The code spans and links a page renders, outside fences, comments, and generated regions. */
 export function scanPage(text: string): Scan {
   const tree = fromMarkdown(blankFrontMatter(text).join("\n"), {
     extensions: [gfm()],
@@ -351,41 +343,26 @@ export function scanPage(text: string): Scan {
   visit(tree, "definition", (node) => {
     if (!definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
   });
-  const scan: Scan = { units: [], nestedLists: [], codespans: [], links: [] };
-  // depth counts the lists above a node: 0 at the top, 1 under a parent bullet, 2 is the third level.
-  const walk = (
-    nodes: readonly RootContent[],
-    itemText: boolean,
-    depth: number,
-    quoted: boolean,
-  ) => {
+  const scan: Scan = { codespans: [], links: [] };
+  let line = 1;
+  const table = { columns: null as number | null };
+  const walk = (nodes: readonly RootContent[]) => {
     for (const node of nodes) {
-      noteNode(scan, node, itemText, definitions);
-      if (!("children" in node)) continue;
-      if (node.type === "list") {
-        if (depth >= 2 && !quoted) scan.nestedLists.push({ line: startLine(node) });
-        walk(node.children, isTight(node), depth + 1, quoted);
-        continue;
+      const positioned = startLine(node);
+      line = positioned ?? line;
+      noteNode(scan, node, definitions, line);
+      line = nextLine(node, line, positioned === undefined);
+      if ("children" in node) {
+        walk(childrenRead(node, table));
+        // A container's children may end before it does (a link's destination on its own line); the next node sits after it.
+        if (node.position !== undefined) line = node.position.end.line;
       }
-      walk(
-        node.children,
-        node.type === "listItem" && itemText,
-        depth,
-        quoted || node.type === "blockquote",
-      );
     }
   };
   // Only a top-level pair is a region, as the renderer splices it; one under > or in a list is quoted text.
-  walk(withoutGenerated(tree.children), false, 0, false);
+  walk(withoutGenerated(tree.children));
   return scan;
 }
-
-export function wordCount(text: string): number {
-  return text.split(/\s+/).filter(Boolean).length;
-}
-
-const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
-const EXTENSION = /\.[a-z0-9]{1,10}$/i;
 
 /** The repository path a backticked token names, or null when the token is not one. */
 export function pathCandidate(token: string): string | null {
@@ -441,7 +418,7 @@ function bases(root: string, pageDir: string, extra: readonly string[]): string[
 /**
  * A slash path is checked only when its first segment exists at one of the bases:
  * `agents/openai.yaml` in a page about some other layout names nothing here and is left alone,
- * while `skills/gone/SKILL.md` under a real `skills/` is the stale pointer the probe exists for.
+ * while `skills/gone/SKILL.md` under a real `skills/` is the stale pointer the check exists for.
  */
 function verdict(
   root: string,
@@ -489,41 +466,17 @@ function linkPath(href: string): string {
   }
 }
 
-function overlongUnits(units: readonly Unit[], file: string, maxWords: number): Finding[] {
-  const findings: Finding[] = [];
-  for (const unit of units) {
-    const words = wordCount(unit.text);
-    if (words > maxWords) {
-      const noun = unit.kind === "item" ? "list item" : "paragraph";
-      findings.push({
-        file,
-        line: unit.line,
-        message: `${noun} of ${words} words; the cap is ${maxWords}. Split it, or turn its facts into bullets, a table, or numbered steps`,
-      });
-    }
-  }
-  return findings;
-}
-
-function nestedListFindings(nestedLists: Scan["nestedLists"], file: string): Finding[] {
-  return nestedLists.map(({ line }) => ({
-    file,
-    line,
-    message:
-      "list nested past one level; one level of nesting is structure, a second is another device (a table, a tree, a subsection)",
-  }));
-}
-
 function pathFindings(
   codespans: Scan["codespans"],
   file: string,
   pageDir: string,
-  options: ProbeOptions,
+  options: CheckOptions,
 ): Finding[] {
   const findings: Finding[] = [];
   for (const { text: code, line } of codespans) {
     const path = pathCandidate(code);
     const state = path ? verdict(options.root, pageDir, options.bases ?? [], path) : "foreign";
+
     if (state === "missing") findings.push({ file, line, message: `\`${path}\` does not exist` });
     if (state === "outside")
       findings.push({ file, line, message: `\`${path}\` escapes the repository` });
@@ -535,7 +488,7 @@ function linkFindings(
   links: Scan["links"],
   file: string,
   pageDir: string,
-  options: ProbeOptions,
+  options: CheckOptions,
 ): Finding[] {
   const findings: Finding[] = [];
   for (const { href, line } of links) {
@@ -551,24 +504,13 @@ function linkFindings(
   return findings;
 }
 
-export function probePage(text: string, file: string, options: ProbeOptions): Finding[] {
+/** Every path and relative link of one page that does not exist or climbs out of the repository, by line. */
+export function checkPage(text: string, file: string, options: CheckOptions): Finding[] {
   const pageDir = dirname(resolve(options.root, file));
   const scan = scanPage(text);
-  const findings = overlongUnits(scan.units, file, options.maxWords);
-  findings.push(...nestedListFindings(scan.nestedLists, file));
-  if (options.paths) {
-    findings.push(...pathFindings(scan.codespans, file, pageDir, options));
-    findings.push(...linkFindings(scan.links, file, pageDir, options));
-  }
+  const findings = pathFindings(scan.codespans, file, pageDir, options);
+  findings.push(...linkFindings(scan.links, file, pageDir, options));
   return findings.sort((a, b) => a.line - b.line);
-}
-
-interface CliOptions {
-  readonly root: string;
-  readonly bases: readonly string[];
-  readonly maxWords: number;
-  readonly paths: boolean;
-  readonly pages: readonly string[];
 }
 
 /** Symlinked temp dirs (macOS /var -> /private/var) would otherwise make the page label a ../ chain. */
@@ -598,41 +540,18 @@ function resolveBases(root: string, baseArgs: readonly string[]): string[] {
   });
 }
 
-function parseMaxWords(text: string): number {
-  const maxWords = Number(text);
-  if (!Number.isInteger(maxWords) || maxWords < 1) {
-    throw new Error(`--max-words needs a positive integer\n${USAGE}`);
-  }
-  return maxWords;
-}
-
+/** The command line as options: the pages are required, `--root` defaults to the working directory, and every `--base` resolves under the root. */
 export function parseArgs(argv: readonly string[]): CliOptions {
-  let root = realpath(process.cwd());
-  let maxWords = DEFAULT_MAX_WORDS;
-  let paths = true;
-  const baseArgs: string[] = [];
-  const pages: string[] = [];
-  for (let index = 0; index < argv.length; index++) {
-    const arg = argv[index] ?? "";
-    const value = () => {
-      const next = argv[++index];
-      if (next === undefined) throw new Error(`${arg} needs a value\n${USAGE}`);
-      return next;
-    };
-    if (arg === "--root") {
-      root = realDirectory("--root", value());
-    } else if (arg === "--base") {
-      baseArgs.push(value());
-    } else if (arg === "--max-words") {
-      maxWords = parseMaxWords(value());
-    } else if (arg === "--shape-only") paths = false;
-    else if (arg.startsWith("-")) throw new Error(`unknown option ${arg}\n${USAGE}`);
-    else pages.push(arg);
-  }
-  if (pages.length === 0) throw new Error(USAGE);
-  // Resolved after the loop so a --root given later still governs every --base.
-  const bases = resolveBases(root, baseArgs);
-  return { root, bases, maxWords, paths, pages };
+  const { values, positionals } = readArgv({
+    args: [...argv],
+    options: { root: { type: "string" }, base: { type: "string", multiple: true } },
+    allowPositionals: true,
+    strict: true,
+  });
+  if (positionals.length === 0) throw new Error(USAGE);
+  const root =
+    values.root === undefined ? realpath(process.cwd()) : realDirectory("--root", values.root);
+  return { root, bases: resolveBases(root, values.base ?? []), pages: positionals };
 }
 
 if (import.meta.main) {
@@ -645,19 +564,17 @@ if (import.meta.main) {
       if (!statSync(absolute, { throwIfNoEntry: false })?.isFile())
         throw new Error(`${page} is not a readable file`);
       const label = relative(options.root, absolute) || page;
-      findings.push(...probePage(readFileSync(absolute, "utf8"), label, options));
+      findings.push(...checkPage(readFileSync(absolute, "utf8"), label, options));
     }
   } catch (error) {
-    console.error(`docs-probe: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`dead-paths: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(2);
   }
   if (findings.length === 0) {
-    console.log(
-      `docs-probe: ${options.pages.length} page(s) clean (cap ${options.maxWords} words)`,
-    );
+    console.log(`dead-paths: ${options.pages.length} page(s) clean`);
     process.exit(0);
   }
-  console.error(`docs-probe: ${findings.length} finding(s)`);
+  console.error(`dead-paths: ${findings.length} finding(s)`);
   for (const finding of findings)
     console.error(`  ${finding.file}:${finding.line}: ${finding.message}`);
   process.exit(1);

@@ -60,7 +60,7 @@ Two roles, each with a judge, a context, a scale, and a bar:
   - **Bar:** the weakest realistic judge (below).
 - **The gatekeeper**
   - **Judge:** a second judge, same or another model, no shared context.
-  - **Context:** the artifact and its acceptance criteria, nothing else. For a page, the acceptance criteria are the `/working-text` skill's Review Criteria, named, never pasted.
+  - **Context:** the artifact and its acceptance criteria, nothing else. For a page, the acceptance criteria are its kind's Review Criteria, named, never pasted: the `/working-text` skill's for text a reader scans to act, the `/understanding-text` skill's for text a reader studies. For a pass of the `/writing-loop` skill, the gatekeeper gets the criteria on what that pass owns, plus the diff, the fix notes, the owner map, the owner's locked-region list, and the pass's questions from its `references/passes.md`, the one exception to "nothing else": the questions ask what changed.
   - **Scale:** stated in the prompt: pass or fail per criterion.
   - **Bar:** the weakest realistic judge (below).
 

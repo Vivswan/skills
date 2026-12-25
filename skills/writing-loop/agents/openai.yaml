@@ -1,0 +1,7 @@
+# Codex sidecar for this skill. The interface block mirrors
+# .codex-plugin/plugin.json (displayName, shortDescription, brandColor) and
+# the SKILL.md H1; the smoke test keeps them identical.
+interface:
+  display_name: "Writing Loop"
+  short_description: "Eight passes, a gatekeeper per text pass, a final re-check."
+  brand_color: "#B45309"

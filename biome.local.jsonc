@@ -106,10 +106,12 @@
         "skills/reply-and-review-discipline/LICENSE.md",
         "skills/rubber-duck-review/LICENSE.md",
         "skills/session-events/LICENSE.md",
+        "skills/understanding-text/LICENSE.md",
         "skills/verify-with-controls/LICENSE.md",
         "skills/watch-github/LICENSE.md",
         "skills/working-text/LICENSE.md",
         "skills/worktree-hygiene/LICENSE.md",
+        "skills/writing-loop/LICENSE.md",
         "template/LICENSE.md"
       ],
       "formatter": { "enabled": false }

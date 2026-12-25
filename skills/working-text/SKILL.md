@@ -1,6 +1,6 @@
 ---
 name: working-text
-description: "Use when writing or reviewing working text: a repository page, a code comment, a description or help text, a PR, an issue, a CI comment, a Notion page, or a diagram that a colleague will scan to get work done, or when a change moves code across the layers an architecture page declares. Not for a paper, an essay, or any text read start to finish."
+description: "Use when writing or reviewing working text: a repository page, a wiki page, a code comment, a description or help text, a PR, an issue, a CI comment, or a diagram that a colleague will scan to get work done, or when a change moves code across the layers an architecture page declares. Not for text a reader studies to understand or decide, which the understanding-text skill owns."
 license: SEE LICENSE IN LICENSE.md
 metadata:
   author: Vivswan
@@ -8,13 +8,13 @@ metadata:
 
 # Working Text
 
-This skill governs working text: anything a colleague reads to get work done in a repository, on GitHub, in CI output, in Notion, or in a diagram. A README, a comment, a description or help text, a PR or issue, a review reply, a commit body, an agent brief, a Mermaid chart. It does not govern a paper, an essay, or a book, which a reader studies rather than scans.
+This skill governs working text: anything a colleague reads to get work done, wherever it lives. A README, a wiki page, a comment, a description or help text, a PR or issue, a review reply, a commit body, a CI comment, a task brief, a diagram. It does not govern text a reader studies to understand or decide (a study page, a proposal, a report), which the `/understanding-text` skill owns.
 
-> Text the reader scans and gets. Every fact is shown by the device that shows it fastest, and a paragraph carries only what no device shows. Every path, symbol, and check it names is real. A probe makes the three mechanical readings exact.
+> Text the reader scans and gets. Every fact is shown by the device that shows it fastest, and a paragraph carries only what no device shows. Every path, symbol, and check it names is real.
 
-Working text is scanned to act on, not read to learn. This skill owns how it reads, its shape and its facts, wherever it appears. What each artifact must contain stays with its own skill: a PR body or issue with the `/pr-and-issue-discipline` skill, AGENTS.md with the `/code-standards` skill.
+Working text is scanned to act on, not read to learn. This skill owns how it reads, its shape and its facts, wherever it appears. What each artifact must contain stays with its own skill: a PR body or issue with the `/pr-and-issue-discipline` skill, AGENTS.md with the `/code-standards` skill. Revising an existing page or a set of pages in passes is the `/writing-loop` skill's, with this page open beside it for the rules.
 
-Where `/unslop` is installed, it runs last over the prose that remains.
+Where `/unslop` is installed and the user invokes it, it runs last over the prose that remains.
 
 ## The specimen
 
@@ -43,18 +43,7 @@ The judgment, whole:
 - **Release workflow:** names nothing, since none of its gating jobs may skip.
 ```
 
-A reader opened that page and called it a wall of text. The probe agrees and says where. Three of its nineteen findings, each one line, wrapped here to fit:
-
-```text
-$ bun docs-probe.mts --shape-only docs/merge-gate.md
-docs-probe: 19 finding(s)
-  docs/merge-gate.md:10: paragraph of 73 words; the cap is 70. Split it, or turn its facts into
-    bullets, a table, or numbered steps
-  docs/merge-gate.md:28: list item of 173 words; the cap is 70. Split it, or turn its facts into
-    bullets, a table, or numbered steps
-  docs/merge-gate.md:99: list item of 218 words; the cap is 70. Split it, or turn its facts into
-    bullets, a table, or numbered steps
-```
+A reader opened that page and called it a wall of text. The paragraph above was one of nineteen like it, two of them list items of 173 and 218 words.
 
 ## Pick the device from the content
 
@@ -108,11 +97,11 @@ Every reader of these pages skims, then reads one section closely. Both readers 
 - **Headings tell the story on their own** ("What gates what", "When the version changes"), never the reader's level or situation ("Simple version", "If you are new here").
   - Read in sequence, the headings are the page's outline.
   - They appear only on a page above about 500 words.
-- **One idea per paragraph,** 1 to 3 sentences, under 70 words.
+- **One idea per paragraph,** 1 to 3 sentences. No word count judges it: a long paragraph with one idea reads, and a short one with three does not.
 - **Short sentences,** one idea each, about 20 words.
-- **The page is read in two views and judged in both:** raw, in an editor or a diff, and rendered, on GitHub.
+- **The page is read in two views and judged in both:** raw, in an editor or a diff, and rendered, wherever it is published.
   - Raw loses a wide table or a long fence line to sideways scrolling, and a list nested past one level to indentation.
-  - Rendered hides a comment, shows a list inside a fence as code rather than a list, and drops a bare tag-shaped placeholder such as `<n>` (backticks keep it).
+  - Rendered shows a list inside a fence as code rather than a list, and, where it parses raw HTML, hides a comment and drops a bare tag-shaped placeholder such as `<n>` (backticks keep it).
   - A flow on a page is a diagram the renderer shows, Mermaid included. A flow in a PR body follows the `/pr-and-issue-discipline` skill's rule.
 - **Lists nest one level.** A parent with children is structure, and a second level of nesting is content asking for another device: a table, a tree, a subsection, whichever shows it.
   - A flat run past about six bullets is a wall: group it under parents or sub-headings, judged by the reader at that size.
@@ -132,7 +121,7 @@ Every reader of these pages skims, then reads one section closely. Both readers 
   - **Plain, direct, active.** "The build writes the lockfile" rather than "the lockfile is written by the build".
   - **Example first, then the rule.** The block or the row shows it, and the sentence after says what it means.
   - **Show the artifact.** Log lines, error text, and tree output are quoted verbatim, never paraphrased.
-  - **Programmer register:** precise nouns, the repository's own names, no marketing. `/unslop`, where installed, removes the AI tells that survive.
+  - **Programmer register:** precise nouns, the repository's own names, no marketing. `/unslop`, where installed and invoked, removes the AI tells that survive.
 - **Names:**
   - **One term per thing,** kept for the whole page.
   - **A name the reader has not met, on a page or in a thread, gets a one-line gloss** where it first appears, in plain words before the mechanism name ("the check that gates every merge" comes before its job name, `merge-gate`).
@@ -143,7 +132,7 @@ Every reader of these pages skims, then reads one section closely. Both readers 
 
 - **One owner per fact.** A fact lives on one page.
   - Other pages link to it in the sentence that needs it (`the [retry page](retries.md#the-limit) owns this limit`) and never restate it.
-  - A separate links or navigation section exists only when the page is an index.
+  - Never a links, references, citations, navigation, or further-reading section: a link lives in the sentence that needs it, on an index page too.
 - **A configuration file is the document of what it configures.** A lint config or a workflow file is read for its keys and values, so a change to it with no page edit is the normal case.
   - A page restating the file is the duplicate.
   - A page carries what the file cannot say: why a value is set, and what follows from it.
@@ -151,22 +140,22 @@ Every reader of these pages skims, then reads one section closely. Both readers 
 - **A script is called, never quoted.** The page runs it with real flags and points at `--help` for the flags and exit codes. A pasted help text or a hand-run copy of its job goes stale the first time the script changes.
 - **Every internal link works.**
   - The target exists and the anchor names a heading on it.
-  - The probe checks the targets, and the anchors are read.
+  - `scripts/dead-paths.mts` checks the targets, and the anchors are read by eye.
 - **Mark what kind of fact it is.** A confirmed fact stands bare.
   - An assumption, a claim supplied by someone else, a risk, a recommendation, or anything not independently verified is labeled as such where it appears.
   - Two such labels: "a guess, to save a round trip" and "reported by the user, not reproduced".
 - **Cut only what the reader does not need.** Implementation detail, repetition, and filler go, while definitions, reasoning, limitations, and next steps stay.
   - A cut is a content change the PR names.
-  - A restructure (below) moves every fact and cuts none.
+  - A restructure (the `/writing-loop` skill's one-page case) moves every fact and cuts none.
 
 ### Placement by reader
 
 Which page a fact goes to follows from who reads that page:
 
 - **README:** read by anyone meeting the project. Carries the ideal picture of the project, what it is meant to do, usually a diagram or a tree.
-- **A decisions page:** read by the next agent, nobody else. Carries the decisions behind the code, never what the code itself shows.
-- **AGENTS.md:** read by an agent working in the repository. Carries the working rules an agent needs there, which the `/code-standards` skill owns.
-- **The lead's plan file:** read by the lead of a multi-agent session. Carries the lead's own working state, read and written by the lead alone.
+- **A decisions page:** read by whoever changes the code next, nobody else. Carries the decisions behind the code, never what the code itself shows.
+- **A contributor guide:** read by whoever works in the repository, as CONTRIBUTING.md or AGENTS.md. Carries the working rules they need there, with AGENTS.md the `/code-standards` skill's.
+- **A personal plan file:** read and written by its one owner alone. Carries that owner's own working state, nothing another reader needs.
 
 ### Prose inside artifacts
 
@@ -186,50 +175,30 @@ The artifact-specific facts:
 - **CLI help text is read by a programmer:** technical, short, direct. A flag whose name says it all gets no description.
 - **Never `${{` inside an action or workflow description.** GitHub evaluates it when the file loads, and a stray `${{` fails the action as soon as it loads.
 
-## The probe
+## Dead paths
 
-The probe reports the three readings a reviewer otherwise takes by eye. [`scripts/docs-probe.mts`](scripts/docs-probe.mts) ships with this skill and reads a page's prose units, the paragraphs and list items, and its lists.
+Shape is judged by a reader, page by page. A path that does not exist is wrong on every page, so a script reads the paths. [`scripts/dead-paths.mts`](scripts/dead-paths.mts) ships with this skill and reports, each with its line:
 
-Front matter, headings, fences, tables, comments, and generated regions are not prose. The probe reports:
+- a repository path the page names that does not exist: a backticked `<dir>/<file>.<ext>`, `./<file>`, `../<file>`, or `<dir>/`, or a relative link target
+- a path or link target that climbs out of the repository (`../` past the root)
 
-- a unit over the cap (`--max-words`, default 70), with the line it starts on
-- a list nested past one level, with the line its first item starts on
-- a repository path the prose names that does not exist: a backticked `<dir>/<file>.<ext>`, `./<file>`, `../<file>`, or `<dir>/`, or a relative link target
-
-Replace the angle-bracket placeholders with the repository's own paths. Run the probe from the repository root: `--root` defaults to the current directory.
+Fences, comments, and generated regions name nothing; a heading or a table cell does. Replace the angle-bracket placeholders with the repository's own paths, and run it from the repository root: `--root` defaults to the current directory.
 
 ```bash
-bun "<skill-dir>/scripts/docs-probe.mts" README.md docs/*.md
-bun "<skill-dir>/scripts/docs-probe.mts" --shape-only <skill pages>
-bun "<skill-dir>/scripts/docs-probe.mts" --base <template-dir> docs/*.md
+bun "<skill-dir>/scripts/dead-paths.mts" README.md docs/*.md
+bun "<skill-dir>/scripts/dead-paths.mts" --base <template-dir> docs/*.md
 ```
 
-- **The plain run** exits 0 with `docs-probe: 4 page(s) clean (cap 70 words)`.
-- **`--shape-only`:** a recipe page names files of the repository it describes.
+- **The plain run** exits 0 with `dead-paths: 4 page(s) clean`.
 - **`--base <template-dir>`:** pages that name files a template or generator writes into other repositories.
 
-`bun "<skill-dir>/scripts/docs-probe.mts" --help` lists every flag and exit code.
+`bun "<skill-dir>/scripts/dead-paths.mts" --help` lists every flag and exit code.
 
-The path check leaves alone, on purpose: placeholders (`<skill-dir>/x`), globs, `owner/repo` slugs, absolute paths, and bare file names (`package.json`). It also leaves alone a path whose first segment exists nowhere between the page and the root, nor under a `--base` (a page describing another layout).
+It leaves alone, on purpose: placeholders (`<skill-dir>/x`), globs, `owner/repo` slugs, absolute paths, and bare file names (`package.json`). It also leaves alone a path whose first segment exists nowhere between the page and the root, nor under a `--base` (a page describing another layout).
 
 A slash path resolves against the root, the page's directory, every directory between, and each `--base`. A `./` or `../` path and a relative link resolve from the page's directory alone. So a skill's reference page may name a script under its own `scripts/` folder, and a page describing a template may name a file by the path it will have in the repositories generated from it.
 
-The cap becomes a gate, not a taste, when the repository's check command enforces it: through a published package (the same cap ships as a Vale rule under `vale/`, for repositories that already run Vale) or through the repository's own probe. A skill's script stays an instrument, called at its installed path, never copied into a repository.
-
-## Restructuring an existing page
-
-Reshaping prose moves facts. The change must move all of them and only them.
-
-1. Census before: the headings and anchors as the page renders them (`grep -n '^#' <page>` approximates, less any heading inside a fence), and the probe's finding count.
-2. **Reshape.**
-   - Every fact of the old paragraph lands somewhere on the new page.
-   - A fact the old page did not state does not appear.
-3. Census after: every heading and anchor from before still present (another page may link to one), a sub-heading added only for a group the PR body names, and the probe clean.
-4. **Review the pair** with the `/rubber-duck-review` skill where installed, with this standing question.
-   - List every fact of the old page absent from the new, and every fact of the new page absent from the old.
-   - Both lists empty is the pass.
-
-The PR body shows one paragraph before and after, as the specimen above does, and carries both censuses.
+A repository's check command runs it over the pages that name the repository's own files. A page that describes another repository's layout stays out of that set. The script is an instrument, called at its installed path, never copied into a repository.
 
 ## The architecture page
 
@@ -245,12 +214,12 @@ The page kind with the most to rot has its own recipe in [`references/architectu
   - Bullets carrying a line of reasoning that should be prose.
   - Wall-of-text prose anywhere a human skims: docs, reports, PR text (the `/pr-and-issue-discipline` skill owns the PR body's content).
 - **Shape:**
-  - A paragraph or list item over 70 words (run `docs-probe.mts` rather than counting by eye), or a paragraph over three sentences.
+  - A paragraph or list item carrying more than one idea, or a paragraph over three sentences.
   - A heading naming the reader's level or situation instead of the content.
   - Headings that do not outline the page when read in sequence, or headings on a page under about 500 words.
   - A section whose key point sits after the setup.
-  - A list nested past one level (the probe reports it), a flat run past about six bullets left ungrouped (a short one-line reference list under its own heading excepted), or a bullet past two sentences left whole where a split needs no third level.
-  - A page that reads well in only one view: a table row that scrolls sideways in the raw file, a bare `<n>` that GitHub ate as HTML.
+  - A list nested past one level, a flat run past about six bullets left ungrouped (a short one-line reference list under its own heading excepted), or a bullet past two sentences left whole where a split needs no third level.
+  - A page that reads well in only one view: a table row that scrolls sideways in the raw file, a bare `<n>` that the renderer ate as HTML.
   - A page whose top layer (headings, figures, diagrams, captured blocks, the shape of tables, first sentences, emphasized text) does not carry the story on its own.
 - **Words:** a mechanism named by a coined metaphor instead of what it does, a term used before its one-line gloss, or a word the reader rejected left standing on another page.
 - **Facts:**
@@ -259,11 +228,10 @@ The page kind with the most to rot has its own recipe in [`references/architectu
   - An assumption, a supplied claim, a risk, a recommendation, or an unverified reading presented as a confirmed fact.
   - A shortened page that dropped a definition, a reason, a limitation, or a next step the reader needed.
   - A page that quotes a script's `--help` output, or hand-copies the script's job, instead of calling the script and pointing at `--help`.
-- **Links, paths, and reshaping:**
+- **Links and paths:**
   - An internal link whose target or anchor does not resolve.
-  - A links or navigation section on a page that is not an index.
-  - A path, link, symbol, or check the page names that does not exist (the probe for paths and links, [`scripts/architecture/check-page.mts`](scripts/architecture/check-page.mts) for diagram boxes).
-  - A reshaped page that lost a fact, added one, or dropped a heading anchor another page links to.
+  - A links, references, citations, navigation, or further-reading section on any page, an index included.
+  - A path, link, symbol, or check the page names that does not exist ([`scripts/dead-paths.mts`](scripts/dead-paths.mts) for paths and links, [`scripts/architecture/check-page.mts`](scripts/architecture/check-page.mts) for diagram boxes).
 - **Prose inside artifacts:**
   - Prose inside a code artifact, per this skill's "Prose inside artifacts" subsection, that breaks the page rules.
   - An action description that is not a literal block, or that gives an input or output more than one sentence.
