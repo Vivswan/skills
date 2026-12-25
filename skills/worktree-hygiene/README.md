@@ -3,7 +3,7 @@
 `/worktree-hygiene` fires when a session creates, removes, hands over, or shares git worktrees. A worktree is shared mutable state, and every rule guards against a destructive failure seen in production:
 
 - **Removal safety**: `scripts/retire-branch.mts --worktree` removes a worktree as one gated program and deletes no branch, per [Removing a Worktree](SKILL.md#removing-a-worktree). It rehearses by default and destroys only with `--execute`.
-- **Branch retirement**: the same script's `--branch` form proves a branch landed, removes its worktree by the same gates, and deletes the ref pinned to the verified sha. Why `git branch -d` verdicts are noise: [Retiring a Landed Branch](SKILL.md#retiring-a-landed-branch) and [Deleting the branch too](SKILL.md#deleting-the-branch-too).
+- **Branch retirement**: the same script's `--branch` form proves a branch landed, or under `--pushed` held by the same-named branch on the remote `git push` would use, removes its worktree by the same gates, and deletes the local ref pinned to the verified sha. Why `git branch -d` verdicts are noise: [Retiring a Branch](SKILL.md#retiring-a-branch) and [Deleting the branch too](SKILL.md#deleting-the-branch-too).
 - **Handover**: ownership transfers explicitly, per [Handing Over a Worktree](SKILL.md#handing-over-a-worktree). Stop the predecessor first, check for a live writer before editing, never message a stopped actor whose directory is gone.
 - **File ownership**: one owner per file across all rounds when several actors share a tree
 - **One branch, one worktree**: git refuses a checkout a sibling tree holds. Release before taking it elsewhere.

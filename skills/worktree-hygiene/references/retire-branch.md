@@ -14,7 +14,9 @@ A remote-tracking ref is a cache. After a non-fast-forward rewrite, `origin/main
 
 `FETCH_HEAD` is one slot every fetch in a shared worktree rewrites.
 
-The script fetches into `refs/retire-branch/<pid>/mainline` and drops it on every exit path. It clears that name with `--no-deref` first: a fetch force-updating a symbolic ref writes its target (verified, main lost a commit).
+The script fetches into `refs/retire-branch/<pid>/reference` and drops it on every exit path. It clears that name with `--no-deref` first: a fetch force-updating a symbolic ref writes its target (verified, main lost a commit).
+
+It fetches with `--refmap=` too. Without it, the remote's configured mapping also writes every ref it maps the fetched branch to, and a mirror's `refs/heads/*` mapping overwrites the very branch being judged before its tip is read (verified: an ahead branch lost its commit, then passed).
 
 ## Ancestry: the argument order is the whole gate
 
@@ -52,6 +54,31 @@ Raw bytes keep a non-UTF-8 filename in the listing. merge-tree runs from the top
 
 Git treats the grafted boundary as a root, so history it cannot see reads as "not contained" with a plain exit 1. That negative is exit 3, with `git fetch --unshallow` as the remedy.
 
+## A pushed branch is preserved on its remote branch
+
+A branch whose pull request waits, open and unmerged, is preserved somewhere the landing gates never look: on the remote branch it is pushed to. Before `--pushed`, the only way out was `--worktree` plus a hand `git branch -D`, the deletion this page's first section exists to prevent.
+
+The proof is opt-in. The `--branch` form's exit 0 promises "landed", and a pushed, unlanded branch accepted without a flag would read as landed to whoever skims it. So `--pushed` is said, the gate line reads `[pushed]`, and the last line reads `PUSHED`, never `LANDED`.
+
+What it reads:
+
+- **Which remote branch:** `<remote>/<name>`, the remote being where `git push` sends the branch: the configured one as `%(push:remotename)` prints it (`branch.<name>.pushRemote`, `remote.pushDefault`, `branch.<name>.remote`), else git's own fallback applied by the script (the sole remote, else origin), and `--remote` over both.
+- **Never the upstream's name:** a branch made from `origin/main` tracks main, and judged against main its own commits would read as unpushed.
+- **Never this repository:** a remote git resolves to this ref store (`.`, a local upstream, a path or file URL to the checkout or a linked worktree, a configured remote or an `insteadOf` rewrite reaching it) advertises the branch's own tip, so it is exit 3. The run asks git's own transport: a ref only this run writes, advertised back, names the remote as self.
+- **By exact name:** `ls-remote` matches a pattern by its tail and a fetch resolves a name by git's rules, so a remote ref named `refs/heads/refs/heads/topic` would answer for topic in either. The listing's own names decide, as `show-ref --exists` does for the local ref.
+- **Its tip:** fetched into the run's own ref, like the mainline. The remote-tracking ref is a cache: the remote branch may have been force-pushed or deleted since, and the local ref would then be the last copy.
+- **Ancestry alone:** the branch tip must be contained in the fetched tip. One it does not contain carries unpushed work, refused with the count of commits.
+
+No three-way merge here. The remote branch mirrors this one and never squashes it. A rebased, unpushed tip merged into the remote's old tip differs by the mainline's files, and a refusal naming those would blame the wrong change. Push the rebase, then retire.
+
+The edges, each decided:
+
+- **No such remote branch:** the listing has no `refs/heads/<name>`, exit 3, before any fetch. There is no reference to judge against, so no gate passed and none refused.
+- **`--original-tip`:** a usage error with `--pushed`. A pre-rebase tip is proven against the mainline, which this proof never consults, and a force-pushed rebase leaves no remote copy of the old tip to hold it.
+- **The re-fetch before the destructive phase** covers the remote branch as it covers the mainline: a force-push that dropped the tip while the gates ran refuses before the removal, and one that kept it (new descendants) passes.
+- **The remote ref itself** is never written: no lease delete runs under this flag.
+- **A branch pushed under another name** (an explicit `src:dst` refspec, or `push.default=upstream`) is looked for under its own name all the same: exit 3 when nothing is there, and a same-named branch that is there is judged like any other. The landed form retires it once its work lands.
+
 ## Delete by explicit ref, pinned to the judged sha
 
 `git branch -D` deletes whatever the name points at now. `update-ref -d --no-deref <ref> <sha>` refuses a push that landed between the gate and the deletion.
@@ -74,7 +101,7 @@ The first capture happens, then a fetch. In that window the tree can switch bran
 
 So under `--execute` the order is fixed:
 
-1. Fetch the mainline again and re-prove the landing.
+1. Fetch the reference again (the mainline, or under `--pushed` the remote branch) and re-prove it.
 2. Re-run the whole worktree judgement (branch tip read once more at its very end).
 3. Remove the tree.
 4. Scan the holders.

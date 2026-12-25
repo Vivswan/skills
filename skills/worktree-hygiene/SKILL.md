@@ -1,6 +1,6 @@
 ---
 name: worktree-hygiene
-description: Use when creating, removing, or handing over git worktrees, retiring a branch after it landed, or when several actors share one repository through worktrees.
+description: Use when creating, removing, or handing over git worktrees, retiring a branch after it landed or while it waits pushed and unmerged, or when several actors share one repository through worktrees.
 license: SEE LICENSE IN LICENSE.md
 metadata:
   author: Vivswan
@@ -15,7 +15,7 @@ metadata:
 ## When to Apply
 
 - Creating a git worktree, or choosing where one goes
-- Removing a git worktree, or retiring a branch after it landed (its worktree, its local ref, optionally its remote ref)
+- Removing a git worktree, or retiring a branch after it landed or while it waits pushed and unmerged (its worktree, its local ref, and once landed optionally its remote ref)
 - Handing a worktree or branch from one actor to another, or resuming an actor that owns one
 - Several actors (agents, sessions, scripts) share one repository or one worktree
 - Checking out branches or writing `git config` while other worktrees exist
@@ -93,12 +93,12 @@ In this order, with the shared git dir resolved once, `common=$(git rev-parse --
 
 ### Deleting the branch too
 
-The `--worktree` form keeps the branch. Delete it only once its work is proven preserved on the mainline: the `--branch` form (Retiring a Landed Branch, below) proves that and deletes in one gated run. Two rules bind regardless:
+The `--worktree` form keeps the branch. Delete it only once its work is proven preserved: on the mainline, or on the remote branch it is pushed to. The `--branch` form (Retiring a Branch, below) proves either and deletes in one gated run. Two rules bind regardless:
 
 - **Never trust `git branch -d`.**
   - It only tests merge into the branch's configured upstream (or into HEAD when none is set), and the usual upstream is the branch's own `origin/<topic>`, not your mainline.
   - It can succeed on unlanded work and refuse on landed work, so neither verdict proves anything.
-- **Delete a server-side ref only under a lease** pinned to the sha you verified, so a push landing between your verification and the delete is refused instead of destroyed:
+- **Delete a server-side ref only once the work landed, and only under a lease** pinned to the sha you verified, so a push landing between your verification and the delete is refused instead of destroyed. The lease guards against a moved ref alone, and after a `--pushed` retirement that ref may be the work's last durable copy: prove the landing first.
 
   ```bash
   git push <remote> --force-with-lease=refs/heads/<topic>:<verified-sha> :refs/heads/<topic>
@@ -115,9 +115,14 @@ Harnesses that auto-clean isolation worktrees remove them when their actor compl
   - The marker is never staged or committed, and it is deleted before the final signal or handoff: the removal gate refuses any untracked file, the marker included.
 - **Verify the worktree still exists** before resuming any actor that stopped clean in an isolation worktree. Respawn fresh when it does not.
 
-## Retiring a Landed Branch
+## Retiring a Branch
 
-`scripts/retire-branch.mts --branch` runs the retirement as one program, so the destructive step is unreachable from a failed gate. It fetches the mainline into a ref the run owns, proves the branch landed, judges the branch's worktree by the gates of the `--worktree` form (Removing a Worktree, above), removes it, and deletes the local ref pinned to the verified sha.
+`scripts/retire-branch.mts --branch` runs the retirement as one program, so the destructive step is unreachable from a failed gate. It fetches the reference into a ref the run owns, proves the branch's work preserved there, judges the branch's worktree by the gates of the `--worktree` form (Removing a Worktree, above), removes it, and deletes the local ref pinned to the verified sha.
+
+The reference is one of two, and the flag says which:
+
+- **Landed, the default:** the mainline holds the work, by ancestry or by three-way merge.
+- **Pushed, `--pushed`:** `<remote>/<name>` holds the tip, fetched fresh, the remote being where `git push` sends the branch (`--remote` overrides). For a branch whose pull request still waits: the local tree and ref go, the remote ref stays.
 
 CI verdict first: the `/watch-github` skill delivers it. Then rehearse. Without `--execute` every gate runs and nothing is destroyed:
 
@@ -141,20 +146,40 @@ Then for real:
 bun "<skill-dir>/scripts/retire-branch.mts" --branch feature/thing --execute
 ```
 
+A branch that waits unmerged rehearses the same way with `--pushed`:
+
+```bash
+bun "<skill-dir>/scripts/retire-branch.mts" --branch feature/thing --pushed
+```
+
+```text
+[fetch] origin/feature/thing -> 91bd0e... (the remote-tracking ref was already current)
+[branch] refs/heads/feature/thing is at 91bd0e...
+[pushed] origin/feature/thing holds 91bd0e; the remote ref stays
+[worktree] /repo/.worktrees/thing is clean and idle
+[worktree] would remove /repo/.worktrees/thing (add --execute)
+[delete] would delete refs/heads/feature/thing at 91bd0e... (add --execute)
+REHEARSED: every gate passed for feature/thing; nothing was destroyed
+```
+
+Under `--execute` it ends `PUSHED: feature/thing retired at 91bd0e...; origin/feature/thing holds it`, never `LANDED`. The remote ref is never written, and after this retirement it may be the work's last durable copy: prove the landing before the lease push above, which guards against a moved ref alone.
+
+A tip ahead of the remote branch refuses, counting the unpushed commits. A branch with no remote branch is BROKEN: nothing holds it.
+
 What each exit means and what to do:
 
 - **Exit 0, every gate passed** (and every step ran, under `--execute`): done.
-- **Exit 1, a gate REFUSED on the evidence:** not landed, worktree holds work, a detached HEAD no ref reaches, the ref moved. Read the refusal, which names what blocked.
+- **Exit 1, a gate REFUSED on the evidence:** not landed, or under `--pushed` not pushed, worktree holds work, a detached HEAD no ref reaches, the ref moved. Read the refusal, which names what blocked.
 - **Exit 2, usage error:** fix the invocation.
 - **Exit 3, BROKEN measurement:** a ref that does not resolve, a git failure, a probe that could not run, a shallow clone. The question was never answered, so never retry with the gate removed.
 
 `bun "<skill-dir>/scripts/retire-branch.mts" --help` lists every flag and exit code.
 
-`--original-tip` is for a branch rebased before it landed: the OLD tip must prove landed too. `--no-writer-check` is for a host where lsof cannot answer, and the run says so out loud.
+`--original-tip` is for a branch rebased before it landed: the OLD tip must prove landed too, so it never combines with `--pushed`. `--no-writer-check` is for a host where lsof cannot answer, and the run says so out loud.
 
 A squash or rebase merge leaves the branch's shas off the mainline, so ancestry refuses. A three-way merge settles those: the [retire-branch reference](references/retire-branch.md#a-three-way-merge-settles-squash-and-rebase-merges) owns how `git merge-tree --write-tree` proves the branch landed. The script needs git 2.45 or newer.
 
-It prints which gate cleared it: `[landed] by ancestry` or `[landed] by three-way merge`. Why each gate exists: [the retire-branch reference](references/retire-branch.md).
+It prints which gate cleared it: `[landed] by ancestry`, `[landed] by three-way merge`, or `[pushed]`. Why each gate exists: [the retire-branch reference](references/retire-branch.md).
 
 ## Handing Over a Worktree
 

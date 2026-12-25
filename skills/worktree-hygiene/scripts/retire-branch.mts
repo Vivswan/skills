@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
-// One gated removal in two forms. --branch retires a landed branch: fetch, prove
-// the landing, judge the worktree, remove it, delete the ref pinned to the judged
-// sha. --worktree removes one tree by path, landed or not, and deletes no ref.
+// One gated removal in two forms. --branch retires a branch whose work is proven
+// preserved: landed on the mainline, or under --pushed held by <remote>/<name>, the
+// remote being where git push sends the branch. Fetch, prove it, judge the worktree,
+// remove it, delete the ref pinned to the judged sha. --worktree removes one tree by
+// path, landed or not, and deletes no ref.
 // Every destructive call is unreachable from a failed gate.
 
 import { isAbsolute, sep } from "node:path";
@@ -12,9 +14,11 @@ import {
   type Gates,
   judgeWorktree,
   type Removal,
+  type Retiring,
   refuse,
   requireLanded,
-  reverifyLanding,
+  requirePushed,
+  reverify,
   step,
 } from "./retire/judge.mts";
 import {
@@ -25,17 +29,19 @@ import {
   emit,
   exitWith,
   FETCH_TIMEOUT_MS,
-  fetchMainline,
+  fetchRemoteBranch,
   git,
   holdsBranch,
   isShallow,
   listWorktrees,
-  type Mainline,
   NOT_UTF8,
   type Options,
   PRUNE_POINTER,
+  type Proof,
   physicalPath,
+  pushRemoteOf,
   REMOVE_SAFETY,
+  type RemoteBranch,
   refsContaining,
   resolveCommit,
   resolveRef,
@@ -51,18 +57,20 @@ import {
 const EXIT_USAGE = 2;
 
 const USAGE = [
-  "usage: retire-branch.mts --branch <name> [options]    retire a LANDED branch: worktree, then ref",
-  "       retire-branch.mts --worktree <path> [options]  remove one worktree; its branch stays",
+  "usage: retire-branch.mts --branch <name> [options]           retire a LANDED branch: worktree, then ref",
+  "       retire-branch.mts --branch <name> --pushed [options]  retire a PUSHED branch: worktree, then local ref; the remote ref stays",
+  "       retire-branch.mts --worktree <path> [options]         remove one worktree; its branch stays",
   "",
-  "  --branch <name>       the landed branch to retire",
+  "  --branch <name>       the branch to retire",
   "  --worktree <path>     the worktree to remove, on an unlanded branch or detached",
   "  --repo-root <path>    repository to operate in (default: cwd)",
   "  --no-writer-check     skip the lsof live-writer probe (hosts without a usable lsof)",
   "  --execute             actually remove the worktree and, under --branch, delete the ref",
   "  --branch only:",
-  "  --remote <name>       remote to fetch the mainline from (default: origin)",
-  "  --mainline <name>     branch the work must have landed on (default: main)",
-  "  --original-tip <sha>  pre-rebase tip to also prove landed",
+  "  --pushed              prove the tip held by <remote>/<name> instead of landed; the remote ref stays",
+  "  --remote <name>       remote of the mainline (default: origin), or under --pushed of the branch (default: where git push sends it)",
+  "  --mainline <name>     branch the work must have landed on; not with --pushed (default: main)",
+  "  --original-tip <sha>  pre-rebase tip to also prove landed; not with --pushed",
   "",
   "prints: one [gate] line per step; without --execute the destructive steps read 'would ... (add --execute)' and",
   "        the run ends 'REHEARSED: every gate passed for <branch or path>; nothing was destroyed'",
@@ -79,6 +87,7 @@ const OPTIONS = {
   remote: { type: "string" },
   mainline: { type: "string" },
   "original-tip": { type: "string" },
+  pushed: { type: "boolean" },
   "no-writer-check": { type: "boolean" },
   execute: { type: "boolean" },
   help: { type: "boolean", short: "h" },
@@ -120,8 +129,33 @@ function spellable(value: string, what: string): string {
   return value;
 }
 
+// --pushed judges the branch against its remote ref, so the mainline flags have
+// nothing to say under it.
+function parseProof(values: Values): Proof {
+  if (values.pushed === true) {
+    if (values["original-tip"] !== undefined)
+      usage(
+        "--original-tip and --pushed do not combine: a pre-rebase tip is proven against the mainline, which --pushed never consults",
+      );
+    if (values.mainline !== undefined)
+      usage(
+        "--mainline and --pushed do not combine: --pushed judges the branch against its remote ref, never the mainline",
+      );
+    return { kind: "pushed", remote: values.remote ?? null };
+  }
+  const mainline: RemoteBranch = {
+    remote: values.remote ?? "origin",
+    branch: values.mainline ?? "main",
+  };
+  if (values.branch === mainline.branch)
+    usage(
+      `--branch and --mainline are both '${values.branch}'; that would judge the mainline against itself and then delete it`,
+    );
+  return { kind: "landed", mainline, originalTip: values["original-tip"] ?? null };
+}
+
 // The one place a form is chosen: exactly one of --branch and --worktree, and
-// the mainline flags only under --branch, so no later step asks which form it is in.
+// the proof flags only under --branch, so no later step asks which form it is in.
 function parseTarget(values: Values): Target {
   if (values.branch !== undefined && values.worktree !== undefined)
     usage("--branch and --worktree are two forms of one command; pass one of them");
@@ -130,26 +164,14 @@ function parseTarget(values: Values): Target {
       "--remote": values.remote,
       "--mainline": values.mainline,
       "--original-tip": values["original-tip"],
+      "--pushed": values.pushed,
     };
     const stray = Object.entries(branchOnly).find(([, value]) => value !== undefined)?.[0];
     if (stray !== undefined) usage(`${stray} applies to the --branch form only`);
     return { kind: "worktree", path: values.worktree };
   }
   if (values.branch === undefined) usage("--branch or --worktree is required");
-  const mainline: Mainline = {
-    remote: values.remote ?? "origin",
-    branch: values.mainline ?? "main",
-  };
-  if (values.branch === mainline.branch)
-    usage(
-      `--branch and --mainline are both '${values.branch}'; that would judge the mainline against itself and then delete it`,
-    );
-  return {
-    kind: "branch",
-    name: values.branch,
-    originalTip: values["original-tip"] ?? null,
-    mainline,
-  };
+  return { kind: "branch", name: values.branch, proof: parseProof(values) };
 }
 
 function parseOptions(argv: string[]): Options {
@@ -289,23 +311,19 @@ function requireHead(tree: Worktree): string {
 const named = (refs: readonly string[]): string =>
   refs.slice(0, 3).join(", ") + (refs.length > 3 ? ", ..." : "");
 
-function trackingNote(
-  mainline: Mainline,
-  trackingBefore: string | null,
-  reference: string,
-): string {
+function trackingNote(at: RemoteBranch, trackingBefore: string | null, reference: string): string {
   if (trackingBefore === null) return "no remote-tracking ref existed to compare";
   if (trackingBefore === reference) return "the remote-tracking ref was already current";
-  return `the pre-fetch ${mainline.remote}/${mainline.branch} was STALE at ${short(trackingBefore)}`;
+  return `the pre-fetch ${at.remote}/${at.branch} was STALE at ${short(trackingBefore)}`;
 }
 
 // A remote-tracking ref is a CACHE: after a non-fast-forward rewrite it may still
 // contain the branch. Read first only to show the operator; judged never.
-function fetchReference(root: string, mainline: Mainline): string {
-  const trackingBefore = resolveCommit(root, `refs/remotes/${mainline.remote}/${mainline.branch}`);
-  const reference = fetchMainline(root, mainline);
-  const note = trackingNote(mainline, trackingBefore, reference);
-  step("fetch", `${mainline.remote}/${mainline.branch} -> ${reference} (${note})`);
+function fetchReference(root: string, at: RemoteBranch): string {
+  const trackingBefore = resolveCommit(root, `refs/remotes/${at.remote}/${at.branch}`);
+  const reference = fetchRemoteBranch(root, at);
+  const note = trackingNote(at, trackingBefore, reference);
+  step("fetch", `${at.remote}/${at.branch} -> ${reference} (${note})`);
   return reference;
 }
 
@@ -340,6 +358,43 @@ function landedOriginalTip(
     requireLanded({ root, shallow, label: "the pre-rebase tip", subject: originalTip, reference }),
   );
   return originalTip;
+}
+
+// Each proof returns what the destructive phase re-proves.
+function proveLanded(retiring: Retiring, proof: Proof & { kind: "landed" }): Gates {
+  const { root, branch, shallow, branchRef } = retiring;
+  const reference = fetchReference(root, proof.mainline);
+  const branchTip = requireBranchTip(root, branchRef);
+  step("landed", requireLanded({ root, shallow, label: branch, subject: branchTip, reference }));
+  const originalTip = landedOriginalTip(root, proof.originalTip, shallow, reference);
+  return {
+    ...retiring,
+    branchTip,
+    at: proof.mainline,
+    reference,
+    proven: { kind: "landed", originalTip },
+  };
+}
+
+function provePushed(retiring: Retiring, proof: Proof & { kind: "pushed" }): Gates {
+  const { root, branch, shallow, branchRef } = retiring;
+  // The local listing first, override or not: it is also where an unknown branch stops.
+  const pushedTo = pushRemoteOf(root, branch);
+  const at: RemoteBranch = { remote: proof.remote ?? pushedTo, branch };
+  const reference = fetchReference(root, at);
+  const branchTip = requireBranchTip(root, branchRef);
+  step(
+    "pushed",
+    requirePushed({ root, shallow, label: branch, subject: branchTip, at, reference }),
+  );
+  return { ...retiring, branchTip, at, reference, proven: { kind: "pushed" } };
+}
+
+// The last line names the proof: a skim of exit 0 must not read a pushed branch as landed.
+function verdict(gates: Gates): string {
+  const { branch, branchTip, at, proven } = gates;
+  if (proven.kind === "landed") return `LANDED: ${branch} retired at ${branchTip}`;
+  return `PUSHED: ${branch} retired at ${branchTip}; ${at.remote}/${at.branch} holds it`;
 }
 
 function removeTree(survivor: string, path: string): void {
@@ -410,26 +465,15 @@ function deletePinned(gates: Gates, survivor: string): void {
 
 function retireBranch(options: Options, target: Target & { kind: "branch" }): void {
   const root = options.repoRoot;
-  const { name, mainline } = target;
+  const { name, proof } = target;
   const branchRef = `refs/heads/${name}`;
   const { holder, survivor } = findHolder(root, branchRef);
-  const shallow = isShallow(root);
+  const retiring: Retiring = { root, branch: name, shallow: isShallow(root), branchRef };
   armTeardown(survivor);
 
-  const reference = fetchReference(root, mainline);
-  const branchTip = requireBranchTip(root, branchRef);
-  step("landed", requireLanded({ root, shallow, label: name, subject: branchTip, reference }));
-  const originalTip = landedOriginalTip(root, target.originalTip, shallow, reference);
-  const gates: Gates = {
-    root,
-    branch: name,
-    mainline,
-    shallow,
-    branchRef,
-    branchTip,
-    originalTip,
-    reference,
-  };
+  const gates =
+    proof.kind === "landed" ? proveLanded(retiring, proof) : provePushed(retiring, proof);
+  const { branchTip } = gates;
   const removal: Removal | null =
     holder === undefined
       ? null
@@ -460,7 +504,7 @@ function retireBranch(options: Options, target: Target & { kind: "branch" }): vo
   }
   // Every network read and content gate runs BEFORE the removal; between the
   // removal and the pinned deletion only the holder re-scan and the lease refuse.
-  reverifyLanding(gates);
+  reverify(gates);
   if (removal !== null) {
     judgeWorktree(removal, "final");
     // Removal BEFORE deletion: `worktree remove` refuses a tree whose branch ref
@@ -475,7 +519,7 @@ function retireBranch(options: Options, target: Target & { kind: "branch" }): vo
   deletePinned(gates, survivor);
   step("delete", `deleted ${branchRef} (was ${branchTip})`);
   runTeardown();
-  emit(1, `LANDED: ${name} retired at ${branchTip}`);
+  emit(1, verdict(gates));
 }
 
 // No fetch sits between this judgement and the removal, so one pass is the final one.
