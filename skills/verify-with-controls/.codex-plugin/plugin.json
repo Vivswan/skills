@@ -21,7 +21,7 @@
   "interface": {
     "displayName": "Verify With Controls",
     "shortDescription": "No conclusion from an uncontrolled reading.",
-    "longDescription": "Fires when an agent is about to report a zero or absent reading, an alarming finding, a success claim, or stillness from a probe or status read, or briefs someone else to take such a reading, and holds the reading to seven controls: evidence-or-error probes, a positive control before any trusted zero, a second derivation for alarming readings, postconditions over logs, two observations then a re-measure before sending, a negative control proving every checker can fail, and a probe brief that carries the goal and the controls, never the method.",
+    "longDescription": "Fires when an agent is about to report a zero or absent reading, an alarming finding, a success claim, or stillness from a probe or status read, or briefs someone else to take such a reading, and holds the reading to six controls: evidence-or-error probes, a positive control before any trusted zero, a second derivation for alarming readings, postconditions over logs, two observations then a re-measure before sending, and a negative control proving every checker can fail, plus one briefing rule: a probe brief carries the goal and the controls, never the method.",
     "developerName": "Vivswan",
     "category": "Developer Tools",
     "capabilities": ["Read", "Bash", "Verify"],

@@ -168,7 +168,7 @@ A lead gave three children the exact request shapes and headers for a classifier
 
 The gateway silently ignored the image field for the children's client identity, and the header that unlocked it was one the lead never named. A real client's wiring showed it.
 
-Exact instructions carry the lead's blind spot into every child. Every variant answered the lead's question truthfully, so the controls passed, and the question was the defect. A child that explores can find what the lead could not name.
+Exact instructions carry the lead's blind spot into every child. Every variant answered the lead's question truthfully, so the children's controls passed, and the question was the defect. A child that explores can find what the lead could not name.
 
 The brief that failed:
 
@@ -183,18 +183,20 @@ A capability or how-to brief holds five things, and nothing about the method:
 Goal: find out whether, and how, the classifier endpoint accepts an image.
 Measured: text alone classifies. Text plus an image field returns the text-only answer.
 Success: a request with an image returns a classification that depends on the image.
-  Positive control: the dependence check reads pass on two texts known to classify differently.
+  Positive control: the dependence check reads pass on two images a real client labels differently.
   Negative control: the same check reads fail on two identical text-only requests.
 Limits: send no real user data. Report credentials redacted, and everything else byte for byte.
 Report: the exact working request, redacted per the limits, and what you read to find it.
   If blocked after the controls pass: the exact request and response, redacted the same way.
 ```
 
+Under the children's client identity that positive control fails, and "images unsupported" leaves as "my probe cannot see images", rule 2's blind instrument.
+
 Only the method is left open. The goal, the criterion, the controls, and the privacy limits stay precise.
 
-A brief's one exact instruction is a working request from someone else, replayed byte for byte: same headers, same body, within the brief's limits, before anyone doubts it. Another thread, given only "find out how", read a real client's wiring, copied its headers, and had it working first time. The lead then questioned that thread's evidence instead of replaying its request.
+The one exact thing a brief may carry is a request that already worked for someone else, a real client's or another thread's: it is reproduced byte for byte, headers and body as they were, within the brief's limits, and replayed before anyone doubts it. Another thread, given only "find out how", read a real client's wiring, copied its headers, and had it working first time. The lead then questioned that thread's evidence instead of replaying its request.
 
-A working request is evidence to replay, never a claim to argue with. A blocked child's exact request and response are the same kind of evidence, kept readable for the lead or the user.
+A working request is evidence to replay, never a claim to argue with, whether it reaches the child from the brief or reaches the lead from the child. A blocked child's exact request and response are the same kind of evidence, kept readable for the lead or the user.
 
 ## At the moment of concluding
 
