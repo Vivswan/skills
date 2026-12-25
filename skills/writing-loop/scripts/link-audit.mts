@@ -1004,6 +1004,11 @@ function label(target: string, root: string): string {
   return URL_OWNER.test(target) ? target : relative(root, target) || target;
 }
 
+/** How a hit says what was named: the canonical name is the concept, said once, and an alias says which concept it names. */
+function naming(term: string, concept: string): string {
+  return term === concept ? `"${term}" is named` : `"${term}" names ${concept}`;
+}
+
 /** The missing or late hit for an owner page's first mention outside its own links (a mention inside another link's text counts), or undefined when a body link to the owner comes first. */
 function ownerHit(
   page: Page,
@@ -1015,12 +1020,8 @@ function ownerHit(
 ): Hit | undefined {
   const first = ownerLinks[0];
   const owner = label(target, root);
+  const named = naming(mention.term, concept);
   if (first === undefined) {
-    // An alias says which concept it names. The canonical name is the concept, said once.
-    const named =
-      mention.term === concept
-        ? `"${mention.term}" is named`
-        : `"${mention.term}" names ${concept}`;
     return {
       file: page.file,
       line: mention.line,
@@ -1033,7 +1034,7 @@ function ownerHit(
       file: page.file,
       line: mention.line,
       kind: "late",
-      detail: `"${mention.term}" is named before its owner ${owner} is linked at line ${first.line}`,
+      detail: `${named} before its owner ${owner} is linked at line ${first.line}`,
     };
   }
   return undefined;
@@ -1055,7 +1056,7 @@ function lateSourceHits(
       file: page.file,
       line: named.line,
       kind: "late",
-      detail: `"${named.term}" is named before its source ${target} is linked at line ${link.line}`,
+      detail: `${naming(named.term, owner.concept)} before its source is linked at line ${link.line}, ${target}`,
     });
   }
   return hits;

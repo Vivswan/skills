@@ -246,6 +246,30 @@ describe("hits", () => {
     ]);
   });
 
+  test("a late hit on an alias names the concept too, for the owner link and for a source link", () => {
+    const root = repo({});
+    expect(
+      hitsOf(root, {
+        "late-alias.md": "# Eval\n\nThe PPL fell.\n\nSee [perplexity](eval/ppl.md).\n",
+        "late-source.md":
+          "# Eval\n\nThe [PPL](eval/ppl.md) fell.\n\nRead the [PPL paper](https://example.com/paper).\n",
+      }),
+    ).toEqual([
+      [
+        "late-alias.md",
+        3,
+        "late",
+        '"PPL" names perplexity before its owner eval/ppl.md is linked at line 5',
+      ],
+      [
+        "late-source.md",
+        3,
+        "late",
+        '"PPL" names perplexity before its source is linked at line 5, https://example.com/paper',
+      ],
+    ]);
+  });
+
   test("a concept named only inside another destination's link text is still named: missing with no owner link, late with one after it", () => {
     const root = repo({});
     expect(
@@ -399,31 +423,31 @@ describe("hits", () => {
         "plain.md",
         3,
         "late",
-        '"KV cache" is named before its source https://example.com/kv is linked at line 5',
+        '"KV cache" is named before its source is linked at line 5, https://example.com/kv',
       ],
       [
         "linked.md",
         3,
         "late",
-        '"KV cache" is named before its source https://example.com/kv is linked at line 5',
+        '"KV cache" is named before its source is linked at line 5, https://example.com/kv',
       ],
       [
         "kv.md",
         3,
         "late",
-        '"KV cache" is named before its source https://example.com/kv is linked at line 5',
+        '"KV cache" is named before its source is linked at line 5, https://example.com/kv',
       ],
       [
         "two.md",
         3,
         "late",
-        '"KV cache" is named before its source https://example.com/a is linked at line 5',
+        '"KV cache" is named before its source is linked at line 5, https://example.com/a',
       ],
       [
         "two.md",
         3,
         "late",
-        '"KV cache" is named before its source https://example.com/b is linked at line 7',
+        '"KV cache" is named before its source is linked at line 7, https://example.com/b',
       ],
       ["hs.md", 5, "heading", "a link in a heading"],
     ]);
