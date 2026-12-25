@@ -52,7 +52,7 @@ The `--pr` form needs gh 2.97 or later: its raw reads ask gh for escape sequence
 The needle file carries:
 
 - **The author's real identifiers**, one per line, every spelling the author has published under: the name, employer, login, username, email, and machine name.
-- **The provenance phrases** a real-data fixture carries: the words that say a figure was measured or recorded from a real session or log. The `/orchestrator-mode` skill's `references/under-either-gate.md`, PII at Every Report and Landing, lists the two literal strings, at `skills/orchestrator-mode/references/under-either-gate.md` of the catalog this skill came from when it is installed alone.
+- **The provenance phrases** a real-data fixture carries: the words that say a figure was measured or recorded from a real session or log. The `/orchestrator-mode` skill's `references/under-either-gate.md`, PII at Every Report and Landing, lists the two literal strings (`measured from`, `real logs`), at `skills/orchestrator-mode/references/under-either-gate.md` of the catalog this skill came from when it is installed alone.
 
 `--fixture` names a real-data fixture the PR replaces, one flag per replaced fixture, and is left out otherwise. Each old file at the merge base adds every full-precision ratio and 4+ digit integer to the needles, and each whole new file at the head is read, so an old figure cannot ride into the new fixture, the body, or a comment.
 
