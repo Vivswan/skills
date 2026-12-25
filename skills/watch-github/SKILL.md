@@ -8,7 +8,7 @@ metadata:
 
 # Watch GitHub
 
-One daemon per Claude Code session, started by the session as a background task, polls GitHub for the pull requests and branch tips that session watches. The session subscribes once and keeps working.
+One daemon per session, started by the session as a background task, polls GitHub for the pull requests and branch tips that session watches. The session subscribes once and keeps working.
 
 The events, from a new comment to the merge or close, arrive as messages in the session, one message per poll, and as lines in a log any other agent can read. Events, below, lists every kind.
 
@@ -16,7 +16,7 @@ The daemon is the `/session-events` skill's, installed beside this one. This ski
 
 That page owns the envelope, the runtime directory and files, the file sink, and the two-hour cap. This page owns what is polled and what the events say.
 
-Operating envelope: one Claude Code session, one user, the daemon started once by that session, GitHub reachable through an authenticated `gh`.
+Operating envelope: one session (a Claude Code inbox, or the `/session-events` skill's file sink for any other agent), one user, the daemon started once by that session, GitHub reachable through an authenticated `gh`.
 
 ## The Specimen
 
@@ -120,7 +120,7 @@ PR owner/repo#12: review by octocat (CHANGES_REQUESTED), 3 comments
 
 ```text
 PR owner/repo#12: CI green on 1a2b3c4d5e6f: 3 workflows
-PR owner/repo#12: CI green on 1a2b3c4d5e6f: 3 workflows; other checks red: claude-review
+PR owner/repo#12: CI green on 1a2b3c4d5e6f: 3 workflows; other checks red: nightly
 PR owner/repo#12: CI red on 1a2b3c4d5e6f: checks / check / Run tests
 ```
 
