@@ -17,9 +17,12 @@ Two dev boxes, one Claude Code session on each. `ListAgents` on box A showed no 
 
 ```text
 $ bun "<skill-dir>/scripts/bridge.mts" box-b
-bridge up: session-b (pid 2002 on box-b), bridge pid 4242
+session   session-b on box-b, pid 2002
+bridge    pid 4242
 SendMessage to: uds:/tmp/cc-socks-1000/2002.sock
 they reply to:  uds:/tmp/cc-socks-1000/1001.sock
+ok: bridge up, both forwards confirmed
+next: kill 4242 when done
 ```
 
 `SendMessage` with `to: uds:/tmp/cc-socks-1000/2002.sock` reached box B. Box B's session replied to the `from` address in the message. The reply landed in box A's turn on its own, its opening tag wrapped here:
@@ -68,7 +71,7 @@ bun "<skill-dir>/scripts/bridge.mts" user@10.0.0.7 -- -p 2222 -i ~/.ssh/other_ke
 
 4. **Replies are pushed.** They arrive as `<cross-session-message>` and start a turn here. Never poll the log, the socket, or the remote registry for them.
 
-5. **Stop the bridge when done** with the `bridge pid` from the `bridge up` line. Teardown removes the two forwarded sockets and logs `cleanup done`. A failed remote removal is logged and exits 1.
+5. **Stop the bridge when done** with the pid on the `bridge` line, as the `next:` line says. Teardown removes the two forwarded sockets and ends `ok: bridge down, both socket paths clear`. A failed removal ends `broken:` naming any socket path to check and remove by hand, exit 1.
 
    ```bash
    kill 4242
@@ -91,42 +94,42 @@ bun "<skill-dir>/scripts/bridge.mts" user@10.0.0.7 -- -p 2222 -i ~/.ssh/other_ke
 **`could not read the session registry on box-b`**
 
 - **Means:** ssh failed, `python3` is missing there, or the `sessions` directory under its config dir is unreadable.
-- **Do:** run `ssh box-b python3 --version`. The line above it carries the remote error.
+- **Do:** run the command the closing block gives. The remote's own error, when it printed one, sits under the verdict.
 
-**`ssh to box-b failed (exit 255)`**
+**`ssh to box-b failed, exit 255`**
 
 - **Means:** the free-path check never reached the remote.
-- **Do:** fix ssh first: `ssh -v box-b true`.
+- **Do:** run the `ssh -v ... true` the closing block gives, fix what it reports, then rerun.
 
 **`<path> already exists on this machine` or `on <destination>`**
 
 - **Means:** a session on that side has the same pid as the one being forwarded, or a stale forward was left behind.
 - **Do:** restart one session or remove the stale socket, then rerun.
 
-**`ssh exited (255) before the forwards came up`**
+**`ssh exited 255 before the forwards came up`**
 
-- **Means:** the tunnel died during startup. ssh's own error is the line above it (a refused forward, a failed login).
-- **Do:** fix what ssh reported, then rerun.
+- **Means:** the tunnel died during startup: a refused forward, a failed login. ssh's own error, when it printed one, is above.
+- **Do:** fix what ssh reported, then rerun. The `ssh -v ... true` the closing block gives checks the connection alone, so a refused forward passes it.
 
-**`forwarded socket /tmp/cc-socks-1000/2002.sock never appeared within 60 s`**
+**`the forwarded socket never appeared within 60 s`**
 
-- **Means:** ssh stayed up but never created the `-L` socket here.
-- **Do:** check `ssh -v box-b`, and confirm OpenSSH 6.7+ on both ends.
+- **Means:** ssh stayed up but never created the `-L` socket here, named under it.
+- **Do:** check the OpenSSH versions, the client here and the server there: socket forwards need 6.7 or newer.
 
-**`reverse forward did not bind /tmp/cc-socks-1000/1001.sock on box-b within 60 s`**
+**`the reverse forward was not seen within 60 s`**
 
 - **Means:** ssh stayed up (a refused `-R` would have ended it) but the socket never showed at that path on box-b. Its sshd session sees a different `/tmp` (PrivateTmp, a container), or the bind is still pending.
-- **Do:** from an `ssh box-b` shell run `ls -ld /tmp/cc-socks-<uid>`. Point `CLAUDE_CODE_TMPDIR` at a directory both see.
+- **Do:** from an `ssh box-b` shell run `ls -ld /tmp/cc-socks-<uid>`. Start both sessions with `CLAUDE_CODE_TMPDIR` at a directory both see.
 
 **`could not verify the reverse forward`**
 
 - **Means:** the probe's own ssh connection failed after the tunnel came up. The bridge tore down.
-- **Do:** fix ssh first: `ssh -v box-b true`, then rerun.
+- **Do:** run the `ssh -v ... true` the closing block gives, fix what it reports, then rerun.
 
 **`could not create a writable /tmp/cc-socks-<uid> on box-b`**
 
 - **Means:** the remote `/tmp` refused the directory, or it exists there owned by another account (a leftover from a root session). Different uids on the two hosts give different socket directories, and the script creates the missing one on each side.
-- **Do:** check `ls -ld /tmp/cc-socks-<uid>` there. Chown it, or point `CLAUDE_CODE_TMPDIR` elsewhere on both sides.
+- **Do:** check `ls -ld /tmp/cc-socks-<uid>` there. Chown it, or start both sessions with `CLAUDE_CODE_TMPDIR` elsewhere.
 
 **`Timed out sending to /tmp/cc-socks-1000/2002.sock` from `SendMessage`**
 
