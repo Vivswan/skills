@@ -23,7 +23,7 @@ file:///home/user/.claude/projects/-repo/0f3c7e2a-.../subagents/agent-0a1b2c3d4e
 
 worktree feat/parser: idle 4 polls after work
 file:///repo/.worktrees/feat-parser
-automated notice from fleet-events; no reply needed
+automated notice from fleet-events, no reply needed
 </cross-session-message>
 ```
 

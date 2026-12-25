@@ -42,7 +42,7 @@ const USAGE = [
   "  --expect-diagrams <n>  the number of concept diagrams the page must carry",
   "  --help, -h             as the first argument",
   "prints: ok: <page> names real code, with the concept diagram count under it",
-  "        a problem per line, then refused: <n> problems in <page>",
+  "        a problem per line, any remedy under it, then refused: <n> problems in <page>",
   "exits:  0  the page names real code",
   "        1  problems",
   "        2  usage, or an unreadable page",
@@ -367,7 +367,7 @@ export function nodeLabels(mermaid: string): { labels: string[]; problems: strin
         reportedLines.add(lineStart);
         const line = drawn.slice(lineStart).split("\n")[0] ?? "";
         problems.push(
-          `node "${line.trim()}" has an unquoted label; quote it so the pins can read it`,
+          `node "${line.trim()}" has an unquoted label\n  quote it so the pins can read it`,
         );
       }
       continue;
@@ -458,7 +458,7 @@ function codeProblems(
   for (const symbol of segment.symbols) {
     if (!SYMBOL_TOKEN.test(symbol)) {
       problems.push(
-        `"${label}": "${symbol}" is neither a symbol nor a path; after a path, a label lists only exported symbols`,
+        `"${label}": "${symbol}" is neither a symbol nor a path\n  after a path, a label lists only exported symbols`,
       );
       continue;
     }
@@ -485,7 +485,7 @@ export function labelProblems(
     if ("caption" in segment) {
       if (segment.caption.includes("/") || segment.caption.includes("()")) {
         problems.push(
-          `"${label}": "${segment.caption.trim()}" looks like code but reads as a caption; a code segment starts with a path under ${pathRoots.join(", ")}`,
+          `"${label}": "${segment.caption.trim()}" looks like code but reads as a caption\n  a code segment starts with a path under ${pathRoots.join(", ")}`,
         );
       }
       continue;
@@ -539,7 +539,7 @@ function resolveLink(
   if (/^[a-z]+:\/\//.test(target)) {
     if (options.repoUrl === undefined) {
       return {
-        problem: `"${link}" is an absolute link; pass --repo-url <prefix> so it can be resolved`,
+        problem: `"${link}" is an absolute link\n  pass --repo-url <prefix> so it can be resolved`,
       };
     }
     if (!target.startsWith(options.repoUrl)) {
@@ -689,12 +689,12 @@ if (import.meta.main) {
     const counts = conceptCounts(markdown);
     if (options.expectDiagrams !== undefined && counts.diagrams !== options.expectDiagrams) {
       problems.push(
-        `expected ${options.expectDiagrams} concept diagrams, found ${counts.diagrams}; change --expect-diagrams only when a diagram was added or removed on purpose`,
+        `expected ${options.expectDiagrams} concept diagrams, found ${counts.diagrams}\n  change --expect-diagrams only when a diagram was added or removed on purpose`,
       );
     }
     if (counts.demonstrations !== counts.diagrams) {
       problems.push(
-        `${counts.diagrams} concept diagrams but ${counts.demonstrations} "${DEMONSTRATED}" lines; one line per diagram`,
+        `${counts.diagrams} concept diagrams but ${counts.demonstrations} "${DEMONSTRATED}" lines\n  one line per diagram`,
       );
     }
     if (problems.length > 0) {

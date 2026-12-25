@@ -35,7 +35,7 @@ const USAGE = [
   "  --mermaid        print the module map instead of linting",
   "  --help, -h       as the first argument",
   "prints: ok: imports under <roots> match <declaration>",
-  "        a problem per line, then refused: <n> problems",
+  "        a problem per line, any detail under it, then refused: <n> problems",
   "exits:  0  the tree matches the declaration",
   "        1  problems: forbidden or stale edges, a file in no layer, a missing or unslashed path",
   "        2  usage, or an unreadable graph or declaration",
@@ -234,6 +234,15 @@ const { DEFAULT_CONFIG, layerOf, readArchitecture, renderArchitectureMermaid } =
 const { isFile, pathLabel, statIfPresent, toPosix } = await import("./paths.mts");
 const { importSpecifiers, resolveImport, SOURCE_EXTENSIONS } = await import("./sources.mts");
 
+interface Edge {
+  from: string;
+  to: string;
+}
+
+interface DrawnEdge extends Edge {
+  sites: string[];
+}
+
 /** The top-level directories the layers live in, so a file beside them outside every layer is seen. */
 function scanRoots(arch: Architecture): string[] {
   const roots = new Set<string>();
@@ -256,7 +265,7 @@ function layerPathProblems(root: string, arch: Architecture): string[] {
       } else if (!path.endsWith("/") && stat.isDirectory()) {
         // Without the slash no scan root reaches the directory, and the layer would lint as empty.
         problems.push(
-          `layer ${layer} names ${path}, a directory; write it as ${path}/ so its files are scanned`,
+          `layer ${layer} names ${path}, a directory\n  write it as ${path}/ so its files are scanned`,
         );
       }
     }
@@ -285,26 +294,45 @@ function sourceFiles(root: string, arch: Architecture): string[] {
   return files.sort();
 }
 
+function edgeName(edge: Edge): string {
+  return `from ${edge.from} to ${edge.to}`;
+}
+
+/** The pair as JSON: two layer names cannot run together into another pair's key. */
+function edgeKey(edge: Edge): string {
+  return JSON.stringify([edge.from, edge.to]);
+}
+
+/** By the name the problems print, then by the pair, so two edges that print alike keep one order. */
+function byName(a: Edge, b: Edge): number {
+  const [x, y] = [edgeName(a), edgeName(b)];
+  if (x !== y) return x < y ? -1 : 1;
+  const [p, q] = [edgeKey(a), edgeKey(b)];
+  if (p === q) return 0;
+  return p < q ? -1 : 1;
+}
+
 function edgeProblems(
   arch: Architecture,
-  drawn: ReadonlyMap<string, string[]>,
+  drawn: ReadonlyMap<string, DrawnEdge>,
   configLabel: string,
 ): string[] {
-  const declared = new Set(
-    Object.entries(arch.edges).flatMap(([from, targets]) =>
-      targets.map((to) => `${from} -> ${to}`),
-    ),
-  );
-  const problems: string[] = [];
-  for (const [key, sites] of [...drawn].sort()) {
-    if (!declared.has(key)) {
-      problems.push(`forbidden import ${key}: ${sites.join(", ")}; move it or declare the edge`);
-    }
+  // An allowance written twice is one edge, so it is one finding when stale.
+  const declared = new Map<string, Edge>();
+  for (const [from, targets] of Object.entries(arch.edges)) {
+    for (const to of targets) declared.set(edgeKey({ from, to }), { from, to });
   }
-  for (const key of [...declared].sort()) {
-    if (!drawn.has(key)) {
-      problems.push(`stale allowance ${key}: no file draws it; remove it from ${configLabel}`);
-    }
+  const problems: string[] = [];
+  for (const edge of [...drawn.values()].sort(byName)) {
+    if (declared.has(edgeKey(edge))) continue;
+    const detail = [...edge.sites, "move it or declare the edge"].map((line) => `  ${line}`);
+    problems.push([`forbidden import ${edgeName(edge)}`, ...detail].join("\n"));
+  }
+  for (const edge of [...declared.values()].sort(byName)) {
+    if (drawn.has(edgeKey(edge))) continue;
+    problems.push(
+      `stale allowance ${edgeName(edge)}: no file draws it\n  remove it from ${configLabel}`,
+    );
   }
   return problems;
 }
@@ -319,7 +347,7 @@ export function lintArchitecture(
   configLabel = DEFAULT_CONFIG,
 ): string[] {
   const problems = layerPathProblems(root, arch);
-  const drawn = new Map<string, string[]>();
+  const drawn = new Map<string, DrawnEdge>();
   for (const file of sourceFiles(root, arch)) {
     const from = layerOf(arch, file);
     if (from === undefined) {
@@ -331,10 +359,11 @@ export function lintArchitecture(
       const target = toPosix(relative(root, resolveImport(absolute, specifier)));
       const to = layerOf(arch, target);
       if (to === undefined) {
-        problems.push(`${target} (imported by ${file}) belongs to no layer in ${configLabel}`);
+        problems.push(`${target} belongs to no layer in ${configLabel}\n  imported by ${file}`);
       } else if (to !== from) {
-        const key = `${from} -> ${to}`;
-        drawn.set(key, [...(drawn.get(key) ?? []), `${file} -> ${target}`]);
+        const edge = drawn.get(edgeKey({ from, to })) ?? { from, to, sites: [] };
+        edge.sites.push(`${file} imports ${target}`);
+        drawn.set(edgeKey(edge), edge);
       }
     }
   }

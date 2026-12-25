@@ -34,7 +34,7 @@ The session goes back to work. Minutes later the gate finishes, and this arrives
   from-name="github-events" from-mode="bypass">
 PR owner/repo#12: CI green on 1a2b3c4: 3 workflows
 https://github.com/owner/repo/pull/12/checks
-automated notice from github-events; no reply needed
+automated notice from github-events, no reply needed
 </cross-session-message>
 ```
 
@@ -91,7 +91,7 @@ A PR's first sighting:
 
 ## Events
 
-Each message holds one poll's events, each with a URL, and the closing line `automated notice from github-events; no reply needed`. Never reply to it.
+Each message holds one poll's events, each with a URL, and the closing line `automated notice from github-events, no reply needed`. Never reply to it.
 
 Every text is structure: who, where, how many, which state, which SHA. Nothing a comment, a review, or a build log said is in a message. The URL is where to read it. A text is one line, with a list under it indented: the failed jobs of a red, the bystanders of a green.
 

@@ -147,7 +147,7 @@ const USAGE = {
     "  --mermaid        print the module map instead of linting",
     "  --help, -h       as the first argument",
     "prints: ok: imports under <roots> match <declaration>",
-    "        a problem per line, then refused: <n> problems",
+    "        a problem per line, any detail under it, then refused: <n> problems",
     "exits:  0  the tree matches the declaration",
     "        1  problems: forbidden or stale edges, a file in no layer, a missing or unslashed path",
     "        2  usage, or an unreadable graph or declaration",
@@ -178,7 +178,7 @@ const USAGE = {
     "  --expect-diagrams <n>  the number of concept diagrams the page must carry",
     "  --help, -h             as the first argument",
     "prints: ok: <page> names real code, with the concept diagram count under it",
-    "        a problem per line, then refused: <n> problems in <page>",
+    "        a problem per line, any remedy under it, then refused: <n> problems in <page>",
     "exits:  0  the page names real code",
     "        1  problems",
     "        2  usage, or an unreadable page",
@@ -231,12 +231,17 @@ describe("architecture/lint.mts", () => {
     [
       "a forbidden import names both files",
       CONFIG.replace("engine: [types]", "engine: []"),
-      "forbidden import engine -> types: src/engine/run.ts -> src/types.ts; move it or declare the edge",
+      "forbidden import from engine to types\n  src/engine/run.ts imports src/types.ts\n  move it or declare the edge",
     ],
     [
       "a stale allowance names the edge",
       `${CONFIG}  types: [engine]\n`,
-      "stale allowance types -> engine: no file draws it; remove it from architecture.yml",
+      "stale allowance from types to engine: no file draws it\n  remove it from architecture.yml",
+    ],
+    [
+      "an allowance written twice is one edge, so one stale finding",
+      `${CONFIG}  types: [engine, engine]\n`,
+      "stale allowance from types to engine: no file draws it\n  remove it from architecture.yml",
     ],
     [
       "a file outside every layer is reported, not dropped",
@@ -265,8 +270,107 @@ describe("architecture/lint.mts", () => {
       status: 1,
       stdout: "",
       stderr:
-        "stale allowance engine -> types: no file draws it; remove it from architecture.yml\nrefused: 1 problem\n",
+        "stale allowance from engine to types: no file draws it\n  remove it from architecture.yml\nrefused: 1 problem\n",
     });
+  });
+
+  test("an import into a file outside every layer names the importer under the problem", () => {
+    const root = variant("import-into-unowned", {
+      "architecture.yml": CONFIG.replace("  types: [src/types.ts]\n", "").replace(
+        "  engine: [types]\n",
+        "",
+      ),
+    });
+    expect(run(ARCH_LINT, [], root)).toEqual({
+      status: 1,
+      stdout: "",
+      stderr: [
+        "src/types.ts belongs to no layer in architecture.yml",
+        "  imported by src/engine/run.ts",
+        "src/types.ts belongs to no layer in architecture.yml",
+        "refused: 2 problems",
+        "",
+      ].join("\n"),
+    });
+  });
+
+  test("two edges whose layer names run together are told apart, so neither cancels the other", () => {
+    const root = variant("edge-names-run-together", {
+      "architecture.yml": [
+        "layers:",
+        "  a to b: [src/engine/]",
+        "  c: [src/types.ts]",
+        "  a: [src/main.ts]",
+        "  b to c: [src/other.ts]",
+        "exclude:",
+        '  - "src/**/*.test.ts"',
+        '  - "src/**/mock.ts"',
+        "edges:",
+        "  a: [a to b, b to c]",
+        "",
+      ].join("\n"),
+      "src/other.ts": "export const other = 1;\n",
+    });
+    expect(run(ARCH_LINT, [], root)).toEqual({
+      status: 1,
+      stdout: "",
+      stderr: [
+        "forbidden import from a to b to c",
+        "  src/engine/run.ts imports src/types.ts",
+        "  move it or declare the edge",
+        "stale allowance from a to b to c: no file draws it",
+        "  remove it from architecture.yml",
+        "refused: 2 problems",
+        "",
+      ].join("\n"),
+    });
+  });
+
+  test("two forbidden edges that print alike keep one order, whichever file is read first", () => {
+    const root = variant("edges-print-alike", {
+      "architecture.yml": [
+        "layers:",
+        "  a to b: [src/engine/]",
+        "  c: [src/types.ts]",
+        "  a: [src/app.ts, src/main.ts]",
+        "  b to c: [src/other.ts]",
+        "exclude:",
+        '  - "src/**/*.test.ts"',
+        '  - "src/**/mock.ts"',
+        "edges:",
+        "  a: [a to b]",
+        "",
+      ].join("\n"),
+      "src/app.ts": 'import { other } from "./other.ts";\nvoid other;\n',
+      "src/other.ts": "export const other = 1;\n",
+    });
+    // src/app.ts is read before src/engine/run.ts, so the pair order, not the read order, puts
+    // the engine edge first.
+    expect(run(ARCH_LINT, [], root)).toEqual({
+      status: 1,
+      stdout: "",
+      stderr: [
+        "forbidden import from a to b to c",
+        "  src/engine/run.ts imports src/types.ts",
+        "  move it or declare the edge",
+        "forbidden import from a to b to c",
+        "  src/app.ts imports src/other.ts",
+        "  move it or declare the edge",
+        "refused: 2 problems",
+        "",
+      ].join("\n"),
+    });
+  });
+
+  test("an import that resolves to no file is a broken block naming what was tried", () => {
+    const root = variant("unresolved-import", {
+      "src/main.ts": 'import { x } from "./nowhere.ts";\nvoid x;\n',
+    });
+    const out = run(ARCH_LINT, [], root);
+    expect([out.status, out.stdout]).toEqual([2, ""]);
+    expect(out.stderr).toMatch(
+      /^broken: (.+)\/src\/main\.ts imports "\.\/nowhere\.ts", which resolves to no file\n {2}tried \1\/src\/nowhere with \.ts, \.tsx, \.mts, \.cts, \.js, \.jsx, \.mjs, \.cjs\n {2}tried \1\/src\/nowhere\.ts\/index with the same\nnext: fix the specifier, or add the file it names\n$/,
+    );
   });
 
   test("exclude drops a file as a SOURCE only: an import INTO an excluded file is still an edge", () => {
@@ -278,7 +382,10 @@ describe("architecture/lint.mts", () => {
       status: 1,
       stdout: "",
       stderr: [
-        "forbidden import main -> engine: src/main.ts -> src/engine/run.ts, src/main.ts -> src/engine/mock.ts; move it or declare the edge",
+        "forbidden import from main to engine",
+        "  src/main.ts imports src/engine/run.ts",
+        "  src/main.ts imports src/engine/mock.ts",
+        "  move it or declare the edge",
         "refused: 1 problem",
         "",
       ].join("\n"),
@@ -293,7 +400,7 @@ describe("architecture/lint.mts", () => {
       status: 2,
       stdout: "",
       stderr:
-        "broken: src/engine/dyn.ts:3 loads a module through a computed specifier, which the import graph cannot follow; use a string literal\n",
+        "broken: src/engine/dyn.ts:3 loads a module through a computed specifier\n  the import graph cannot follow it\nnext: use a string literal\n",
     });
   });
 
@@ -312,12 +419,12 @@ describe("architecture/lint.mts", () => {
     [
       "a directory nested inside another layer's directory",
       CONFIG.replace("layers:\n", "layers:\n  all: [src/]\n"),
-      "layers all and main overlap on src/main.ts; a file has one owner",
+      "layers all and main overlap on src/main.ts\nnext: keep src/main.ts under one layer",
     ],
     [
       "the same path in two layers",
       CONFIG.replace("types: [src/types.ts]", "types: [src/types.ts, src/main.ts]"),
-      "layers main and types overlap on src/main.ts; a file has one owner",
+      "layers main and types overlap on src/main.ts\nnext: keep src/main.ts under one layer",
     ],
   ])("overlapping layers are a declaration error: %s (exit 2)", (name, config, message) => {
     const root = variant(name.replace(/\W+/g, "-"), { "architecture.yml": config });
@@ -405,7 +512,7 @@ describe("importSpecifiers", () => {
   ])("throws on %s rather than dropping the edge", (_case, text) => {
     expect(() => importSpecifiers(text, "x.ts")).toThrow(
       new Error(
-        "x.ts:2 loads a module through a computed specifier, which the import graph cannot follow; use a string literal",
+        "x.ts:2 loads a module through a computed specifier\n  the import graph cannot follow it\nnext: use a string literal",
       ),
     );
   });
@@ -1344,7 +1451,7 @@ describe("architecture/check-page.mts", () => {
     expect(check(quotedMarker, ["--expect-diagrams", "1"])).toEqual(
       failing([
         'line 7: the diagram has no "Demonstrated by:" line before the next heading',
-        '1 concept diagrams but 0 "Demonstrated by:" lines; one line per diagram',
+        '1 concept diagrams but 0 "Demonstrated by:" lines\n  one line per diagram',
       ]),
     );
   });
@@ -1442,7 +1549,7 @@ describe("architecture/check-page.mts", () => {
     const line = '  a["src/engine/run.ts run()"] -->|run()| b[src/engine/run.ts run()]';
     const markdown = `# T\n\n\`\`\`mermaid\nflowchart LR\n${line}\n\`\`\`\n\n${demo}\n`;
     expect(check(markdown)).toEqual(
-      failing([`node "${line.trim()}" has an unquoted label; quote it so the pins can read it`]),
+      failing([`node "${line.trim()}" has an unquoted label\n  quote it so the pins can read it`]),
     );
   });
 
@@ -1469,7 +1576,7 @@ describe("architecture/check-page.mts", () => {
       failing([
         '"src/engine/nowhere.ts": src/engine/nowhere.ts does not exist',
         'line 3: the diagram has no "Demonstrated by:" line before the next heading',
-        '1 concept diagrams but 0 "Demonstrated by:" lines; one line per diagram',
+        '1 concept diagrams but 0 "Demonstrated by:" lines\n  one line per diagram',
       ]),
     );
   });
@@ -1509,15 +1616,15 @@ describe("architecture/check-page.mts", () => {
       "a token that is neither symbol nor path",
       "src/engine/run.ts run(); newName()",
       [
-        '"src/engine/run.ts run(); newName()": "run();" is neither a symbol nor a path; after a path, a label lists only exported symbols',
+        '"src/engine/run.ts run(); newName()": "run();" is neither a symbol nor a path\n  after a path, a label lists only exported symbols',
       ],
     ],
     [
       "a mistyped directory hiding as a caption",
       "srcc/engine/run.ts<br>run()",
       [
-        '"srcc/engine/run.ts<br>run()": "srcc/engine/run.ts" looks like code but reads as a caption; a code segment starts with a path under docs, src, test',
-        '"srcc/engine/run.ts<br>run()": "run()" looks like code but reads as a caption; a code segment starts with a path under docs, src, test',
+        '"srcc/engine/run.ts<br>run()": "srcc/engine/run.ts" looks like code but reads as a caption\n  a code segment starts with a path under docs, src, test',
+        '"srcc/engine/run.ts<br>run()": "run()" looks like code but reads as a caption\n  a code segment starts with a path under docs, src, test',
       ],
     ],
   ])("rejects %s", (_case, label, problems) => {
@@ -1528,7 +1635,7 @@ describe("architecture/check-page.mts", () => {
     const markdown = `# T\n\n\`\`\`mermaid\nflowchart LR\n  a[src/engine/run.ts run()]\n\`\`\`\n\n${demo}\n`;
     expect(check(markdown)).toEqual(
       failing([
-        'node "a[src/engine/run.ts run()]" has an unquoted label; quote it so the pins can read it',
+        'node "a[src/engine/run.ts run()]" has an unquoted label\n  quote it so the pins can read it',
       ]),
     );
   });
@@ -1537,7 +1644,7 @@ describe("architecture/check-page.mts", () => {
     expect(check(page("src/engine/run.ts", "Some prose."))).toEqual(
       failing([
         'line 3: the diagram has no "Demonstrated by:" line before the next heading',
-        '1 concept diagrams but 0 "Demonstrated by:" lines; one line per diagram',
+        '1 concept diagrams but 0 "Demonstrated by:" lines\n  one line per diagram',
       ]),
     );
   });
@@ -1566,7 +1673,7 @@ describe("architecture/check-page.mts", () => {
       `Demonstrated by: [x](${REPO_URL}test/engine/run.test.ts).`,
       [],
       [
-        `line 3: "${REPO_URL}test/engine/run.test.ts" is an absolute link; pass --repo-url <prefix> so it can be resolved`,
+        `line 3: "${REPO_URL}test/engine/run.test.ts" is an absolute link\n  pass --repo-url <prefix> so it can be resolved`,
       ],
     ],
     [
@@ -1588,7 +1695,7 @@ describe("architecture/check-page.mts", () => {
   test("a wrong --expect-diagrams count fails naming both numbers", () => {
     expect(check(page("src/engine/run.ts"), ["--expect-diagrams", "2"])).toEqual(
       failing([
-        "expected 2 concept diagrams, found 1; change --expect-diagrams only when a diagram was added or removed on purpose",
+        "expected 2 concept diagrams, found 1\n  change --expect-diagrams only when a diagram was added or removed on purpose",
       ]),
     );
   });
@@ -1694,7 +1801,7 @@ describe("second Copilot round on the moved scripts", () => {
     });
     const out = run(ARCH_LINT, [], root);
     expect(out.status).toBe(1);
-    expect(out.stderr).toContain("forbidden import app -> lib: main.ts -> src/lib.ts");
+    expect(out.stderr).toContain("forbidden import from app to lib\n  main.ts imports src/lib.ts");
   });
 
   test("a demonstration link with a title resolves to its destination, not to the title", () => {
@@ -1725,7 +1832,9 @@ describe("third Copilot round on the moved scripts", () => {
     const root = variant("module-require", { "src/main.ts": 'module.require("./types.ts");\n' });
     const out = run(ARCH_LINT, [], root);
     expect(out.status).toBe(1);
-    expect(out.stderr).toContain("forbidden import main -> types: src/main.ts -> src/types.ts");
+    expect(out.stderr).toContain(
+      "forbidden import from main to types\n  src/main.ts imports src/types.ts",
+    );
   });
 
   test("a tilde-fenced diagram is a diagram: its missing path is reported and it is counted", () => {
@@ -1775,7 +1884,7 @@ describe("fourth Copilot round on the moved scripts", () => {
     const out = run(ARCH_LINT, [], root);
     expect(out.status).toBe(1);
     expect(out.stderr).toContain(
-      "layer engine names src/engine, a directory; write it as src/engine/",
+      "layer engine names src/engine, a directory\n  write it as src/engine/ so its files are scanned",
     );
   });
 
@@ -1862,7 +1971,9 @@ describe("seventh Copilot round on the moved scripts", () => {
     });
     const out = run(ARCH_LINT, [], root);
     expect(out.status).toBe(2);
-    expect(out.stderr).toContain("layer shared names ../shared/, which leaves the repository");
+    expect(out.stderr).toContain(
+      "layer shared names ../shared/, which leaves the repository\nnext: write it relative to the repository root",
+    );
   });
 });
 
@@ -1907,7 +2018,9 @@ describe("ninth Copilot round on the moved scripts", () => {
     });
     const out = run(ARCH_LINT, [], root);
     expect(out.status).toBe(2);
-    expect(out.stderr).toContain("layer main names ./src/main.ts; write it without the . segment");
+    expect(out.stderr).toContain(
+      "layer main names ./src/main.ts\nnext: write it without the . segment",
+    );
   });
 
   test("a fence inside a block quote, and a four-space-indented fence-like line inside a fence, are both quoted text", () => {

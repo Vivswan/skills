@@ -61,12 +61,14 @@ function requireRelativePaths(arch: Architecture, label: string): void {
     for (const path of paths) {
       if (path.startsWith("/") || path.split("/").includes("..")) {
         throw new Error(
-          `${label}: layer ${layer} names ${path}, which leaves the repository; paths are repository-relative`,
+          `${label}: layer ${layer} names ${path}, which leaves the repository\nnext: write it relative to the repository root`,
         );
       }
       // The scanner emits src/main.ts, never ./src/main.ts, so a dot segment could own nothing.
       if (path.split("/").includes(".")) {
-        throw new Error(`${label}: layer ${layer} names ${path}; write it without the . segment`);
+        throw new Error(
+          `${label}: layer ${layer} names ${path}\nnext: write it without the . segment`,
+        );
       }
     }
   }
@@ -86,7 +88,7 @@ function requireOneOwner(arch: Architecture, label: string): void {
       if (a.layer === b.layer || !overlaps(a.path, b.path)) continue;
       const inner = a.path.length >= b.path.length ? a.path : b.path;
       throw new Error(
-        `${label}: layers ${a.layer} and ${b.layer} overlap on ${inner}; a file has one owner`,
+        `${label}: layers ${a.layer} and ${b.layer} overlap on ${inner}\nnext: keep ${inner} under one layer`,
       );
     }
   }

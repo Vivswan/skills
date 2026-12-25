@@ -2072,7 +2072,9 @@ describe("fleet-events.mts", () => {
         },
       ],
     ];
-    const startsOver = () => s.log().split("the target starts over").length - 1;
+    const startedOver =
+      ": the saved state is in no shape this daemon writes, so the target starts over";
+    const startsOver = () => s.log().split(startedOver).length - 1;
     for (const [index, [reason, reshape]] of reshapes.entries()) {
       rewriteState(s, reshape);
       // The restart's own poll is the first again; this one is the second.
@@ -2092,6 +2094,17 @@ describe("fleet-events.mts", () => {
     expect(startsOver()).toBe(reshapes.length);
     expect(persistedTarget(s).polls).toBe(4);
     expect(rows(s)).toHaveLength(3);
+    s.stop({ inbox: box.path });
+
+    // A saved target that fails even the configuration's shape is a failed poll, and the log says so.
+    rewriteState(s, (target) => {
+      delete (target as unknown as Record<string, unknown>).sessionFile;
+    });
+    await s.start({ inbox: box.path });
+    expect(polled(s, box.path)).toBe(0);
+    expect(s.log()).toMatch(
+      /poll failed, 1 in a row: .+: the saved target names nothing to watch, so watch it again\n/,
+    );
     s.stop({ inbox: box.path });
   }, 60000);
 

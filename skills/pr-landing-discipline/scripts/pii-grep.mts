@@ -1579,7 +1579,7 @@ function main(argv: readonly string[]): number {
   const hits = scan(reading.sources, needles);
 
   for (const hit of hits) {
-    const form = hit.form === "UTF-8" ? "" : ` (${shown(hit.needle)} in ${hit.form} bytes)`;
+    const form = hit.form === "UTF-8" ? "" : `, ${shown(hit.needle)} in ${hit.form} bytes`;
     const at = hit.form === "UTF-8" && hit.at !== undefined ? `:${quoted(hit.at)}` : "";
     console.log(`${hit.where}${at}:${hit.n}: ${shown(hit.text)}${form}`);
   }

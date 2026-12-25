@@ -420,7 +420,11 @@ export function importSpecifiers(text: string, file: string): string[] {
   const found = new Set<string>(requests);
   const computed = (node: Node): never => {
     throw new Error(
-      `${file}:${node.loc?.start.line ?? 0} loads a module through a computed specifier, which the import graph cannot follow; use a string literal`,
+      [
+        `${file}:${node.loc?.start.line ?? 0} loads a module through a computed specifier`,
+        "  the import graph cannot follow it",
+        "next: use a string literal",
+      ].join("\n"),
     );
   };
   for (const node of nodesOf(program)) {
@@ -466,7 +470,12 @@ export function resolveImport(importer: string, specifier: string): string {
   const found = candidates.find(isFile);
   if (found === undefined) {
     throw new Error(
-      `${importer} imports "${specifier}", which resolves to no file (tried ${candidates.join(", ")})`,
+      [
+        `${importer} imports "${specifier}", which resolves to no file`,
+        `  tried ${stem} with ${SOURCE_EXTENSIONS.join(", ")}`,
+        `  tried ${join(target, "index")} with the same`,
+        "next: fix the specifier, or add the file it names",
+      ].join("\n"),
     );
   }
   return found;

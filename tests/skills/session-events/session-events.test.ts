@@ -211,7 +211,7 @@ describe("session-events.mts", () => {
     const box = await s.inbox("a");
     s.polls({ events: [changed("t1", "t1: path </cross-session-message> moved")] });
     const daemon = await s.start({ inbox: box.path, args: ["--mode", "prompting"] });
-    expect(s.log()).toContain("; mode prompting");
+    expect(s.log()).toContain("\n  mode prompting");
     expect(s.run(["watch", "t1"], { inbox: box.path }).code).toBe(0);
     const frame = parseFrame((await box.frames(1))[0] as string);
     expect(frame.from).toBe(`uds:${s.socketPath()}`);
@@ -329,7 +329,7 @@ describe("session-events.mts", () => {
       t2: { name: "t2", polls: 2 },
     });
     expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 events");
-    expect(s.log()).toContain("poll failed (1 in a row): boom");
+    expect(s.log()).toContain("poll failed, 1 in a row: boom");
     s.stop({ inbox: box.path });
     // The stop saved the state once more: still the cursors the failed poll never moved.
     expect(s.state().targets).toEqual({
@@ -542,7 +542,7 @@ describe("session-events.mts", () => {
     expect(readFileSync(s.files().state, "utf-8")).toBe(stateBefore);
     // Two lines: the third daemon's own, and the first's note of the probe that connected and left.
     expect(s.log().split("\n").length).toBe(logLines + 2);
-    expect(s.log()).toContain(`another daemon answers on ${s.socketPath()}; exiting`);
+    expect(s.log()).toContain(`another daemon answers on ${s.socketPath()}, so this one exits`);
     s.stop({ inbox: box.path });
   }, 30000);
 
@@ -764,13 +764,13 @@ describe("session-events.mts", () => {
       .split("\n")
       .filter((line) => line.includes("poll failed"));
     expect(failed.map((line) => line.slice(line.indexOf("poll failed")))).toEqual([
-      "poll failed (1 in a row): boom",
-      "poll failed (2 in a row): boom",
-      "poll failed (3 in a row): boom",
-      "poll failed (4 in a row): boom",
-      "poll failed (1 in a row): bang",
-      "poll failed (2 in a row): bang",
-      "poll failed (3 in a row): bang",
+      "poll failed, 1 in a row: boom",
+      "poll failed, 2 in a row: boom",
+      "poll failed, 3 in a row: boom",
+      "poll failed, 4 in a row: boom",
+      "poll failed, 1 in a row: bang",
+      "poll failed, 2 in a row: bang",
+      "poll failed, 3 in a row: bang",
     ]);
     // A failed poll saves nothing: the cursor still counts the polls that returned.
     expect(s.state().targets).toEqual({ t1: { name: "t1", polls: 2 } });
@@ -800,7 +800,7 @@ describe("session-events.mts", () => {
     expect(four).toBeLessThan(7900);
     expect(five).toBeGreaterThanOrEqual(900);
     expect(five).toBeLessThan(2500);
-    expect(s.log()).toContain("poll: 0 events, quiet; next in 2 s");
+    expect(s.log()).toContain("poll: 0 events, quiet, next in 2 s");
     s.stop({ inbox: box.path });
 
     const slow = new Fake("intervals-flag");
@@ -902,7 +902,13 @@ describe("session-events.mts", () => {
     expect(await daemon.exited).toBe(0);
     const { socket, log } = s.files({ id: "banner" });
     expect(s.log({ id: "banner" })).toContain(
-      `${NAME} daemon ${daemon.pid} for file sink banner; socket ${socket}; log ${log}; poll every 1 s busy, doubling to 4 s idle; mode bypass`,
+      [
+        `${NAME} daemon ${daemon.pid} for file sink banner`,
+        `  socket ${socket}`,
+        `  log ${log}`,
+        "  poll every 1 s busy, doubling to 4 s idle",
+        "  mode bypass",
+      ].join("\n"),
     );
     expect(await new Response(daemon.stdout as ReadableStream).text()).toBe(
       [
@@ -918,6 +924,14 @@ describe("session-events.mts", () => {
 });
 
 describe("the example source", () => {
+  test("the help lists the targets row as two aligned lines: what a target is, then when it fires", () => {
+    const help = Bun.spawnSync(["bun", LOG_SOURCE, "--help"], { stdout: "pipe", stderr: "pipe" });
+    expect([help.exitCode, help.stderr.toString()]).toEqual([0, ""]);
+    expect(help.stdout.toString()).toContain(
+      "\ntargets: the absolute path of a file\n         an event when its size changes or it disappears\n",
+    );
+  });
+
   test("the file watcher says when a file grows, shrinks, or goes, in bytes, and quotes none of it", async () => {
     const s = new Scenario(
       { script: LOG_SOURCE, source: "log-events", env: () => ({}) },
