@@ -33,9 +33,6 @@ const SCRIPT = join(ROOT, "skills", "orchestrator-mode", "scripts", "fleet-event
 const PROGRAM: Program = { script: SCRIPT, source: "fleet-events", env: () => ({}) };
 const SOURCE = "fleet-events";
 const SESSION = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
-
-// The agent ids sort as named, so a listing reads them in the order the fixtures name them.
-
 const A = "a1b2c3d4e5f60718";
 const B = "b2c3d4e5f6071829";
 const C = "c3d4e5f607182930";
@@ -1016,6 +1013,7 @@ describe("fleet-events.mts", () => {
       "agent scout two: ended 7 min ago, no signal reached the lead",
       "agent scout-k: ended 1222 min ago, no signal reached the lead",
     ] as const;
+    // The rows follow id order: the daemon sorts the listing, and the ids A to K sort as named.
     expect(rows(s)).toEqual([
       ["note", "agent builder-a: ended 7 min ago, report received", fileUrl(pathA)],
       ["note", "agent builder-b: stopped by the lead", fileUrl(pathB)],
