@@ -1,55 +1,60 @@
 // The judgments retire-branch.mts prints: landed by ancestry, by three-way
 // merge, or by squash, or pushed to the branch's remote ref; which worktree holds
 // the branch and whether it may go; and the re-checks before the destructive phase.
-// Every reading comes from read.mts.
+// Every reading comes from read.mts and its siblings: refs, landing, worktrees, capture, writers.
 
 import { sep } from "node:path";
+import { captureWorktree, STATUS } from "./capture.mts";
 import {
-  type Anchor,
-  broken,
-  captureWorktree,
-  closing,
   descends,
-  type Exit,
-  emit,
-  exitWith,
-  fetchRemoteBranch,
-  git,
-  gitOrBroken,
-  holdsBranch,
   isContainedIn,
-  listRefs,
-  listWorktrees,
-  liveWriters,
   MERGE_COULD_NOT_RUN,
   type MergeResult,
   mergeBaseOf,
   mergeInto,
   NAME_ONLY_DIFF,
-  operationFiles,
-  PRUNE_NEXT,
-  type PrivateRef,
   patchIdOf,
   patchIdsSince,
+  SQUASH_COULD_NOT_RUN,
+  treeOf,
+} from "./landing.mts";
+import {
+  broken,
+  closing,
+  type Exit,
+  emit,
+  exitWith,
+  git,
+  gitOrBroken,
   physicalPath,
   plural,
-  type RefListing,
   type RemoteBranch,
+  short,
+  splitBytes,
+  sublist,
+  unterminated,
+} from "./read.mts";
+import {
+  type Anchor,
+  fetchRemoteBranch,
   refsContaining,
   resolveRef,
   resolveRevision,
-  SQUASH_COULD_NOT_RUN,
-  STATUS,
-  short,
-  splitBytes,
   stashesOnBranch,
-  sublist,
+} from "./refs.mts";
+import {
+  holdsBranch,
+  listRefs,
+  listWorktrees,
+  operationFiles,
+  PRUNE_NEXT,
+  type PrivateRef,
+  type RefListing,
   tagObjectAnchors,
-  treeOf,
   unmeasurable,
-  unterminated,
   type Worktree,
-} from "./read.mts";
+} from "./worktrees.mts";
+import { liveWriters } from "./writers.mts";
 
 const EXIT_REFUSED = 1;
 

@@ -8,6 +8,7 @@
 
 import { isAbsolute, sep } from "node:path";
 import { parseArgs } from "node:util";
+import { REMOVE_SAFETY } from "./retire/capture.mts";
 import {
   cleanVerdict,
   containment,
@@ -23,40 +24,43 @@ import {
   step,
   UNLANDED_NEXT,
 } from "./retire/judge.mts";
+import { isShallow } from "./retire/landing.mts";
 import {
   armTeardown,
   type Block,
   broken,
-  COMMIT_ID,
   closing,
   emit,
   exitWith,
   FETCH_TIMEOUT_MS,
-  fetchRemoteBranch,
   git,
-  holdsBranch,
-  isShallow,
-  listWorktrees,
   NOT_UTF8,
   type Options,
-  PRUNE_POINTER,
   type Proof,
   physicalPath,
-  pushRemoteOf,
-  REMOVE_SAFETY,
   type RemoteBranch,
+  runTeardown,
+  short,
+  sublist,
+  type Target,
+} from "./retire/read.mts";
+import {
+  COMMIT_ID,
+  fetchRemoteBranch,
+  pushRemoteOf,
   refsContaining,
   resolveCommit,
   resolveRef,
   resolveRevisionCommit,
-  runTeardown,
-  short,
   stashesOnBranch,
-  sublist,
-  type Target,
+} from "./retire/refs.mts";
+import {
+  holdsBranch,
+  listWorktrees,
+  PRUNE_POINTER,
   type Worktree,
   ZERO_HEAD,
-} from "./retire/read.mts";
+} from "./retire/worktrees.mts";
 
 const EXIT_USAGE = 2;
 

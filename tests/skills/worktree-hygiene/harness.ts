@@ -15,6 +15,11 @@ export const SCRIPT = join(ROOT, "skills", "worktree-hygiene", "scripts", "retir
 export const MODULES = [
   SCRIPT,
   join(dirname(SCRIPT), "retire", "read.mts"),
+  join(dirname(SCRIPT), "retire", "refs.mts"),
+  join(dirname(SCRIPT), "retire", "landing.mts"),
+  join(dirname(SCRIPT), "retire", "worktrees.mts"),
+  join(dirname(SCRIPT), "retire", "capture.mts"),
+  join(dirname(SCRIPT), "retire", "writers.mts"),
   join(dirname(SCRIPT), "retire", "judge.mts"),
 ];
 export const REAL_GIT = Bun.which("git") ?? "/usr/bin/git";
