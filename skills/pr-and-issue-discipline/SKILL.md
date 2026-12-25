@@ -22,6 +22,39 @@ What happens after the PR exists (draft flips, review rounds, the merge) is the 
 
 Open every PR as a DRAFT. From there the `/pr-landing-discipline` skill owns it: the draft flips, the babysit loop, who merges, and the gates before landing.
 
+## Someone Else's Repository Starts With a Hardened Fork
+
+A fork made for one PR starts with settings that serve a project, not a PR: Actions that one click enables for the fork's own pushes, under the upstream's workflow triggers, a wiki, projects, discussions, issues split from upstream's, Dependabot alerts for a copy you do not maintain. The PR's checks run in the upstream, under its rules.
+
+One command forks with the default branch only, switches each off, and reads each back. On a fork that exists it switches off what is still on, and `--all` does that for every fork of the account:
+
+```bash
+bun "<skill-dir>/scripts/fork-upstream.mts" octo-org/widgets
+```
+
+```text
+fork octo-org/widgets -> example-user/widgets: exists
+  actions: already off
+  issues: already off
+  wiki: on, switched off, read back off
+  projects: on, switched off, read back off
+  discussions: already off
+  dependabot alerts: already off
+  dependabot security updates: already off
+  pages: none
+HARDENED example-user/widgets
+```
+
+- **`--clone <dir>`** makes the upstream gh's default repository in the clone, so `gh pr create` there targets it.
+- **Pages** is reported and left alone, since a site on a fork was a choice. Its line carries the command that turns it off, and the exit stays 1 until it is.
+- **Dependabot alerts off** takes the dependency graph with it. A fork for a PR needs neither.
+- **Apps installed on all repositories** of the account reach every new fork at once (a deploy or a dependency bot). gh's own token cannot list them, so check the account's installations page once, and narrow each to selected repositories.
+- **Exit 3** when a write did not take on read-back, or a setting could not be read. Nothing is reported hardened on a write's own success line.
+
+`bun "<skill-dir>/scripts/fork-upstream.mts" --help` lists the flags and exit codes.
+
+From the clone, push the branch and open the PR against the upstream, with the body under the maintainers' convention the template check below selects. A workaround you add to your own repository meanwhile names the item as `owner/repo#12`, the form a later sweep of upstream reads.
+
 ## PR Bodies: Show the Change, Shaped to It
 
 Show the change rather than describe it. A PR body is text, so its picture is a fenced block: the flow and the real capture, each where the change moved it, and a diagram, table, or the contract's own shape where nothing runs. The reader skims the blocks and gets the change without reading a paragraph.
