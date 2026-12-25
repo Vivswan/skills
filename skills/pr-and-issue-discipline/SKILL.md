@@ -53,7 +53,7 @@ HARDENED example-user/widgets
 
 `bun "<skill-dir>/scripts/fork-upstream.mts" --help` lists the flags and exit codes.
 
-From the clone, push the branch and open the PR against the upstream, with the body under the maintainers' convention the template check below selects. A workaround you add to your own repository meanwhile names the item as `owner/repo#12`, the form a later sweep of upstream reads.
+From the clone, push the branch and open the PR against the upstream, with the body under the maintainers' convention the template check below selects. A workaround you add to your own repository meanwhile names the item as `owner/repo#12`, the form the `/upstream-sweep` skill's comment scan reads.
 
 ## PR Bodies: Show the Change, Shaped to It
 

@@ -1,0 +1,680 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { ROOT } from "../../../scripts/lib.mts";
+import { fakeGh, type PlannedCall } from "../../helpers/fake-gh";
+import { tempDirs } from "../../helpers/temp-dirs";
+
+// What would drift silently: which manifests the `repo` command reads and how it reads a pin from each
+// (an engine range, a lockfile's resolved version, a flake input's commit, an image tag, a platform
+// floor, a declared wrap), where each kind's latest comes from, the gap it reads, the patch gaps it
+// leaves out, and the comment scan's check of each item's state. The fixture repository is
+// hand-written; gh, bun's registry read, and PyPI's JSON API are stubbed, so nothing reaches the
+// network. The child is spawned without blocking, since the PyPI stub answers from this process's
+// event loop.
+
+const SCRIPT = join(ROOT, "skills", "upstream-sweep", "scripts", "upstream-sweep.mts");
+const RELEASE_FIELDS = "tagName,publishedAt,isPrerelease,isDraft";
+const NIXPKGS_LOCKED = "abc123def4567890abc123def4567890abc123de";
+
+const temps = tempDirs();
+
+const pypi = Bun.serve({
+  port: 0,
+  fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (path === "/pypi/requests/json") return Response.json({ info: { version: "2.33.0" } });
+    if (path === "/pypi/typing_extensions/json") {
+      return Response.json({ info: { version: "4.13.0" } });
+    }
+    if (path === "/pypi/nightly-thing/json")
+      return Response.json({ info: { version: "2.0.0rc1" } });
+    return new Response("not found", { status: 404 });
+  },
+});
+afterAll(() => pypi.stop(true));
+
+interface Run {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly calls: string[][];
+}
+
+/** A `bun` first on PATH that answers `info <package> version` itself and hands anything else to the real bun. */
+function fakeBun(dir: string): string {
+  const bin = join(dir, "bin");
+  mkdirSync(bin, { recursive: true });
+  const script = [
+    "#!/usr/bin/env bash",
+    'if [ "$1" = "info" ] && [ "$3" = "version" ]; then',
+    '  case "$2" in',
+    "    zod) echo 4.2.0 ;;",
+    "    yaml) echo 2.9.2 ;;",
+    "    next-thing) echo 2.0.0-beta.1 ;;",
+    '    *) echo "no such package: $2" >&2; exit 1 ;;',
+    "  esac",
+    "  exit 0",
+    "fi",
+    'exec "$REAL_BUN" "$@"',
+  ].join("\n");
+  writeFileSync(join(bin, "bun"), `${script}\n`, { mode: 0o755 });
+  chmodSync(join(bin, "bun"), 0o755);
+  return bin;
+}
+
+async function run(args: string[], plan: PlannedCall[]): Promise<Run> {
+  const dir = temps.dir("upstream-sweep-repo-");
+  const gh = fakeGh(dir, plan);
+  const bun = fakeBun(join(dir, "fake-bun"));
+  const proc = Bun.spawn([process.execPath, SCRIPT, ...args], {
+    env: {
+      ...process.env,
+      ...gh.env,
+      PATH: `${bun}:${gh.env.PATH}`,
+      REAL_BUN: process.execPath,
+      PYPI_URL: `http://127.0.0.1:${pypi.port}/pypi`,
+      TZ: "UTC",
+    },
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, status] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  return { status, stdout, stderr, calls: gh.calls() };
+}
+
+function expectConversation(result: Run, plan: PlannedCall[]): void {
+  expect(result.calls).toEqual(plan.map((call) => [...call.args]));
+}
+
+function squeezed(text: string): string {
+  return text.replace(/ {2,}/g, " ");
+}
+
+function releases(repo: string, rows: { tag: string; at: string }[]): PlannedCall {
+  const stdout = JSON.stringify(
+    rows.map((row) => ({
+      tagName: row.tag,
+      publishedAt: row.at,
+      isPrerelease: false,
+      isDraft: false,
+    })),
+  );
+  return {
+    args: ["release", "list", "--repo", repo, "--limit", "30", "--json", RELEASE_FIELDS],
+    stdout,
+  };
+}
+
+/** A repository with one pin of each kind the readers know, and one comment naming an upstream item. */
+function fixtureRepo(): string {
+  const root = join(temps.dir("upstream-sweep-fixture-"), "demo");
+  mkdirSync(join(root, "src"), { recursive: true });
+  const write = (rel: string, text: string) => writeFileSync(join(root, rel), text);
+  write(
+    "package.json",
+    JSON.stringify({
+      name: "demo",
+      engines: { vscode: "^1.104.0" },
+      dependencies: { zod: "^4.0.0" },
+      devDependencies: { yaml: "2.9.1" },
+    }),
+  );
+  write(
+    "bun.lock",
+    [
+      "{",
+      '  "lockfileVersion": 1,',
+      '  "packages": {',
+      '    "zod": ["zod@4.1.0", "", {}, "sha512-zod"],',
+      '    "yaml": ["yaml@2.9.1", "", {}, "sha512-yaml"],',
+      "  },",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  write(
+    "pyproject.toml",
+    [
+      "[project]",
+      'name = "demo"',
+      'requires-python = ">=3.12"',
+      'dependencies = ["requests>=2.31", "typing_extensions>=4"]',
+      "",
+    ].join("\n"),
+  );
+  // typing_extensions is declared with an underscore and locked with a dash, twice: PEP 503 makes them one name
+  write(
+    "uv.lock",
+    [
+      "version = 1",
+      "",
+      "[[package]]",
+      'name = "requests"',
+      'version = "2.32.3"',
+      "",
+      "[[package]]",
+      'name = "typing-extensions"',
+      'version = "4.13.0"',
+      "",
+      "[[package]]",
+      'name = "typing-extensions"',
+      'version = "4.12.2"',
+      "",
+    ].join("\n"),
+  );
+  write(
+    "flake.lock",
+    JSON.stringify({
+      nodes: {
+        nixpkgs: {
+          original: { type: "github", owner: "NixOS", repo: "nixpkgs", ref: "nixos-unstable" },
+          locked: { rev: NIXPKGS_LOCKED },
+        },
+        root: { inputs: { nixpkgs: "nixpkgs" } },
+      },
+      root: "root",
+      version: 7,
+    }),
+  );
+  write(
+    "Dockerfile",
+    "FROM --platform=$BUILDPLATFORM ghcr.io/octo-org/base:1.2.0 AS build\nFROM node:20-alpine\n",
+  );
+  write("hacs.json", JSON.stringify({ name: "Demo", homeassistant: "2025.1.0" }));
+  write("manifest.json", JSON.stringify({ name: "demo", requires: { cockpit: "300" } }));
+  write("upstreams.yml", "octo-org/console: 0.1.16\n");
+  write("src/watch.ts", "// works around octo-org/widgets#12 until the fix ships\n");
+  return root;
+}
+
+/** The conversation for the fixture: the comment's item first, then one latest lookup per upstream. */
+function fixturePlan(): PlannedCall[] {
+  return [
+    {
+      args: ["api", "repos/octo-org/widgets/issues/12"],
+      stdout: JSON.stringify({
+        html_url: "https://github.com/octo-org/widgets/issues/12",
+        state: "closed",
+        closed_at: "2026-12-08T23:06:34Z",
+        state_reason: "completed",
+      }),
+    },
+    releases("octo-org/console", [
+      { tag: "v0.1.16", at: "2026-12-10T00:00:00Z" },
+      { tag: "v0.1.17", at: "2026-12-20T00:00:00Z" },
+    ]),
+    releases("microsoft/vscode", [{ tag: "1.106.0", at: "2026-12-11T00:00:00Z" }]),
+    releases("python/cpython", []),
+    // no release: the newest tag that is not a pre-release answers
+    {
+      args: ["api", "repos/python/cpython/tags?per_page=30"],
+      stdout: JSON.stringify([{ name: "v3.14.0a3" }, { name: "v3.13.1" }]),
+    },
+    {
+      args: ["api", "repos/NixOS/nixpkgs/commits/nixos-unstable"],
+      stdout: JSON.stringify({
+        sha: "f".repeat(40),
+        commit: { committer: { date: "2026-12-23T00:00:00Z" } },
+      }),
+    },
+    // the head is newer only when it descends from the locked commit
+    {
+      args: [
+        "api",
+        `repos/NixOS/nixpkgs/compare/${NIXPKGS_LOCKED}...${"f".repeat(40)}`,
+        "--jq",
+        ".status",
+      ],
+      stdout: "ahead\n",
+    },
+    releases("octo-org/base", [{ tag: "1.3.0", at: "2026-12-15T00:00:00Z" }]),
+    releases("home-assistant/core", [{ tag: "2025.12.1", at: "2026-12-12T00:00:00Z" }]),
+    releases("cockpit-project/cockpit", [{ tag: "341", at: "2026-12-17T00:00:00Z" }]),
+  ];
+}
+
+describe("the repo command over a repository with one pin of each kind", () => {
+  test("reads each pin against its latest, leaves patch gaps out, and checks each named item", async () => {
+    const root = fixtureRepo();
+    const plan = fixturePlan();
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    const text = squeezed(result.stdout);
+    for (const line of [
+      `repository: ${root}`,
+      "pins (1 dependency pin with a patch gap left out)",
+      "wrap octo-org/console 0.1.16 v0.1.17 patch upstreams.yml https://github.com/octo-org/console/releases",
+      "engine microsoft/vscode ^1.104.0 1.106.0 minor package.json https://github.com/microsoft/vscode/releases",
+      "dependency npm:zod 4.1.0 4.2.0 minor bun.lock https://www.npmjs.com/package/zod?activeTab=versions",
+      "engine python/cpython >=3.12 v3.13.1 minor pyproject.toml https://github.com/python/cpython/tags",
+      "dependency pypi:requests 2.32.3 2.33.0 minor uv.lock https://pypi.org/project/requests/#history",
+      "dependency pypi:typing_extensions 4.12.2 4.13.0 minor uv.lock https://pypi.org/project/typing_extensions/#history",
+      "dependency pypi:typing_extensions 4.13.0 4.13.0 same uv.lock https://pypi.org/project/typing_extensions/#history",
+      "flake input NixOS/nixpkgs abc123def456 ffffffffffff newer flake.lock https://github.com/NixOS/nixpkgs/commits/nixos-unstable",
+      "image octo-org/base 1.2.0 1.3.0 minor Dockerfile https://github.com/octo-org/base/releases",
+      "platform home-assistant/core 2025.1.0 2025.12.1 minor hacs.json https://github.com/home-assistant/core/releases",
+      "platform cockpit-project/cockpit 300 341 major manifest.json https://github.com/cockpit-project/cockpit/releases",
+      "comments naming an upstream item (7 files scanned)",
+      "octo-org/widgets #12 closed 2026-12-08 23:06 (completed) src/watch.ts:1",
+      "blind:\n Dockerfile: no registry read for image node; its tags are not compared",
+    ]) {
+      expect(text).toContain(line);
+    }
+    expectConversation(result, plan);
+  });
+
+  test("--json carries the same reading as a document", async () => {
+    const root = fixtureRepo();
+    const plan = fixturePlan();
+    const result = await run(["repo", "--root", root, "--json"], plan);
+    expect(result.status).toBe(0);
+    const document = JSON.parse(result.stdout);
+    const rows = document.pins.map(
+      (report: { pin: { upstream: string; pinned: string }; latest: string; gap: string }) => [
+        report.pin.upstream,
+        report.pin.pinned,
+        report.latest,
+        report.gap,
+      ],
+    );
+    expect(rows).toEqual([
+      ["octo-org/console", "0.1.16", "v0.1.17", "patch"],
+      ["microsoft/vscode", "^1.104.0", "1.106.0", "minor"],
+      ["npm:zod", "4.1.0", "4.2.0", "minor"],
+      ["python/cpython", ">=3.12", "v3.13.1", "minor"],
+      ["pypi:requests", "2.32.3", "2.33.0", "minor"],
+      ["pypi:typing_extensions", "4.12.2", "4.13.0", "minor"],
+      ["pypi:typing_extensions", "4.13.0", "4.13.0", "same"],
+      ["NixOS/nixpkgs", NIXPKGS_LOCKED, "f".repeat(40), "newer"],
+      ["octo-org/base", "1.2.0", "1.3.0", "minor"],
+      ["home-assistant/core", "2025.1.0", "2025.12.1", "minor"],
+      ["cockpit-project/cockpit", "300", "341", "major"],
+    ]);
+    expect(document.pins[7].pin.ref).toBe("nixos-unstable");
+    expect(document.pins[7].publishedAt).toBe("2026-12-23T00:00:00Z");
+    expect(document.patchGaps).toBe(1);
+    expect(document.comments).toEqual([
+      {
+        repo: "octo-org/widgets",
+        number: 12,
+        url: "https://github.com/octo-org/widgets/issues/12",
+        where: "src/watch.ts:1",
+        state: "closed",
+        closedAt: "2026-12-08T23:06:34Z",
+        stateReason: "completed",
+      },
+    ]);
+    expect(document.scanned).toBe(7);
+    expect(document.blind).toEqual([
+      "Dockerfile: no registry read for image node; its tags are not compared",
+    ]);
+    expectConversation(result, plan);
+  });
+});
+
+describe("what the repo command refuses", () => {
+  test("a repository with nothing pinned and nothing named is blind, exit 3", async () => {
+    const root = temps.dir("upstream-sweep-empty-");
+    writeFileSync(join(root, "README.md"), "nothing here\n");
+    const result = await run(["repo", "--root", root], []);
+    expect(result.stderr).toContain(`nothing pinned or named under ${root}`);
+    expect(result.stdout).toBe("");
+    expect(result.status).toBe(3);
+    expect(result.calls).toEqual([]);
+  });
+
+  test("an upstreams.yml that does not parse is blind, exit 3, never an empty map", async () => {
+    const root = temps.dir("upstream-sweep-bad-yaml-");
+    writeFileSync(join(root, "upstreams.yml"), "octo-org/console: [0.1.16\n");
+    const result = await run(["repo", "--root", root], []);
+    expect(result.stderr).toContain("upstream-sweep.mts: upstreams.yml: cannot parse (");
+    expect(result.status).toBe(3);
+    expect(result.calls).toEqual([]);
+  });
+
+  test.each<[string, Record<string, string>, string]>([
+    [
+      "a dependency the lockfile does not resolve",
+      {
+        "package.json": JSON.stringify({ dependencies: { "left-pad": "^1.3.0" } }),
+        "bun.lock": '{ "lockfileVersion": 1, "packages": {} }\n',
+      },
+      "package.json names left-pad and bun.lock does not resolve it",
+    ],
+    [
+      "a dependency the lockfile resolves outside a registry",
+      {
+        "package.json": JSON.stringify({ dependencies: { "@scope/pkg": "workspace:*" } }),
+        "bun.lock":
+          '{ "lockfileVersion": 1, "packages": { "@scope/pkg": ["@scope/pkg@workspace:packages/pkg", {}] } }\n',
+      },
+      "package.json names @scope/pkg, which bun.lock resolves to workspace:packages/pkg, not a registry version; nothing compares",
+    ],
+    [
+      "a dependency whose resolved source holds a second @",
+      {
+        "package.json": JSON.stringify({ dependencies: { pkg: "file:../@scope/pkg" } }),
+        "bun.lock":
+          '{ "lockfileVersion": 1, "packages": { "pkg": ["pkg@file:../@scope/pkg", {}] } }\n',
+      },
+      "package.json names pkg, which bun.lock resolves to file:../@scope/pkg, not a registry version; nothing compares",
+    ],
+    [
+      "an image deeper than ghcr.io/owner/repo",
+      { Dockerfile: "FROM ghcr.io/octo-org/widgets/worker:1.0.0\n" },
+      "Dockerfile: ghcr.io/octo-org/widgets/worker is deeper than ghcr.io/owner/repo, so which repository releases it is not known",
+    ],
+    [
+      "a Python dependency uv.lock resolves from a local source",
+      {
+        "pyproject.toml": '[project]\nname = "demo"\ndependencies = ["requests"]\n',
+        "uv.lock":
+          'version = 1\n\n[[package]]\nname = "requests"\nversion = "2.32.3"\nsource = { editable = "../requests" }\n',
+      },
+      "pyproject.toml names requests, which uv.lock resolves from editable ../requests at 2.32.3, not a registry; nothing compares",
+    ],
+    [
+      "a lockfile with no manifest beside it",
+      { "bun.lock": '{ "lockfileVersion": 1, "packages": {} }\n' },
+      "bun.lock has no package.json beside it, so its dependencies were not read",
+    ],
+  ])(
+    "%s is a blind line, so a repository with nothing else is blind, exit 3",
+    async (_, files, line) => {
+      const root = temps.dir("upstream-sweep-lock-");
+      for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
+      const result = await run(["repo", "--root", root], []);
+      expect(result.stderr).toContain(`what was seen: ${line}`);
+      expect(result.status).toBe(3);
+      expect(result.calls).toEqual([]);
+    },
+  );
+
+  test("an upstreams.yml that is not a map of owner/repo to version is refused before any read", async () => {
+    const root = temps.dir("upstream-sweep-bad-");
+    writeFileSync(join(root, "upstreams.yml"), "console: 0.1.16\n");
+    const result = await run(["repo", "--root", root], []);
+    expect(result.stderr).toContain(
+      'upstreams.yml: console: expected owner/repo: "<version>", got "0.1.16"',
+    );
+    expect(result.status).toBe(3);
+    expect(result.calls).toEqual([]);
+  });
+});
+
+describe("what the repo command says it could not read", () => {
+  test("a registry latest that is a pre-release is blind without --pre-release, and the latest with it", async () => {
+    const root = temps.dir("upstream-sweep-registry-");
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { "next-thing": "^1" } }),
+    );
+    writeFileSync(
+      join(root, "bun.lock"),
+      '{ "lockfileVersion": 1, "packages": { "next-thing": ["next-thing@1.0.0", "", {}, "sha512-x"] } }\n',
+    );
+    const stable = await run(["repo", "--root", root], []);
+    expect(stable.status).toBe(0);
+    expect(squeezed(stable.stdout)).toContain("dependency npm:next-thing 1.0.0 ? unknown bun.lock");
+    expect(stable.stdout).toContain(
+      "blind:\n  npm:next-thing: latest 2.0.0-beta.1 is a pre-release; --pre-release to compare against it",
+    );
+
+    const pre = await run(["repo", "--root", root, "--pre-release"], []);
+    expect(pre.status).toBe(0);
+    expect(squeezed(pre.stdout)).toContain(
+      "dependency npm:next-thing 1.0.0 2.0.0-beta.1 major bun.lock",
+    );
+    expect(pre.stdout).not.toContain("blind:");
+  });
+
+  test("a PyPI latest that is a pre-release is blind without --pre-release, and a package declared twice is read once", async () => {
+    const root = temps.dir("upstream-sweep-pypi-");
+    writeFileSync(
+      join(root, "pyproject.toml"),
+      [
+        "[project]",
+        'name = "demo"',
+        "dependencies = [",
+        "  \"nightly-thing; python_version < '3.12'\",",
+        "  \"nightly-thing>=1; python_version >= '3.12'\",",
+        "]",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
+      join(root, "uv.lock"),
+      'version = 1\n\n[[package]]\nname = "nightly-thing"\nversion = "1.0.0"\nsource = { registry = "https://pypi.org/simple" }\n',
+    );
+    const result = await run(["repo", "--root", root], []);
+    expect(result.status).toBe(0);
+    const text = squeezed(result.stdout);
+    expect(text).toContain("dependency pypi:nightly-thing 1.0.0 ? unknown uv.lock");
+    expect(text.split("pypi:nightly-thing").length).toBe(3);
+    expect(result.stdout).toContain(
+      "blind:\n  pypi:nightly-thing: latest 2.0.0rc1 is a pre-release; --pre-release to compare against it",
+    );
+  });
+
+  test("an npm alias is compared as the package bun.lock resolved it to", async () => {
+    const root = temps.dir("upstream-sweep-alias-");
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { legacy: "npm:zod@4.1.0" } }),
+    );
+    writeFileSync(
+      join(root, "bun.lock"),
+      '{ "lockfileVersion": 1, "packages": { "legacy": ["zod@4.1.0", "", {}, "sha512-x"] } }\n',
+    );
+    const result = await run(["repo", "--root", root], []);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain("dependency npm:zod 4.1.0 4.2.0 minor bun.lock");
+    expect(result.stdout).not.toContain("legacy");
+  });
+
+  test("one version from two uv sources keeps the registry pin and names the other as blind", async () => {
+    const root = temps.dir("upstream-sweep-uv-sources-");
+    writeFileSync(
+      join(root, "pyproject.toml"),
+      '[project]\nname = "demo"\ndependencies = ["requests"]\n',
+    );
+    writeFileSync(
+      join(root, "uv.lock"),
+      [
+        "version = 1",
+        "",
+        "[[package]]",
+        'name = "requests"',
+        'version = "2.32.3"',
+        'source = { editable = "../requests" }',
+        "",
+        "[[package]]",
+        'name = "requests"',
+        'version = "2.32.3"',
+        'source = { registry = "https://pypi.org/simple" }',
+        "",
+      ].join("\n"),
+    );
+    const result = await run(["repo", "--root", root], []);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain(
+      "dependency pypi:requests 2.32.3 2.33.0 minor uv.lock",
+    );
+    expect(result.stdout).toContain(
+      "blind:\n  pyproject.toml names requests, which uv.lock resolves from editable ../requests at 2.32.3, not a registry; nothing compares",
+    );
+  });
+
+  test("pre-release markers of two kinds are said not to order, never 'no digits'", async () => {
+    const root = temps.dir("upstream-sweep-markers-");
+    writeFileSync(join(root, "upstreams.yml"), "octo-org/console: 1.0.0-alpha1\n");
+    const plan: PlannedCall[] = [
+      {
+        args: [
+          "release",
+          "list",
+          "--repo",
+          "octo-org/console",
+          "--limit",
+          "30",
+          "--json",
+          RELEASE_FIELDS,
+        ],
+        stdout: JSON.stringify([
+          {
+            tagName: "1.0.0-beta1",
+            publishedAt: "2026-12-20T00:00:00Z",
+            isPrerelease: true,
+            isDraft: false,
+          },
+        ]),
+      },
+    ];
+    const result = await run(["repo", "--root", root, "--pre-release"], plan);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain(
+      "wrap octo-org/console 1.0.0-alpha1 1.0.0-beta1 unknown upstreams.yml",
+    );
+    expect(result.stdout).toContain(
+      "  octo-org/console: the pre-release markers do not order the pin 1.0.0-alpha1 against the latest 1.0.0-beta1",
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a flake branch that no longer descends from the locked commit is blind, never newer", async () => {
+    const root = temps.dir("upstream-sweep-flake-");
+    writeFileSync(
+      join(root, "flake.lock"),
+      JSON.stringify({
+        nodes: {
+          nixpkgs: {
+            original: { type: "github", owner: "NixOS", repo: "nixpkgs", ref: "nixos-unstable" },
+            locked: { rev: NIXPKGS_LOCKED },
+          },
+          root: { inputs: { nixpkgs: "nixpkgs" } },
+        },
+        root: "root",
+        version: 7,
+      }),
+    );
+    const head = "e".repeat(40);
+    const plan: PlannedCall[] = [
+      {
+        args: ["api", "repos/NixOS/nixpkgs/commits/nixos-unstable"],
+        stdout: JSON.stringify({
+          sha: head,
+          commit: { committer: { date: "2026-12-23T00:00:00Z" } },
+        }),
+      },
+      {
+        args: ["api", `repos/NixOS/nixpkgs/compare/${NIXPKGS_LOCKED}...${head}`, "--jq", ".status"],
+        stdout: "behind\n",
+      },
+    ];
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain(
+      "flake input NixOS/nixpkgs abc123def456 eeeeeeeeeeee unknown flake.lock",
+    );
+    expect(result.stdout).toContain(
+      "NixOS/nixpkgs: nixos-unstable at eeeeeeeeeeee does not descend from the locked abc123def456 (compare reads behind)",
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a failed tags read is named as a failure, and a pin with no digits is a blind line", async () => {
+    const root = temps.dir("upstream-sweep-tags-");
+    writeFileSync(
+      join(root, "pyproject.toml"),
+      '[project]\nname = "demo"\nrequires-python = ">=3.12"\n',
+    );
+    writeFileSync(join(root, "upstreams.yml"), "octo-org/console: stable\n");
+    const plan: PlannedCall[] = [
+      releases("octo-org/console", [{ tag: "v0.1.17", at: "2026-12-20T00:00:00Z" }]),
+      releases("python/cpython", []),
+      {
+        args: ["api", "repos/python/cpython/tags?per_page=30"],
+        status: 1,
+        stderr: "gh: API rate limit exceeded (HTTP 403)\n",
+      },
+    ];
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.status).toBe(0);
+    const text = squeezed(result.stdout);
+    expect(text).toContain("wrap octo-org/console stable v0.1.17 unknown upstreams.yml");
+    expect(text).toContain("engine python/cpython >=3.12 ? unknown pyproject.toml");
+    expect(result.stdout).toContain(
+      "  octo-org/console: no digits to order the pin stable against the latest v0.1.17",
+    );
+    expect(result.stdout).toContain(
+      "  python/cpython: no release, and the tags were not readable (gh: API rate limit exceeded (HTTP 403))",
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a tag GitHub flags as a pre-release is skipped by the tag fallback, whatever its spelling", async () => {
+    const root = temps.dir("upstream-sweep-flagged-");
+    writeFileSync(
+      join(root, "pyproject.toml"),
+      '[project]\nname = "demo"\nrequires-python = ">=3.12"\n',
+    );
+    const plan: PlannedCall[] = [
+      {
+        args: [
+          "release",
+          "list",
+          "--repo",
+          "python/cpython",
+          "--limit",
+          "30",
+          "--json",
+          RELEASE_FIELDS,
+        ],
+        stdout: JSON.stringify([
+          {
+            tagName: "v3.14.0",
+            publishedAt: "2026-12-20T00:00:00Z",
+            isPrerelease: true,
+            isDraft: false,
+          },
+        ]),
+      },
+      {
+        args: ["api", "repos/python/cpython/tags?per_page=30"],
+        stdout: JSON.stringify([{ name: "v3.14.0" }, { name: "v3.13.1" }]),
+      },
+    ];
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain(
+      "engine python/cpython >=3.12 v3.13.1 minor pyproject.toml https://github.com/python/cpython/tags",
+    );
+    expectConversation(result, plan);
+  });
+
+  test("an upstream item a comment names that cannot be read is an unreadable row and a blind line", async () => {
+    const root = temps.dir("upstream-sweep-comment-");
+    writeFileSync(join(root, "notes.md"), "waiting on octo-org/widgets#12\n");
+    const plan: PlannedCall[] = [
+      {
+        args: ["api", "repos/octo-org/widgets/issues/12"],
+        status: 1,
+        stderr: "gh: Not Found (HTTP 404)\n",
+      },
+    ];
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain("octo-org/widgets #12 unreadable notes.md:1");
+    expect(result.stdout).toContain(
+      "  octo-org/widgets#12, named at notes.md:1, could not be read (gh: Not Found (HTTP 404))",
+    );
+    expectConversation(result, plan);
+  });
+});
