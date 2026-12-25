@@ -148,3 +148,27 @@ The smoke test refuses a hoisted import, and a load placed above the block.
 ## Commands
 
 A command (a skill script that starts with `#!/usr/bin/env bun`) prints its usage on `--help` or `-h` as the first argument, to stdout, exit 0. A shipped script is assumed runnable wherever the skill is installed: no page gives a hand-run copy of what it does, a fallback for a missing runtime, or a quote of its `--help`. The page calls the script and points at `--help`.
+
+### Output
+
+A command that prints for a human prints in this shape, here from `retire-branch.mts`:
+
+```text
+fetch     origin/main is at 5e18035, the remote-tracking ref was already current
+branch    refs/heads/feature/thing is at 726423e
+refused: feature/thing at 726423e is not contained in the mainline tip 5e18035
+  merging it there would still change 1 path
+    b.txt
+next: land the branch first, or remove its worktree alone with --worktree
+```
+
+- **Every line:**
+  - One fact per line, under 100 columns in the command's own words. A caller's path, ref, or URL, or a command the reader pastes, may push past. A tool's words are kept as it said them, its lines joined with spaces when they report one fact.
+  - Plain ASCII, no parenthetical inside a sentence, no semicolon-joined clauses, no arrows, no shouted words.
+  - A step line is a lowercase label, padded to one width across the command, then one fact.
+- **Every block:**
+  - A closing block is `<verdict>: <fact>`, with detail lines indented two spaces and a sub-list under a counting line two more. The verdicts are `ok`, `refused`, `broken`, and `usage`.
+  - `next: <one step>` ends a block whenever the reader has a step to take, and is left out when nothing follows.
+  - A usage error is `usage: <fact>`, its detail, the synopsis forms indented, and `next: rerun with --help` or the error's own step. It never prints the flag table.
+  - `--help` is the synopsis, a flag table with a `--help, -h` row, and `prints:` and `exits:` rows. [`tests/repo/command-help.test.ts`](./tests/repo/command-help.test.ts) holds every command to the `usage:` opening, the width, those rows, nothing on stderr, and `-h` printing the same block.
+- **Output for a program:** JSON stays JSON, and the streams and exit codes are each command's own contract.
