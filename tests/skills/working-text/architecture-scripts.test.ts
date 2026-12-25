@@ -369,7 +369,14 @@ describe("architecture/lint.mts", () => {
     const out = run(ARCH_LINT, [], root);
     expect([out.status, out.stdout]).toEqual([2, ""]);
     expect(out.stderr).toMatch(
-      /^broken: (.+)\/src\/main\.ts imports "\.\/nowhere\.ts", which resolves to no file\n {2}tried \1\/src\/nowhere with \.ts, \.tsx, \.mts, \.cts, \.js, \.jsx, \.mjs, \.cjs\n {2}tried \1\/src\/nowhere\.ts\/index with the same\nnext: fix the specifier, or add the file it names\n$/,
+      new RegExp(
+        [
+          '^broken: (.+)/src/main\\.ts imports "\\./nowhere\\.ts", which resolves to no file\\n',
+          " {2}tried \\1/src/nowhere with \\.ts, \\.tsx, \\.mts, \\.cts, \\.js, \\.jsx, \\.mjs, \\.cjs\\n",
+          " {2}tried \\1/src/nowhere\\.ts/index with the same\\n",
+          "next: fix the specifier, or add the file it names\\n$",
+        ].join(""),
+      ),
     );
   });
 
