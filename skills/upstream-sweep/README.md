@@ -1,6 +1,6 @@
 # Upstream Sweep
 
-`/upstream-sweep` fires when someone asks what changed upstream since we last looked. One question, two commands, one run, all on [`SKILL.md`](SKILL.md):
+`/upstream-sweep` is invoked by you when you want to know what changed upstream since we last looked; agents load it on that call, never on their own. One question, two commands, one run, all on [`SKILL.md`](SKILL.md):
 
 - **`upstream`:** our pull requests and issues closed in repositories we do not own since the watermark, why each closed, where its fix ships, where our own code still names it, and every fork branch by branch. [The upstream command](references/upstream-command.md) owns the readings.
 - **`repo`:** what a repository pins and wraps (engines, lockfile dependencies, flake inputs, image tags, platform floors, `upstreams.yml`) against the latest, and every upstream item a comment names. [The repo command](references/repo-command.md) owns the readers.

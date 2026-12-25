@@ -2,6 +2,7 @@
 name: upstream-sweep
 description: "Use when asked what changed upstream since we last looked: fixes of ours that landed, or new releases of what a repo depends on and wraps, and what each one retires or unlocks here."
 license: SEE LICENSE IN LICENSE.md
+disable-model-invocation: true
 metadata:
   author: Vivswan
 ---

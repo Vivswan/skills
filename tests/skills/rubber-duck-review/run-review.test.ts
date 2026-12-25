@@ -53,16 +53,30 @@ const temp = tempDirs();
 const PROMPT = "Review only.\nRun `git --no-pager diff HEAD` and note $(hostname) stays literal.\n";
 const SKILLS_ROOT = join(ROOT, "skills");
 
+/** Whether a page's frontmatter sets `disable-model-invocation: true`: such a skill's criteria never fold in unasked. */
+function userInvokeOnly(text: string): boolean {
+  const match = /^---\n([\s\S]*?)\n---\n/.exec(text);
+  if (match === null) return false;
+  const parsed: unknown = Bun.YAML.parse(match[1] ?? "");
+  return (
+    typeof parsed === "object" &&
+    parsed !== null &&
+    (parsed as Record<string, unknown>)["disable-model-invocation"] === true
+  );
+}
+
 /** The skills under `root` whose page carries the `## Review Criteria` heading, in directory
- * order, each with its page's real path, read from the files and never from a pasted copy. */
-function declaringSkills(root: string): { name: string; page: string }[] {
+ * order, each with its page's real path, read from the files and never from a pasted copy. By
+ * default only the ones that load on their own, which a launch folds in unasked; with `named`
+ * every declaring one, which `--criteria` may name, as the script reads them. */
+function declaringSkills(root: string, named = false): { name: string; page: string }[] {
   const found: { name: string; page: string }[] = [];
   for (const name of readdirSync(root).sort()) {
     const page = join(root, name, "SKILL.md");
     if (!existsSync(page)) continue;
-    if (/^## Review Criteria[^\S\n]*$/m.test(readFileSync(page, "utf-8"))) {
-      found.push({ name, page: realpathSync(page) });
-    }
+    const text = readFileSync(page, "utf-8");
+    if (!/^## Review Criteria[^\S\n]*$/m.test(text)) continue;
+    if (named || !userInvokeOnly(text)) found.push({ name, page: realpathSync(page) });
   }
   return found;
 }
@@ -2454,7 +2468,7 @@ describe("run-review.mts", () => {
   });
 
   test("--criteria naming a skill that declares no section is a usage error that names the ones that do", () => {
-    const declaring = declaringSkills(SKILLS_ROOT).map((skill) => skill.name);
+    const declaring = declaringSkills(SKILLS_ROOT, true).map((skill) => skill.name);
     expectFailure(run(["codex", promptFile(), "--criteria", "code-standards,rubber-duck-review"]), {
       code: 2,
       stderr: `--criteria: rubber-duck-review declares no ## Review Criteria; the installed skills that do: ${declaring.join(", ")}`,

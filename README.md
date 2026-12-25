@@ -53,7 +53,6 @@ The agent applies these on its own when the task matches:
 - [/rubber-duck-review](./skills/rubber-duck-review/SKILL.md) - Cross-model, read-only second opinion on code changes or a document
 - [/think-in-trees](./skills/think-in-trees/SKILL.md) - The tree is the analysis: where a thing belongs and what it sits next to, for folders, CLIs, docs, menus, settings, alerts, queues, lists on a page, and failure paths
 - [/think-long-term](./skills/think-long-term/SKILL.md) - Four questions before building: should this exist, what is the family, who already owns the semantics, is this fix a dead end
-- [/upstream-sweep](./skills/upstream-sweep/SKILL.md) - What changed upstream since we last looked: our fixes that landed, new releases of what a repo pins and wraps, and what each retires or unlocks here
 - [/session-events](./skills/session-events/SKILL.md) - One daemon per session and source carries each poll's alerts as a message in the peer envelope, quoting nothing from the polled system: the daemon behind /watch-github
 - [/understanding-text](./skills/understanding-text/SKILL.md) - Text a reader studies to understand or decide: one owner page per idea, a small figure per concept, the owner and the source linked at the first mention, every number recomputed
 - [/verify-with-controls](./skills/verify-with-controls/SKILL.md) - Controls and evidence before a zero, alarm, success claim, or stillness becomes a conclusion
@@ -69,6 +68,7 @@ Load only when you invoke them (`/skill-name` in Claude Code, `$skill-name` in C
 - [/claude-remote-peers](./skills/claude-remote-peers/SKILL.md) - Message a Claude Code session on another machine over ssh: two socket forwards, no copies, pushed replies
 - [/natural-writing](./skills/natural-writing/SKILL.md) - Prose without AI writing tells
 - [/orchestrator-mode](./skills/orchestrator-mode/SKILL.md) - Parallel worktree subagents with gated landings, direct or PR-based
+- [/upstream-sweep](./skills/upstream-sweep/SKILL.md) - What changed upstream since we last looked: our fixes that landed, new releases of what a repo pins and wraps, and what each retires or unlocks here
 
 ### Upstream skills
 
