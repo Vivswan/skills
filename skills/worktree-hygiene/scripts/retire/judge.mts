@@ -3,7 +3,7 @@
 // branch and whether it may go; and the re-checks before the destructive phase.
 // Every reading comes from read.mts.
 
-import { sep } from "node:path";
+import { resolve, sep } from "node:path";
 import {
   type Anchor,
   broken,
@@ -87,9 +87,9 @@ const HOLDS_WORK_NEXT = "clear what is listed, or keep the worktree";
 export const UNLANDED_NEXT = "land the branch first, or remove its worktree alone with --worktree";
 
 // The way out of a pre-rebase tip the mainline does not hold: a command pasted from anywhere,
-// so it names the repository, quoted for a POSIX shell by git itself.
+// so it names the repository by its absolute path, quoted for a POSIX shell by git itself.
 export function originalTipNext(root: string, originalTip: string, branchTip: string): string {
-  const quoted = gitOrBroken(root, ["rev-parse", "--sq-quote", root]).trim();
+  const quoted = gitOrBroken(root, ["rev-parse", "--sq-quote", resolve(root)]).trim();
   const range = `${short(originalTip)}...${short(branchTip)}`;
   return `run git -C ${quoted} range-diff ${range}, the rebase may have dropped work`;
 }
