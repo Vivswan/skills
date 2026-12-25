@@ -19,6 +19,7 @@ const CAP_MEASURED = 200;
 const FAKE_GH = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$GH_FAKE_LOG"
 if [ -n "$GH_FAKE_FAIL" ]; then echo "$GH_FAKE_FAIL" >&2; exit 1; fi
+if [ -n "$GH_FAKE_KILL" ]; then kill -TERM $$; fi
 cat "$GH_FAKE_REPLY"
 `;
 
@@ -100,47 +101,45 @@ function ghEnv(reply: string, fail = ""): { env: Record<string, string>; log: st
   };
 }
 
+/** The closing block of a body whose part one ends where <details> opens, on line 11. */
+function ok(words: number, cap: number): string {
+  const count = words === 1 ? "1 word" : `${words} words`;
+  return `ok: part one is ${count}, cap ${cap}\n  part one ends at line 11, where <details> opens\n`;
+}
+
+/** The block of a body over the cap: the verdict, the excess, the end, and the cut to make. */
+function over(words: number, cap: number): string {
+  const excess = words - cap === 1 ? "1 word" : `${words - cap} words`;
+  return [
+    `refused: part one is ${words} words, cap ${cap}`,
+    `  over by ${excess}`,
+    "  part one ends at line 11, where <details> opens",
+    `next: cut ${excess}, or move detail under a <details> line`,
+    "",
+  ].join("\n");
+}
+
 describe("the cap the page states, through --file", () => {
+  // The plural forms are pinned from both sides: one word, and one or two over.
   test.each<[string, number, string[], number, string]>([
-    [
-      "one under passes",
-      CAP - 1,
-      [],
-      0,
-      `part one: 149 words, cap 150, ends at line 11 (<details>)`,
-    ],
-    ["at the cap passes", CAP, [], 0, `part one: 150 words, cap 150, ends at line 11 (<details>)`],
-    [
-      "one over fails, and the line still goes to stdout",
-      CAP + 1,
-      [],
-      1,
-      `part one: 151 words, cap 150, over by 1, ends at line 11 (<details>)`,
-    ],
-    [
-      "the measured shape's cap",
-      CAP_MEASURED,
-      ["--measured"],
-      0,
-      `part one: 200 words, cap 200, ends at line 11 (<details>)`,
-    ],
-    [
-      "one over the measured cap",
-      CAP_MEASURED + 1,
-      ["--measured"],
-      1,
-      `part one: 201 words, cap 200, over by 1, ends at line 11 (<details>)`,
-    ],
-  ])("%s", (_name, words, flags, status, line) => {
+    ["one word passes", 1, [], 0, ok(1, 150)],
+    ["one under passes", CAP - 1, [], 0, ok(149, 150)],
+    ["at the cap passes", CAP, [], 0, ok(150, 150)],
+    ["one over fails, and the block still goes to stdout", CAP + 1, [], 1, over(151, 150)],
+    ["two over names both words", CAP + 2, [], 1, over(152, 150)],
+    ["the measured shape's cap", CAP_MEASURED, ["--measured"], 0, ok(200, 200)],
+    ["one over the measured cap", CAP_MEASURED + 1, ["--measured"], 1, over(201, 200)],
+  ])("%s", (_name, words, flags, status, block) => {
     const result = run(["--file", fileWith(body(words)), ...flags]);
-    expect(result).toEqual({ status, stdout: `${line}\n`, stderr: "" });
+    expect(result).toEqual({ status, stdout: block, stderr: "" });
   });
 
   test("a body with no <details> tag is part one to its last line", () => {
     const text = ["## What this changes", "", prose(5), "```text", "x", "```", ""].join("\n");
     expect(run(["--file", fileWith(text)])).toEqual({
       status: 0,
-      stdout: "part one: 8 words, cap 150, ends at line 6 (no <details>: the whole body)\n",
+      stdout:
+        "ok: part one is 8 words, cap 150\n  part one ends at line 6, no prose line opens with <details>\n",
       stderr: "",
     });
   });
@@ -218,18 +217,14 @@ describe("what counts as prose", () => {
 
 describe("the input forms", () => {
   test("with no flag the body comes from stdin, the same heredoc that feeds gh", () => {
-    expect(run([], { input: body(3) })).toEqual({
-      status: 0,
-      stdout: "part one: 3 words, cap 150, ends at line 11 (<details>)\n",
-      stderr: "",
-    });
+    expect(run([], { input: body(3) })).toEqual({ status: 0, stdout: ok(3, 150), stderr: "" });
   });
 
   test("--pr reads the body field of `gh pr view <n> --json body`", () => {
     const gh = ghEnv(JSON.stringify({ body: body(7) }));
     expect(run(["--pr", "12"], { env: gh.env })).toEqual({
       status: 0,
-      stdout: "part one: 7 words, cap 150, ends at line 11 (<details>)\n",
+      stdout: ok(7, 150),
       stderr: "",
     });
     expect(readFileSync(gh.log, "utf8")).toBe("pr view 12 --json body\n");
@@ -241,58 +236,95 @@ describe("the input forms", () => {
     expect(readFileSync(gh.log, "utf8")).toBe("pr view 12 --json body --repo octocat/repo\n");
   });
 
-  test.each<[string, Record<string, string>, string]>([
+  // Each failed read ends broken, never on a count of zero: the first line is the verdict, and
+  // what gh or the filesystem said sits under it. A line the runtime words is matched by shape.
+  test.each<[string, Record<string, string>, string | RegExp]>([
     [
-      "a failed gh read exits 3 with gh's message, never a count of zero",
+      "a failed gh read exits 3 with gh's message under the verdict",
       ghEnv("", "GraphQL: Could not resolve to a PullRequest with the number of 12.").env,
-      "gh pr view 12 failed (exit 1): GraphQL: Could not resolve to a PullRequest",
+      "broken: gh pr view 12 failed, exit 1\n  GraphQL: Could not resolve to a PullRequest with the number of 12.\n",
     ],
     [
       "a reply without a body field exits 3",
       ghEnv(JSON.stringify({ number: 12 })).env,
-      "gh pr view 12 returned no body field",
+      "broken: gh pr view 12 returned no body field\n",
     ],
-    ["a reply that is not JSON exits 3", ghEnv("not json").env, "gh pr view 12 printed no JSON"],
-    ["no gh on PATH exits 3", { PATH: temps.dir("body-size-nobin-") }, "gh: "],
-  ])("%s", (_name, env, message) => {
+    [
+      "a gh ended by a signal names the signal, never a null exit",
+      { ...ghEnv("").env, GH_FAKE_KILL: "1" },
+      "broken: gh pr view 12 failed, signal SIGTERM\n",
+    ],
+    [
+      "a reply that is not JSON exits 3, the parser's words under the verdict",
+      ghEnv("not json").env,
+      /^broken: gh pr view 12 printed no JSON\n {2}[^\n]+\n$/,
+    ],
+    [
+      "no gh on PATH exits 3, with the way around it under the runtime's spawn error",
+      { PATH: temps.dir("body-size-nobin-") },
+      /^broken: gh could not run\n {2}[^\n]+\nnext: install gh, or pass --file <path>\n$/,
+    ],
+  ])("%s", (_name, env, block) => {
     const result = run(["--pr", "12"], { env });
-    expect(result.status).toBe(3);
-    expect(result.stdout).toBe("");
-    expect(result.stderr).toContain(message);
+    expect([result.status, result.stdout]).toEqual([3, ""]);
+    if (typeof block === "string") expect(result.stderr).toBe(block);
+    else expect(result.stderr).toMatch(block);
   });
 
-  test("a missing file exits 3, naming it", () => {
+  test("a missing file exits 3, naming it once, with the filesystem's reason under it", () => {
     const missing = join(temps.dir("body-size-missing-"), "absent.md");
     const result = run(["--file", missing]);
-    expect(result.status).toBe(3);
-    expect(result.stdout).toBe("");
-    expect(result.stderr).toContain(missing);
-    expect(result.stderr).toContain("ENOENT");
+    expect([result.status, result.stdout]).toEqual([3, ""]);
+    const [verdict, reason, tail] = result.stderr.split("\n");
+    expect([verdict, tail]).toEqual([`broken: ${missing} could not be read`, ""]);
+    expect(reason?.startsWith("  ENOENT")).toBe(true); // the runtime's words, without the path again
+    expect(reason).not.toContain(missing);
   });
 });
 
 describe("usage", () => {
-  // The script's own refusals are quoted whole; a refusal parseArgs raises is pinned by the token it
-  // names, since its wording is the runtime's.
-  test.each<[string[], string]>([
-    [["--pr"], "--pr"],
-    [["--pr", "abc"], "--pr needs a pull request number, got 'abc'"],
-    [["--repo", "octocat/repo"], "--repo goes with --pr"],
-    [["--pr", "12", "--repo", ""], "--repo needs [host/]owner/repo, got ''"],
-    [["--pr", "12", "--repo", "not-a-slug"], "--repo needs [host/]owner/repo, got 'not-a-slug'"],
-    [["--pr", "1", "--file", "x"], "--pr and --file are two input forms; give one"],
-    [["--file", ""], "--file needs a path"],
-    [["--file", "a", "b"], "'b'"],
-    [["--bogus"], "--bogus"],
-  ])("%j exits 2 with the reason and the usage", (args, reason) => {
-    const result = run(args);
-    expect(result.status).toBe(2);
-    expect(result.stdout).toBe("");
-    const diagnostic = result.stderr.slice(0, result.stderr.indexOf("\n\n"));
-    expect(diagnostic.startsWith("body-size.mts: ")).toBe(true);
-    expect(diagnostic).toContain(reason);
-    expect(result.stderr).toContain("\n\nusage: body-size.mts ");
-  });
+  // The script's own refusals are pinned whole. A refusal parseArgs words is the runtime's: one
+  // naming a token is pinned to end on that token, so a cut inside it or an explanation after it
+  // fails; one about an option's value is pinned by the option and by its one-line shape,
+  // without the runtime's period.
+  test.each<[string[], string, "whole" | "token" | "ends"]>([
+    [["--pr", "abc"], "--pr needs a pull request number, got 'abc'", "whole"],
+    [["--repo", "octocat/repo"], "--repo goes with --pr", "whole"],
+    [["--pr", "12", "--repo", ""], "--repo needs [host/]owner/repo, got ''", "whole"],
+    [
+      ["--pr", "12", "--repo", "not-a-slug"],
+      "--repo needs [host/]owner/repo, got 'not-a-slug'",
+      "whole",
+    ],
+    [["--pr", "1", "--file", "x"], "--pr and --file are two input forms; give one", "whole"],
+    [["--file", ""], "--file needs a path", "whole"],
+    [["--pr"], "--pr", "token"],
+    [["--pr", "--measured"], "--pr", "token"],
+    [["--file", "a", "b"], "'b'", "ends"],
+    [["--file", "a", "Part 1. Draft.md"], "'Part 1. Draft.md'", "ends"],
+    [["--file", "a", "Part'. Draft.md"], "'Part'. Draft.md'", "ends"],
+    [["--bogus"], "'--bogus'", "ends"],
+    [["--Part'. Draft.md"], "'--Part'. Draft.md'", "ends"],
+  ])(
+    "%j exits 2 with the reason, the synopsis, and --help, never the whole help",
+    (args, reason, pin) => {
+      const result = run(args);
+      expect([result.status, result.stdout]).toEqual([2, ""]);
+      const [verdict, ...rest] = result.stderr.split("\n");
+      if (pin === "whole") expect(verdict).toBe(`usage: ${reason}`);
+      else if (pin === "ends")
+        expect(verdict?.startsWith("usage: ") && verdict.endsWith(reason)).toBe(true);
+      else {
+        expect(verdict?.startsWith("usage: ") && verdict.includes(reason)).toBe(true);
+        expect(verdict?.endsWith(".")).toBe(false); // the runtime's sentence lost its period
+      }
+      expect(rest).toEqual([
+        "  body-size.mts [--pr <n> [--repo <[host/]owner/repo>] | --file <path>] [--measured]",
+        "next: rerun with --help",
+        "",
+      ]);
+    },
+  );
 
   test("--help and -h print the usage to stdout, exit 0, and agree, wherever they sit", () => {
     const long = run(["--help"]);

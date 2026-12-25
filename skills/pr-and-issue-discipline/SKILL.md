@@ -256,7 +256,9 @@ bun "<skill-dir>/scripts/body-size.mts" --file /tmp/pr-body-Kq3mZp/body.md
 bun "<skill-dir>/scripts/body-size.mts" --pr "$n"
 ```
 
-The script counts part one: the prose above the `<details>` tag, outside fenced blocks and HTML comments. A word is a token with a letter or digit, so `##`, `-`, and `|` are not words. Over the cap, or with a body it cannot read, it exits nonzero, so a gate chained on it stops, and a failed read never counts as zero.
+The script counts part one: the prose above the `<details>` tag, outside fenced blocks and HTML comments. A word is a token between spaces or tabs with a letter or digit, so `##`, `-`, and `|` are not words. Over the cap, or with a body it cannot read, it exits nonzero, so a gate chained on it stops, and a failed read never counts as zero.
+
+A fence opens on a line that starts with three or more backticks or tildes, and closes on a line of at least as many of the same character alone. A comment hides the fence markers and tags inside it.
 
 - **The candidate body,** every round and before the first publish:
   - With no flag the script reads stdin, so the quoted heredoc that feeds `gh` feeds it the same way.
