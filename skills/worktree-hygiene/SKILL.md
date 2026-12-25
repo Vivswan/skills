@@ -121,7 +121,7 @@ Harnesses that auto-clean isolation worktrees remove them when their actor compl
 
 The reference is one of two, and the flag says which:
 
-- **Landed, the default:** the mainline holds the work, by ancestry or by three-way merge.
+- **Landed, the default:** the mainline holds the work, by ancestry, by three-way merge, or by squash.
 - **Pushed, `--pushed`:** `<remote>/<name>` holds the tip, fetched fresh, the remote being where `git push` sends the branch (`--remote` overrides). For a branch whose pull request still waits: the local tree and ref go, the remote ref stays.
 
 CI verdict first: the `/watch-github` skill delivers it. Then rehearse. Without `--execute` every gate runs and nothing is destroyed:
@@ -181,7 +181,9 @@ What each exit means and what to do:
 
 A squash or rebase merge leaves the branch's shas off the mainline, so ancestry refuses. A three-way merge settles those: the [retire-branch reference](references/retire-branch.md#a-three-way-merge-settles-squash-and-rebase-merges) owns how `git merge-tree --write-tree` proves the branch landed. The script needs git 2.45 or newer.
 
-It prints which gate cleared it: `landed    by ancestry`, `landed    by three-way merge`, or `pushed`. Why each gate exists: [the retire-branch reference](references/retire-branch.md).
+A later mainline commit to a line a squash-merged branch changed fails the merge too. The squash proof settles that: the branch's whole patch against its merge base is one mainline commit's patch since that base, both read by `git patch-id --stable`, and that commit's tree is the branch squashed onto its parent. It reads an exact squash only. A squash whose content was edited at merge time is another patch, or another tree, and is refused, by design. The [squash section](references/retire-branch.md#a-squash-proof-settles-a-line-the-mainline-changed-later) owns what else it cannot read.
+
+It prints which gate cleared it: `landed    by ancestry`, `landed    by three-way merge`, `landed    by squash`, or `pushed`. Why each gate exists: [the retire-branch reference](references/retire-branch.md).
 
 ## Handing Over a Worktree
 

@@ -212,14 +212,17 @@ export interface Outcome {
 // Placeholders let a whole transcript be pinned: the workspace path (as given and
 // as git canonicalises it), process ids, and seven-hex commit ids numbered by first
 // appearance, so swaps are visible and a longer id stays in the transcript as a fault.
+// A commit a case named ahead of the run keeps its own placeholder, outside the numbering.
 export function normalize(text: string, ws: string, numbered = new Map<string, string>()): string {
+  const numberedSoFar = (): number =>
+    [...numbered.values()].filter((name) => /^<sha\d+>$/.test(name)).length;
   return text
     .replaceAll(realpathSync(ws), "<ws>")
     .replaceAll(ws, "<ws>")
     .replace(/\bpid \d+\b/g, "pid <pid>")
     .replace(/refs\/retire-branch\/\d+\//g, "refs/retire-branch/<pid>/")
     .replace(/\b[0-9a-f]{7}\b/g, (hex) => {
-      const name = numbered.get(hex) ?? `<sha${numbered.size + 1}>`;
+      const name = numbered.get(hex) ?? `<sha${numberedSoFar() + 1}>`;
       numbered.set(hex, name);
       return name;
     })
@@ -238,12 +241,21 @@ export function treeFate(tree: string | undefined): Outcome["tree"] {
   return "absent";
 }
 
-/** The one assertion shape: exit code, complete transcript, and what the run did to the repository. */
+/**
+ * The one assertion shape: exit code, complete transcript, and what the run did to the repository.
+ * `known` names commits ahead of the run, placeholder to sha, so a line that must name one
+ * specific commit is pinned to it rather than to its place in the numbering.
+ */
 export async function retire(
   ws: string,
   site: Site,
   args: string[],
-  options: { env?: Record<string, string>; cwd?: string; script?: string } = {},
+  options: {
+    env?: Record<string, string>;
+    cwd?: string;
+    script?: string;
+    known?: Record<string, string>;
+  } = {},
 ): Promise<Outcome> {
   const branch = site.branch ?? "topic";
   const before = await tip(site.repo, branch);
@@ -253,7 +265,9 @@ export async function retire(
     timeoutMs: 120_000,
   });
   const after = await tip(site.repo, branch);
-  const numbered = new Map<string, string>();
+  const numbered = new Map<string, string>(
+    Object.entries(options.known ?? {}).map(([name, sha]) => [sha.slice(0, 7), `<${name}>`]),
+  );
   return {
     status: result.status,
     stdout: normalize(result.stdout, ws, numbered),
@@ -316,35 +330,43 @@ export const HOLDS_WORK_NEXT = "clear what is listed, or keep the worktree";
 
 export const landedByMerge = (label = "topic"): string =>
   step("landed", `by three-way merge, ${label} merges into <sha1> without changing its tree`);
+export const landedBySquash = (label = "topic", commit = "<sha3>"): string =>
+  step("landed", `by squash, ${label} matches ${commit} on origin/main`);
 export const notContained = (label = "topic", subject = "<sha2>", reference = "<sha1>"): string =>
   `${label} at ${subject} is not contained in the mainline tip ${reference}`;
-export const differs = (
-  paths: string,
-  label = "topic",
-  subject = "<sha2>",
-  reference = "<sha1>",
-  next = UNLANDED_NEXT,
-): string => {
+export const noSquash = (base = "<sha3>"): string =>
+  `its patch matches no commit on origin/main since the merge base ${base}`;
+
+/**
+ * The placeholders of an unlanded refusal, each defaulting to the plain unlanded branch's.
+ * The merge base is <sha3> unless an earlier line already named it.
+ */
+export interface Unlanded {
+  readonly label?: string;
+  readonly subject?: string;
+  readonly reference?: string;
+  readonly next?: string;
+  readonly base?: string;
+}
+
+const unlanded = (what: string, paths: string, at: Unlanded): string => {
+  const { label = "topic", subject = "<sha2>", reference = "<sha1>", next = UNLANDED_NEXT } = at;
   const list = paths.split(", ");
   return block(
     "refused",
     notContained(label, subject, reference),
     [
-      `merging it there would still change ${count(list.length, "path")}`,
+      `merging it there ${what} ${count(list.length, "path")}`,
       ...list.map((p) => `  ${p}`),
+      noSquash(at.base),
     ],
     next,
   );
 };
-export const conflicts = (paths: string): string => {
-  const list = paths.split(", ");
-  return block(
-    "refused",
-    notContained(),
-    [`merging it there conflicts on ${count(list.length, "path")}`, ...list.map((p) => `  ${p}`)],
-    UNLANDED_NEXT,
-  );
-};
+export const differs = (paths: string, at: Unlanded = {}): string =>
+  unlanded("would still change", paths, at);
+export const conflicts = (paths: string, at: Unlanded = {}): string =>
+  unlanded("conflicts on", paths, at);
 export const mergeCouldNotRun = `broken: ${notContained()}\n  the merge check could not run\n  git merge-tree --write-tree <sha1> <sha2>`;
 export const PRUNE_LINES = [
   "a missing worktree is pruned, not removed",

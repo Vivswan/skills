@@ -31,6 +31,7 @@ import {
   holdsWork,
   LANDED,
   landedByMerge,
+  landedBySquash,
   landTopic,
   landTopicNamed,
   lines,
@@ -39,8 +40,10 @@ import {
   mergeCouldNotRun,
   NO_TREE,
   normalize,
+  noSquash,
   notContained,
   type Outcome,
+  onNth,
   onPath,
   probeBroken,
   REAL_GIT,
@@ -90,7 +93,7 @@ describe("retire-branch.mts landing gates", () => {
         staleAllows: 0,
         status: EXIT_REFUSED,
         stdout: lines(FETCH_STALE, "branch    refs/heads/topic is at <sha3>"),
-        stderr: differs("t.txt", "topic", "<sha3>"),
+        stderr: differs("t.txt", { subject: "<sha3>", base: "<sha1>" }),
         branch: "unchanged",
         tree: "none",
       });
@@ -139,7 +142,7 @@ describe("retire-branch.mts landing gates", () => {
         staleAllows: 0,
         status: EXIT_REFUSED,
         stdout: lines(FETCH_STALE, "branch    refs/heads/topic is at <sha3>"),
-        stderr: differs("t.txt", "topic", "<sha3>"),
+        stderr: differs("t.txt", { subject: "<sha3>", base: "<sha1>" }),
         branch: "unchanged",
         tree: "none",
       });
@@ -220,25 +223,41 @@ describe("retire-branch.mts landing gates", () => {
   );
 
   scenario(
-    "REFUSE: a squash landing the mainline then REVERTED is not landed; the refusal names every path",
+    "ALLOW: a squash landed then REVERTED passes by squash, as a merge later reverted passes by ancestry",
     async (ws) => {
       // The mainline no longer holds what the branch adds, so merging the
-      // branch back in would re-apply it: the fail-closed direction of the
-      // three-way merge, pinned so a "once landed, always landed" shortcut
-      // cannot creep in.
+      // branch back in would re-apply it and the merge proof refuses. The
+      // squash commit is in the mainline's history all the same, which is what
+      // ancestry proves of a reverted merge, and the squash proof finds it.
       const { repo } = await buildRepo(ws, "reverted");
       await commitOnBranch(repo, "topic", "F", "f\n");
       await commitOnBranch(repo, "topic", "G", "g\n");
       await squashLandTopic(repo);
+      const squash = await rev(repo, "main");
       await git(repo, "revert", "--no-edit", "HEAD");
       await git(repo, "push", "-q", "origin", "main");
-      expect(
-        await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"]),
-      ).toEqual({
-        status: EXIT_REFUSED,
-        stdout: lines(FETCH, BRANCH),
-        stderr: differs("F, G"),
-        branch: "unchanged",
+      const mergeReapplies =
+        (await git(repo, "merge-tree", "--write-tree", "main", "topic")).trim() !==
+        (await rev(repo, "main^{tree}"));
+      expect({
+        mergeReapplies,
+        ...(await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"], {
+          known: { squash },
+        })),
+      }).toEqual({
+        mergeReapplies: true,
+        status: EXIT_OK,
+        stdout: lines(
+          FETCH,
+          BRANCH,
+          landedBySquash("topic", "<squash>"),
+          NO_TREE,
+          HELD,
+          DELETED,
+          RETIRED,
+        ),
+        stderr: "",
+        branch: "absent",
         tree: "none",
       });
     },
@@ -279,6 +298,438 @@ describe("retire-branch.mts landing gates", () => {
   );
 
   scenario(
+    "ALLOW: a squash-landed branch whose line a later commit rewrote passes by squash",
+    async (ws) => {
+      // The later commit changed the very line the branch had, so merging the
+      // branch back conflicts and the merge proof cannot pass it; the gate used
+      // to refuse with "land the branch first" about a branch that had landed.
+      // The squash commit's patch is the branch's, and the squash proof finds it.
+      const { repo } = await buildRepo(ws, "rewritten");
+      await commitOnMain(repo, "F", "one\ntwo\nthree\nfour\nfive\n");
+      await git(repo, "push", "-q", "origin", "main");
+      await git(repo, "branch", "-f", "topic", "main");
+      await commitOnBranch(repo, "topic", "F", "one\ntwo\nthree\nfour\nFIVE\n");
+      await squashLandTopic(repo);
+      const squash = await rev(repo, "main");
+      await commitOnMain(repo, "F", "one\ntwo\nthree\nfour\ncinq\n");
+      await git(repo, "push", "-q", "origin", "main");
+      const mergeConflicts = await gitStatus(repo, "merge-tree", "--write-tree", "main", "topic");
+      expect({
+        mergeConflicts,
+        ...(await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"], {
+          known: { squash },
+        })),
+      }).toEqual({
+        mergeConflicts: 1,
+        status: EXIT_OK,
+        stdout: lines(
+          FETCH,
+          BRANCH,
+          landedBySquash("topic", "<squash>"),
+          NO_TREE,
+          HELD,
+          DELETED,
+          RETIRED,
+        ),
+        stderr: "",
+        branch: "absent",
+        tree: "none",
+      });
+    },
+  );
+
+  scenario(
+    "ALLOW: a squash reverted and re-applied is matched at the newest carrier of its patch",
+    async (ws) => {
+      // Two mainline commits carry the branch's patch, and a later rewrite of
+      // its file keeps the merge proof from passing it first; the step names
+      // the newest carrier.
+      const { repo } = await buildRepo(ws, "reapplied");
+      await commitOnBranch(repo, "topic", "F", "f\n");
+      await squashLandTopic(repo);
+      const squash = await rev(repo, "main");
+      await git(repo, "revert", "--no-edit", "HEAD");
+      await git(repo, "revert", "--no-edit", "HEAD");
+      const reapply = await rev(repo, "main");
+      await commitOnMain(repo, "F", "rewritten\n");
+      await git(repo, "push", "-q", "origin", "main");
+      expect(
+        await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"], {
+          known: { squash, reapply },
+        }),
+      ).toEqual({
+        status: EXIT_OK,
+        stdout: lines(
+          FETCH,
+          BRANCH,
+          landedBySquash("topic", "<reapply>"),
+          NO_TREE,
+          HELD,
+          DELETED,
+          RETIRED,
+        ),
+        stderr: "",
+        branch: "absent",
+        tree: "none",
+      });
+    },
+  );
+
+  scenario(
+    "REFUSE: the same edit to a line that recurs under the same neighbours is not the branch's squash",
+    async (ws) => {
+      // A patch id ignores line numbers, so the branch's flip of the first block and the
+      // mainline's flip of the second read as one patch; the tree check tells them apart,
+      // and the refusal says the id matched and the tree did not.
+      const { repo } = await buildRepo(ws, "recurring");
+      const blockOf = (flag: string): string => `a\nb\nc\nenabled = ${flag}\nd\ne\nf\n`;
+      await commitOnMain(repo, "F", blockOf("false") + blockOf("false"));
+      await git(repo, "push", "-q", "origin", "main");
+      await git(repo, "branch", "-f", "topic", "main");
+      await commitOnBranch(repo, "topic", "F", blockOf("true") + blockOf("false"));
+      await commitOnMain(repo, "F", blockOf("false") + blockOf("true"));
+      await git(repo, "push", "-q", "origin", "main");
+      const patchId = async (from: string, to: string): Promise<string> => {
+        const patch = await gitBytes(repo, undefined, "diff-tree", "-p", from, to);
+        return (await gitBytes(repo, patch, "patch-id", "--stable")).toString("utf-8").slice(0, 40);
+      };
+      const samePatchId = (await patchId("main~1", "topic")) === (await patchId("main~1", "main"));
+      expect({
+        samePatchId,
+        ...(await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"])),
+      }).toEqual({
+        samePatchId: true,
+        status: EXIT_REFUSED,
+        stdout: lines(FETCH, BRANCH),
+        stderr: block(
+          "refused",
+          notContained(),
+          [
+            "merging it there would still change 1 path",
+            "  F",
+            "its patch id matches <sha1> on origin/main",
+            "squashing it onto that commit's parent gives another tree",
+          ],
+          UNLANDED_NEXT,
+        ),
+        branch: "unchanged",
+        tree: "none",
+      });
+    },
+  );
+
+  scenario(
+    "REFUSE: a branch never squashed whose line a later commit rewrote stays refused, and the squash check says so",
+    async (ws) => {
+      // The same shape without the squash: the mainline rewrote the branch's
+      // line on its own, so no mainline commit carries the branch's patch, and
+      // the refusal says the squash check looked.
+      const { repo } = await buildRepo(ws, "unsquashed");
+      await commitOnMain(repo, "F", "one\ntwo\nthree\nfour\nfive\n");
+      await git(repo, "push", "-q", "origin", "main");
+      await git(repo, "branch", "-f", "topic", "main");
+      await commitOnBranch(repo, "topic", "F", "one\ntwo\nthree\nfour\nFIVE\n");
+      await commitOnMain(repo, "F", "one\ntwo\nthree\nfour\ncinq\n");
+      await git(repo, "push", "-q", "origin", "main");
+      expect(
+        await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"]),
+      ).toEqual({
+        status: EXIT_REFUSED,
+        stdout: lines(FETCH, BRANCH),
+        stderr: conflicts("F"),
+        branch: "unchanged",
+        tree: "none",
+      });
+    },
+  );
+
+  scenario(
+    "REFUSE: a mainline commit with the branch's patch from before its base joined the mainline is no squash",
+    async (ws) => {
+      // The branch's base came to the mainline through a side branch, so the
+      // mainline's first-parent line before the merge never held it. An old
+      // commit there flipped the same line the branch flips and gives the
+      // branch's tree when squashed onto its parent, yet it does not descend
+      // from the base, so it is no candidate. The merge alone descends from
+      // the base, and its first-parent patch is empty, since the mainline
+      // already held G.
+      const { repo } = await buildRepo(ws, "sidebase");
+      await commitOnMain(repo, "F", "off\n");
+      await git(repo, "branch", "side", "main");
+      await commitOnBranch(repo, "side", "G", "g\n");
+      const base = await rev(repo, "side");
+      await commitOnMain(repo, "G", "g\n");
+      await commitOnMain(repo, "F", "on\n");
+      const lookalike = await rev(repo, "main");
+      await commitOnMain(repo, "F", "off\n");
+      await landTopicNamed(repo, "side");
+      await git(repo, "branch", "-f", "topic", "side");
+      await commitOnBranch(repo, "topic", "F", "on\n");
+      const window = (await git(repo, "rev-list", "--first-parent", `${base}..main`)).trim();
+      expect({
+        mergeBase: (await git(repo, "merge-base", "topic", "main")).trim() === base,
+        window: window.split("\n").length,
+        lookalikeDescends: await gitStatus(repo, "merge-base", "--is-ancestor", base, lookalike),
+        ...(await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"])),
+      }).toEqual({
+        mergeBase: true,
+        window: 4,
+        lookalikeDescends: 1,
+        status: EXIT_REFUSED,
+        stdout: lines(FETCH, BRANCH),
+        stderr: differs("F"),
+        branch: "unchanged",
+        tree: "none",
+      });
+    },
+  );
+
+  scenario(
+    "ALLOW: a squash of a branch whose base reached the mainline through a side branch that went on is found",
+    async (ws) => {
+      // The side branch added a commit after the branch forked from it, then
+      // merged; the squash descends from the base through that merge. A walk
+      // narrowed by --ancestry-path under --first-parent would miss it, since
+      // the merge's descent runs through the side branch's later commit.
+      const { repo } = await buildRepo(ws, "sidewenton");
+      await commitOnMain(repo, "F", "one\ntwo\nthree\nfour\nfive\n");
+      await git(repo, "branch", "side", "main");
+      await commitOnBranch(repo, "side", "G", "g\n");
+      const base = await rev(repo, "side");
+      await git(repo, "branch", "-f", "topic", "side");
+      await commitOnBranch(repo, "topic", "F", "one\ntwo\nthree\nfour\nFIVE\n");
+      await commitOnBranch(repo, "side", "H", "h\n");
+      await landTopicNamed(repo, "side");
+      await squashLandTopic(repo);
+      const squash = await rev(repo, "main");
+      await commitOnMain(repo, "F", "one\ntwo\nthree\nfour\ncinq\n");
+      await git(repo, "push", "-q", "origin", "main");
+      const narrowed = (
+        await git(repo, "rev-list", "--first-parent", "--ancestry-path", `${base}..main`)
+      ).trim();
+      expect({
+        mergeBase: (await git(repo, "merge-base", "topic", "main")).trim() === base,
+        narrowedWindow: narrowed === "" ? 0 : narrowed.split("\n").length,
+        ...(await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"], {
+          known: { squash },
+        })),
+      }).toEqual({
+        mergeBase: true,
+        narrowedWindow: 0,
+        status: EXIT_OK,
+        stdout: lines(
+          FETCH,
+          BRANCH,
+          landedBySquash("topic", "<squash>"),
+          NO_TREE,
+          HELD,
+          DELETED,
+          RETIRED,
+        ),
+        stderr: "",
+        branch: "absent",
+        tree: "none",
+      });
+    },
+  );
+
+  scenario(
+    "BROKEN: a squash read that fails is exit 3 under the squash heading, never a refusal",
+    async (ws) => {
+      // The reads behind the proof, each failed by a shim in turn, on a
+      // branch that did squash-land: the refusal the merge produced is not
+      // printed, since the question of the squash was never answered. The tree
+      // check's merge is the second merge-tree of the run, and its block names
+      // the squash commit's parent by sha.
+      const { repo } = await buildRepo(ws, "squashbroken");
+      await commitOnMain(repo, "F", "one\ntwo\nthree\nfour\nfive\n");
+      await git(repo, "push", "-q", "origin", "main");
+      await git(repo, "branch", "-f", "topic", "main");
+      await commitOnBranch(repo, "topic", "F", "one\ntwo\nthree\nfour\nFIVE\n");
+      const parent = await rev(repo, "main");
+      await squashLandTopic(repo);
+      const squash = await rev(repo, "main");
+      await commitOnMain(repo, "F", "one\ntwo\nthree\nfour\ncinq\n");
+      await git(repo, "push", "-q", "origin", "main");
+      const args = ["--repo-root", repo, "--branch", "topic", "--execute"];
+      const run = (tag: string, match: string) =>
+        retire(ws, { repo }, args, { env: gitFailingShim(ws, tag, match) });
+      // The ancestry gate asks merge-base --is-ancestor first, the descent check second, and
+      // that read's 1 is an answer, so its shim fails with git's own 128.
+      const nth = (
+        tag: string,
+        subcommand: string,
+        n: number,
+        status = 1,
+      ): Record<string, string> =>
+        gitShim(
+          ws,
+          tag,
+          `  *"${subcommand}"*)\n${onNth(join(ws, `${tag}-call`), n, `echo "shim: refusing ${subcommand}" >&2; exit ${status}`)}\n;;`,
+        );
+      const secondMergeTree = nth("treecheck", "merge-tree", 2);
+      const secondAncestry = nth("descent", "merge-base --is-ancestor", 2, 128);
+      const brokenAt = (read: string, shim: string): string =>
+        block(
+          "broken",
+          notContained(),
+          ["the squash check could not run", read, `shim: refusing ${shim}`],
+          "fix what is named, then rerun",
+        );
+      expect({
+        patchId: await run("patchid", "patch-id"),
+        diffTree: await run("difftree", "diff-tree -p"),
+        revList: await run("revlist", "rev-list --first-parent"),
+        treeCheck: await retire(ws, { repo }, args, {
+          env: secondMergeTree,
+          known: { parent },
+        }),
+        descent: await retire(ws, { repo }, args, {
+          env: secondAncestry,
+          known: { squash },
+        }),
+      }).toEqual({
+        patchId: {
+          status: EXIT_BROKEN,
+          stdout: lines(FETCH, BRANCH),
+          stderr: brokenAt("git patch-id over the patch of <sha3>..<sha2> exited 1", "patch-id"),
+          branch: "unchanged",
+          tree: "none",
+        },
+        diffTree: {
+          status: EXIT_BROKEN,
+          stdout: lines(FETCH, BRANCH),
+          stderr: brokenAt("git diff-tree <sha3> <sha2> exited 1", "diff-tree -p"),
+          branch: "unchanged",
+          tree: "none",
+        },
+        revList: {
+          status: EXIT_BROKEN,
+          stdout: lines(FETCH, BRANCH),
+          stderr: brokenAt(
+            "git rev-list --first-parent <sha3>..<sha1> exited 1",
+            "rev-list --first-parent",
+          ),
+          branch: "unchanged",
+          tree: "none",
+        },
+        treeCheck: {
+          status: EXIT_BROKEN,
+          stdout: lines(FETCH, BRANCH),
+          stderr: brokenAt(
+            "git merge-tree --write-tree <parent> <sha2> printed no tree, exit 1",
+            "merge-tree",
+          ),
+          branch: "unchanged",
+          tree: "none",
+        },
+        descent: {
+          status: EXIT_BROKEN,
+          stdout: lines(FETCH, BRANCH),
+          stderr: brokenAt(
+            "git merge-base --is-ancestor <sha3> <squash> exited 128",
+            "merge-base --is-ancestor",
+          ),
+          branch: "unchanged",
+          tree: "none",
+        },
+      });
+    },
+  );
+
+  scenario("ALLOW: the re-check before the destructive phase passes by squash too", async (ws) => {
+    // The branch landed by merge, and while the gates ran the mainline was
+    // rewritten into a squash of it followed by a rewrite of its line: the
+    // re-check cannot pass by ancestry or by merge, and passes by squash.
+    const { repo, origin } = await buildRepo(ws, "recheckquash");
+    await commitOnMain(repo, "F", "one\ntwo\nthree\nfour\nfive\n");
+    await git(repo, "push", "-q", "origin", "main");
+    await git(repo, "branch", "-f", "topic", "main");
+    await commitOnBranch(repo, "topic", "F", "one\ntwo\nthree\nfour\nFIVE\n");
+    await landTopic(repo);
+    await git(repo, "push", "-q", "origin", "topic");
+    const other = join(ws, "recheckquash-other");
+    await git(ws, "clone", "-q", origin, other);
+    await git(other, "checkout", "-q", "-B", "rewritten", "origin/main~1");
+    await git(other, "merge", "-q", "--squash", "origin/topic");
+    await git(other, "commit", "-qm", "squash topic");
+    const squash = await rev(other, "rewritten");
+    writeFileSync(join(other, "F"), "one\ntwo\nthree\nfour\ncinq\n");
+    await git(other, "commit", "-qam", "later rewrite");
+    const env = afterGates(
+      ws,
+      "recheckquash",
+      1,
+      `"${REAL_GIT}" -C "${other}" push -q --force origin rewritten:refs/heads/main`,
+    );
+    expect(
+      await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"], {
+        env,
+        known: { squash },
+      }),
+    ).toEqual({
+      status: EXIT_OK,
+      stdout: lines(
+        FETCH,
+        BRANCH,
+        LANDED,
+        NO_TREE,
+        MOVED,
+        `recheck   by squash, ${RECHECKED} matches <squash> on origin/main`,
+        DELETED,
+        RETIRED,
+      ),
+      stderr: "",
+      branch: "absent",
+      tree: "none",
+    });
+  });
+
+  scenario(
+    "ALLOW: a pre-rebase tip squash-landed, its line later rewritten, passes by squash under --original-tip",
+    async (ws) => {
+      // The branch rebased onto the mainline after its one commit squash-landed,
+      // so the rebase dropped it and the branch tip is the mainline's own. The
+      // old tip must still prove landed, and after the later rewrite only the
+      // squash proof can.
+      const { repo } = await buildRepo(ws, "rebasedsquash");
+      await commitOnMain(repo, "F", "one\ntwo\nthree\nfour\nfive\n");
+      await git(repo, "push", "-q", "origin", "main");
+      await git(repo, "branch", "-f", "topic", "main");
+      await commitOnBranch(repo, "topic", "F", "one\ntwo\nthree\nfour\nFIVE\n");
+      const originalTip = await rev(repo, "topic");
+      await squashLandTopic(repo);
+      const squash = await rev(repo, "main");
+      await commitOnMain(repo, "F", "one\ntwo\nthree\nfour\ncinq\n");
+      await git(repo, "push", "-q", "origin", "main");
+      await git(repo, "branch", "-f", "topic", "main");
+      expect(
+        await retire(
+          ws,
+          { repo },
+          ["--repo-root", repo, "--branch", "topic", "--original-tip", originalTip, "--execute"],
+          { known: { squash } },
+        ),
+      ).toEqual({
+        status: EXIT_OK,
+        stdout: lines(
+          FETCH,
+          "branch    refs/heads/topic is at <sha1>",
+          "landed    by ancestry, topic is contained in <sha1>",
+          landedBySquash("the pre-rebase tip", "<squash>"),
+          NO_TREE,
+          HELD,
+          "delete    deleted refs/heads/topic, it was at <sha1>",
+          block("ok", "topic retired at <sha1>, it landed on origin/main"),
+        ),
+        stderr: "",
+        branch: "absent",
+        tree: "none",
+      });
+    },
+  );
+
+  scenario(
     "REFUSE: a directory rename split is a conflict that names no path, refused, not broken",
     async (ws) => {
       // merge-tree exits 1 with a tree and an EMPTY conflicted-file list here
@@ -307,7 +758,10 @@ describe("retire-branch.mts landing gates", () => {
         stderr: block(
           "refused",
           notContained(),
-          ["merging it there conflicts without a file-level path, a directory rename split"],
+          [
+            "merging it there conflicts without a file-level path, a directory rename split",
+            noSquash(),
+          ],
           UNLANDED_NEXT,
         ),
         branch: "unchanged",
@@ -426,25 +880,22 @@ describe("retire-branch.mts landing gates", () => {
   );
 
   scenario(
-    "REFUSE: a gitlink the mainline re-pointed after the squash is a conflict even under diff.ignoreSubmodules=all",
+    "REFUSE: a gitlink the squash dropped is unlanded even under diff.ignoreSubmodules=all",
     async (ws) => {
-      // The branch adds a submodule pointer and a file; both squash-land, then
-      // the mainline points the gitlink elsewhere. Both sides added the gitlink
-      // with different ids, so the merge conflicts on it; diff config does not
-      // reach the merge, and a plain diff under that config would hide the gitlink.
+      // The branch adds a submodule pointer and a file; the squash landed the
+      // file alone. Diff config reaches neither proof: the merge would add the
+      // gitlink, and the branch's patch carries it where the squash's does not,
+      // while a plain diff under that config hides it.
       const { repo } = await buildRepo(ws, "gitlink");
-      const first = "1111111111111111111111111111111111111111";
-      const second = "2222222222222222222222222222222222222222";
+      const pointer = "1111111111111111111111111111111111111111";
       const tree = join(ws, "gitlink-tree");
       await git(repo, "worktree", "add", "-q", tree, "topic");
-      await git(tree, "update-index", "--add", "--cacheinfo", `160000,${first},sub`);
+      await git(tree, "update-index", "--add", "--cacheinfo", `160000,${pointer},sub`);
       writeFileSync(join(tree, "t.txt"), "topic\n");
       await git(tree, "add", "t.txt");
       await git(tree, "commit", "-qm", "gitlink and file");
       await git(repo, "worktree", "remove", "--force", tree);
-      await squashLandTopic(repo);
-      await git(repo, "update-index", "--add", "--cacheinfo", `160000,${second},sub`);
-      await git(repo, "commit", "-qm", "point the gitlink elsewhere");
+      await commitOnMain(repo, "t.txt", "topic\n");
       await git(repo, "push", "-q", "origin", "main");
       await git(repo, "config", "diff.ignoreSubmodules", "all");
       const hiddenByConfig = (await git(repo, "diff", "--name-only", "main", "topic")).trim();
@@ -455,7 +906,7 @@ describe("retire-branch.mts landing gates", () => {
         hiddenByConfig: "",
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH),
-        stderr: conflicts("sub"),
+        stderr: differs("sub"),
         branch: "unchanged",
         tree: "none",
       });
@@ -496,7 +947,7 @@ describe("retire-branch.mts landing gates", () => {
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH),
         // The refusal prints the name decoded, so the invalid byte shows as U+FFFD.
-        stderr: differs("\uFFFD.txt"),
+        stderr: differs("\uFFFD.txt", { base: "<sha1>" }),
         branch: "unchanged",
         tree: "none",
       });
@@ -579,13 +1030,12 @@ describe("retire-branch.mts landing gates", () => {
       ).toEqual({
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED),
-        stderr: differs(
-          "orig.txt",
-          "the pre-rebase tip",
-          "<sha3>",
-          "<sha1>",
-          "run git -C '<ws>/rebased' range-diff <sha3>...<sha2>, the rebase may have dropped work",
-        ),
+        stderr: differs("orig.txt", {
+          label: "the pre-rebase tip",
+          subject: "<sha3>",
+          next: "run git -C '<ws>/rebased' range-diff <sha3>...<sha2>, the rebase may have dropped work",
+          base: "<sha4>",
+        }),
         branch: "unchanged",
         tree: "none",
       });
@@ -616,7 +1066,7 @@ describe("retire-branch.mts landing gates", () => {
       ).toEqual({
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED, NO_TREE, MOVED),
-        stderr: differs("t.txt", RECHECKED, "<sha2>", "<sha3>"),
+        stderr: differs("t.txt", { label: RECHECKED, reference: "<sha3>", base: "<sha3>" }),
         branch: "unchanged",
         tree: "none",
       });
@@ -646,7 +1096,7 @@ describe("retire-branch.mts landing gates", () => {
       ).toEqual({
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED, clean("<ws>/orderly-tree"), MOVED),
-        stderr: differs("t.txt", RECHECKED, "<sha2>", "<sha3>"),
+        stderr: differs("t.txt", { label: RECHECKED, reference: "<sha3>", base: "<sha3>" }),
         branch: "unchanged",
         tree: "present",
       });
@@ -691,13 +1141,13 @@ describe("retire-branch.mts landing gates", () => {
         MOVED,
         `recheck   by ancestry, ${RECHECKED} is contained in <sha3>`,
       ),
-      stderr: differs(
-        "orig.txt",
-        "the pre-rebase tip",
-        "<sha4>",
-        "<sha3>",
-        "run git -C '<ws>/recheckorig' range-diff <sha4>...<sha2>, the rebase may have dropped work",
-      ),
+      stderr: differs("orig.txt", {
+        label: "the pre-rebase tip",
+        subject: "<sha4>",
+        reference: "<sha3>",
+        next: "run git -C '<ws>/recheckorig' range-diff <sha4>...<sha2>, the rebase may have dropped work",
+        base: "<sha5>",
+      }),
       branch: "unchanged",
       tree: "none",
     });
@@ -730,16 +1180,19 @@ describe("retire-branch.mts landing gates", () => {
     },
   );
 
-  scenario("REFUSE: a mode-only difference at the tip is judged", async (ws) => {
+  scenario("REFUSE: a mode change the squash dropped is unlanded by both proofs", async (ws) => {
+    // The branch edits base.txt and makes it executable; the squash landed the
+    // edit alone. The merge would still set the mode, and the branch's patch
+    // carries the mode lines the squash's lacks, so neither proof passes it.
     const { repo } = await buildRepo(ws, "mode");
     const tree = join(ws, "mode-tree");
     await git(repo, "worktree", "add", "-q", tree, "topic");
+    writeFileSync(join(tree, "base.txt"), "edited\n");
+    await git(tree, "add", "base.txt");
     await git(tree, "update-index", "--chmod=+x", "base.txt");
-    await git(tree, "commit", "-qm", "make executable");
+    await git(tree, "commit", "-qm", "edit and make executable");
     await git(repo, "worktree", "remove", "--force", tree);
-    await squashLandTopic(repo);
-    await git(repo, "update-index", "--chmod=-x", "base.txt");
-    await git(repo, "commit", "-qm", "mode back");
+    await commitOnMain(repo, "base.txt", "edited\n");
     await git(repo, "push", "-q", "origin", "main");
     expect(
       await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"]),
@@ -851,7 +1304,7 @@ describe("retire-branch.mts landing gates", () => {
         fetchHeadIsTopic: true,
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH),
-        stderr: differs("t.txt"),
+        stderr: differs("t.txt", { base: "<sha1>" }),
         branch: "unchanged",
         tree: "none",
       });
@@ -878,7 +1331,7 @@ describe("retire-branch.mts landing gates", () => {
         refused: {
           status: EXIT_REFUSED,
           stdout: lines(FETCH, BRANCH),
-          stderr: differs("t.txt"),
+          stderr: differs("t.txt", { base: "<sha1>" }),
           branch: "unchanged",
           tree: "none",
         },
@@ -1343,7 +1796,7 @@ describe("retire-branch.mts worktree gates", () => {
         refused: {
           status: EXIT_REFUSED,
           stdout: lines(FETCH, "branch    refs/heads/wip/a;b$(id) is at <sha2>"),
-          stderr: differs("u.txt", hostile),
+          stderr: differs("u.txt", { label: hostile, base: "<sha1>" }),
           branch: "unchanged",
           tree: "none",
         },
