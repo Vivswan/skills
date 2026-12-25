@@ -280,13 +280,11 @@ const { CriteriaError, companionBlock, selectCriteria, skillDirs, withCriteria }
 const { extractVerdict, isEnoent, isRecord, isTool } = await import("./verdict.mts");
 const z = await import("zod/mini");
 
-/** copilot runs as a CLI; codex and claude run as ACP sessions (acp.mts) and have no argv: ACP_REVIEWERS names the
- * adapter on PATH that serves each and the session mode the review needs. */
+/** copilot runs as a CLI with an argv, and codex and claude as ACP sessions (acp.mts) with none. */
 type CliTool = Extract<Tool, "copilot">;
 type AcpTool = Exclude<Tool, "copilot">;
 
-/** The ACP adapter on PATH for each reviewer, the session mode a read-only review needs, and whether the named
- * pages' skill dirs join the session as additional directories. */
+/** Each ACP reviewer's adapter on PATH, its read-only session mode, and whether named pages' skill dirs join its session. */
 const ACP_REVIEWERS: Record<AcpTool, { adapter: string; mode: string; pageDirs: boolean }> = {
   // read-only: a command or an edit asks and is refused, and its sandbox reads anywhere.
   codex: { adapter: "codex-acp", mode: "read-only", pageDirs: false },
@@ -294,24 +292,25 @@ const ACP_REVIEWERS: Record<AcpTool, { adapter: string; mode: string; pageDirs: 
   claude: { adapter: "claude-agent-acp", mode: "plan", pageDirs: true },
 };
 
-/**
- * The argv a CLI reviewer gets. copilot's flags:
- * - `-p` takes the next argument, so the prompt follows it at once, and `-s` strips the decoration from stdout.
- * - `--available-tools` is a visibility allow-list of the read tools (view, rg, glob). The deny flags stay as
- *   belt-and-braces, since a deny outranks every allow.
- * - `--add-dir` opens each named page's skill dir: file access stops at the cwd and the temp dir, and `-p` has no
- *   one to approve a read past them.
- * - copilot streams no JSON, so its stdout is plain text.
- */
+/** The argv a CLI reviewer gets, each of copilot's flags with its reason beside it. */
 const TOOL_ARGS: Record<CliTool, (prompt: string, pageDirs: string[]) => string[]> = {
   copilot: (prompt, pageDirs) => [
+    // -p takes the next argument, so the prompt follows it at once.
     "-p",
     prompt,
+
+    // -s prints the agent response alone, no stats, in the default text output format.
     "-s",
+
+    // The allow-list only hides tools.
+    // A deny outranks every allow, so the deny flags ride along as belt and braces.
     "--available-tools=view,rg,glob",
     "--deny-tool=write",
     "--deny-tool=shell",
     "--disable-builtin-mcps",
+
+    // Each named page's skill dir: file access stops at the cwd and the temp dir, and -p has no one to
+    // approve a read past them.
     ...pageDirs.flatMap((dir) => ["--add-dir", dir]),
   ],
 };
@@ -325,8 +324,7 @@ const PROMPT_DIR_PREFIX = "rubber-duck-prompt-";
 /** The launch record beside a capture; an exit status in it means the review ended. */
 const STATUS_FILE = "review.status";
 
-/** The named pages a launch record carries, as recordStatus writes them: each with its granted directory and its
- * section lines, never none. */
+/** The named pages a launch record carries, read back in the shape recordStatus wrote. */
 const RECORDED_PAGES = z.array(
   z.strictObject({
     name: z.string(),
@@ -1394,13 +1392,8 @@ function runForeground(
       process.stderr.write(killed ? "reviewer killed\n" : `reviewer exited ${status}\n`);
       let extraction = extractVerdict(tool, readFileSync(scratch.outFile, "utf-8"), rules.criteria);
       if (STALL_STATUS.test(status) || (status !== "0" && extraction.ok)) {
-        extraction = {
-          ok: false,
-          reason: failureReason(
-            status,
-            `reviewer status: ${status}\nstderr kept at ${scratch.errFile}`,
-          ),
-        };
+        const fact = failureReason(status, `reviewer status: ${status}`);
+        extraction = { ok: false, reason: `${fact}\nstderr kept at ${scratch.errFile}` };
       }
       // The capture stays on success too: the printed report names it, so a
       // surprising verdict can be traced to the exact reviewer message.
