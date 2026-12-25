@@ -789,9 +789,15 @@ export function locateSession(
     const paths = pathsIn(project, sessionId);
     if (present(paths.sessionFile)) return paths;
   }
-  if (unreadable.length > 0) {
+  // The first guess and the directory scan can stat the same path: each candidate is listed once.
+  const distinct = [...new Set(unreadable)];
+  if (distinct.length > 0) {
     throw new Error(
-      `no transcript for ${sessionId} under ${projectsRoot(configDir)}, and ${unreadable.length} candidate(s) could not be read: ${unreadable.join(", ")}`,
+      [
+        `could not locate transcript ${sessionId}.jsonl under ${projectsRoot(configDir)}`,
+        `${distinct.length} ${distinct.length === 1 ? "candidate" : "candidates"} could not be read`,
+        ...distinct,
+      ].join("\n"),
     );
   }
   return null;

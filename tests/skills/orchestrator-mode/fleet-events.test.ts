@@ -64,6 +64,7 @@ beforeAll(() => {
   const help = Bun.spawnSync([process.execPath, SCRIPT, "--help"]);
   expect(help.exitCode).toBe(0);
   expect(help.stdout.toString()).toMatch(/^usage: fleet-events\.mts/);
+  for (const line of help.stdout.toString().split("\n")) expect(line.length).toBeLessThan(100);
 }, 120_000);
 
 function ago(minutes: number): string {
@@ -543,7 +544,7 @@ describe("fleet-events.mts", () => {
     await s.start({ inbox: box.path });
     // Jobs wait and the tasks directory is not there: no job can be read, which is trouble, never a running job.
     watch(s, box.path, session, "--quiet-after", "1");
-    const unreadable = `fleet: cannot read job output: ${tasks} is no directory`;
+    const unreadable = `fleet: cannot read job output: ${tasks} is not a directory`;
     expect(rows(s)).toEqual([["alert", unreadable, fileUrl(tasks)]]);
     expect(persistedTarget(s).tasksDir).toBe(tasks);
     mkdirSync(tasks, { recursive: true });
@@ -711,7 +712,7 @@ describe("fleet-events.mts", () => {
     appendLines(pathB, [said(ago(0), null, B)]);
     expect(polled(s, box.path)).toBe(2);
     expect(rows(s).slice(1)).toEqual([
-      ["alert", `fleet: cannot read job output: ${tasks} is no directory`, fileUrl(tasks)],
+      ["alert", `fleet: cannot read job output: ${tasks} is not a directory`, fileUrl(tasks)],
       ["note", "agent builder-b: fine again", fileUrl(pathB)],
     ]);
     s.stop({ inbox: box.path });
@@ -1616,9 +1617,9 @@ describe("fleet-events.mts", () => {
             fileUrl(pathB),
           ],
           ["note", "fleet: reading restored", fileUrl(sidecarA)],
-          ["note", `worktree track-a: head moved to ${headA.slice(0, 12)}`, fileUrl(wtA)],
+          ["note", `worktree track-a: head moved to ${headA.slice(0, 7)}`, fileUrl(wtA)],
           ["note", "fleet: reading restored", fileUrl(pathB)],
-          ["note", `worktree track-b: head moved to ${headB.slice(0, 12)}`, fileUrl(wtB)],
+          ["note", `worktree track-b: head moved to ${headB.slice(0, 7)}`, fileUrl(wtB)],
         ]);
       } finally {
         parked.kill();
@@ -1681,9 +1682,9 @@ describe("fleet-events.mts", () => {
         expect(polled(s, box.path)).toBe(0);
         expect(rows(s)).toEqual([
           ["alert", "worktree track-a: idle 2 polls after work", fileUrl(wtA)],
-          ["note", `worktree track-a: head moved to ${restacked.slice(0, 12)}`, fileUrl(wtA)],
+          ["note", `worktree track-a: head moved to ${restacked.slice(0, 7)}`, fileUrl(wtA)],
           ["alert", "worktree track-a: idle 4 polls after work", fileUrl(wtA)],
-          ["note", `worktree track-a: head moved to ${worked.slice(0, 12)}`, fileUrl(wtA)],
+          ["note", `worktree track-a: head moved to ${worked.slice(0, 7)}`, fileUrl(wtA)],
           ["note", "worktree track-a: active again", fileUrl(wtA)],
           ["alert", "worktree track-a: idle 2 polls after work", fileUrl(wtA)],
           ["note", "worktree track-a: active again", fileUrl(wtA)],
@@ -2325,10 +2326,12 @@ describe("fleet-events.mts", () => {
         expect(polled(s, box.path)).toBe(2);
         expect(polled(s, box.path)).toBe(0);
         expect(rows(s)).toEqual([
-          ["note", `worktree track-b: head moved to ${headB.slice(0, 12)}`, fileUrl(wtB)],
-          ["alert", "worktree track-b: 6 files at HEAD -> 1", fileUrl(wtB)],
+          ["note", `worktree track-b: head moved to ${headB.slice(0, 7)}`, fileUrl(wtB)],
+          ["alert", "worktree track-b: tree at HEAD shrank from 6 files to 1", fileUrl(wtB)],
         ]);
-        expect(await delivered(box, 1)).toEqual([["worktree track-b: 6 files at HEAD -> 1"]]);
+        expect(await delivered(box, 1)).toEqual([
+          ["worktree track-b: tree at HEAD shrank from 6 files to 1"],
+        ]);
         expect(s.state().targets[session.dir]).toMatchObject({
           worktrees: {
             [repo]: { branch: "main", processes: { workers: 1, shells: 0 }, idlePolls: 0 },
@@ -2358,7 +2361,7 @@ describe("fleet-events.mts", () => {
         expect(polled(s, box.path)).toBe(1);
         expect(rows(s).at(-1)).toEqual([
           "note",
-          `worktree track-a: head moved to ${headA.slice(0, 12)}`,
+          `worktree track-a: head moved to ${headA.slice(0, 7)}`,
           fileUrl(wtA),
         ]);
       } finally {
@@ -2596,16 +2599,21 @@ describe("fleet-events.mts", () => {
       env: { ...env, CLAUDE_CODE_SESSION_ID: "" },
     });
     expect(unset.code).toBe(2);
-    expect(unset.stderr).toContain("CLAUDE_CODE_SESSION_ID is unset");
+    const unsetLines = unset.stderr.trimEnd().split("\n");
+    expect([unsetLines[0], unsetLines.at(-1)]).toEqual([
+      "usage: CLAUDE_CODE_SESSION_ID is unset, so this is not a Claude Code session",
+      "next: pass the session directory instead",
+    ]);
     const lost = "00000000-0000-4000-8000-000000000000";
     const nowhere = s.run(["watch", "session"], {
       inbox: box.path,
       env: { ...env, CLAUDE_CODE_SESSION_ID: lost },
     });
     expect(nowhere.code).toBe(2);
-    expect(nowhere.stderr).toContain(
-      `no transcript ${lost}.jsonl under ${join(home, ".claude", "projects")}`,
-    );
+    expect(nowhere.stderr.split("\n").slice(0, 2)).toEqual([
+      `usage: no transcript ${lost}.jsonl under ${join(home, ".claude", "projects")}`,
+      "  CLAUDE_CODE_SESSION_ID names a session this config dir has not written",
+    ]);
 
     // A set CLAUDE_CONFIG_DIR wins over HOME: the session under it is found, the one under HOME is not read.
     const configDir = join(s.fixtureDir, "config");
@@ -2681,8 +2689,9 @@ describe("the two skills side by side", () => {
     for (const skillsDir of [layout.canon, layout.agent]) {
       const r = run(skillsDir);
       expect(r.code).toBe(2);
-      expect(r.stderr).toContain(
-        "install it beside this skill: npx skills add Vivswan/skills -g --skill session-events",
+      expect(r.stderr).toBe(
+        "broken: the session-events skill is not installed beside this one\n" +
+          "next: npx skills add Vivswan/skills -g --skill session-events\n",
       );
     }
   }, 30000);

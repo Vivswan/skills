@@ -1,7 +1,7 @@
 // The git half of a fleet reading: worktree discovery, one bracketed row per worktree, the base
 // ref pinned once per sweep. Every reading that fails is a value, never a row of zeros.
 
-import { execFile } from "node:child_process";
+import { type ExecFileException, execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
@@ -9,6 +9,9 @@ import type { ProcessRow } from "./processes.mts";
 
 const COMMAND_TIMEOUT_MS = 15_000;
 const MAX_BUFFER = 32 * 1024 * 1024;
+
+// git options that take the next argument as their value, so the subcommand is the first word after them.
+const GIT_VALUED_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree"]);
 
 export type RunResult =
   | { ok: true; stdout: Buffer; stderr: Buffer; code: number }
@@ -34,6 +37,45 @@ export function sanitizedEnv(): NodeJS.ProcessEnv {
   // read-only instrument). Set for every git spawn, not per-command flags.
   env.GIT_OPTIONAL_LOCKS = "0";
   return env;
+}
+
+/** The first non-blank line of a command's output or an error's message, trimmed. */
+function firstLine(text: string): string {
+  return (text.trim().split(/\r?\n/)[0] ?? "").trim();
+}
+
+/** A short name for a failed command: `git status` for git, the bare command for the rest. */
+export function commandLabel(cmd: string, args: string[]): string {
+  if (cmd !== "git") return cmd;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] ?? "";
+    if (GIT_VALUED_OPTIONS.has(arg)) i += 1;
+    else if (!arg.startsWith("-")) return `${cmd} ${arg}`;
+  }
+  return cmd;
+}
+
+/**
+ * A kill or an output overflow outranks a warning the command wrote to stderr first. Bun's fallback
+ * message repeats the whole argv, so it serves only a command that never ran.
+ */
+function failureReason(
+  stderr: Buffer,
+  error: ExecFileException,
+  genuineNonzeroExit: boolean,
+): string {
+  if (error.signal != null) {
+    const timeout = error.killed ? `, timed out after ${COMMAND_TIMEOUT_MS} ms` : "";
+    return `killed by ${error.signal}${timeout}`;
+  }
+
+  if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return `output over ${MAX_BUFFER} bytes`;
+
+  const detail = firstLine(stderr.toString("utf8"));
+  if (detail !== "") return detail;
+
+  if (genuineNonzeroExit) return `exited ${error.code}`;
+  return firstLine(error.message);
 }
 
 /**
@@ -77,10 +119,9 @@ export function run(
           resolvePromise({ ok: true, stdout, stderr, code: error.code as number });
           return;
         }
-        const detail = stderr.toString("utf8").trim().split("\n")[0] ?? "";
         resolvePromise({
           ok: false,
-          error: `${cmd} ${args.join(" ")}: ${error.message}${detail ? ` [${detail}]` : ""}`,
+          error: `${commandLabel(cmd, args)}: ${failureReason(stderr, error, genuineNonzeroExit)}`,
           // The exit code, when the failure IS a plain nonzero exit; null for
           // timeouts/signals. Callers that treat a specific exit code as a
           // legitimate state (symbolic-ref exits 1 on a detached HEAD) must
@@ -386,7 +427,7 @@ async function pinnedGitDir(path: string): Promise<{ ok: true; gitDir: string } 
   if (gitValue(gitDirVerify.stdout) !== gitDir) {
     return {
       ok: false,
-      error: `gitdir moved during discovery (${gitDir} -> ${gitValue(gitDirVerify.stdout)})`,
+      error: `gitdir moved during discovery from ${gitDir} to ${gitValue(gitDirVerify.stdout)}`,
     };
   }
   return { ok: true, gitDir };
@@ -434,12 +475,14 @@ async function identityMoved(pinnedGit: PinnedGit, identity: Identity): Promise<
   if (!headAfter.ok) return headAfter.error;
   const headShaAfter = headAfter.stdout.toString("utf8").trim();
   if (headShaAfter !== headSha) {
-    return `HEAD moved mid-row (${headSha} -> ${headShaAfter}); readings are inconsistent`;
+    return `HEAD moved mid-row from ${headSha.slice(0, 7)} to ${headShaAfter.slice(0, 7)}, so the readings disagree`;
   }
   const branchAfter = await readBranch(pinnedGit);
   if (!branchAfter.ok) return branchAfter.error;
   if (branchAfter.branch !== branch) {
-    return `branch moved mid-row (${branch} -> ${branchAfter.branch}); readings are inconsistent`;
+    const was = branch ?? "a detached HEAD";
+    const now = branchAfter.branch ?? "a detached HEAD";
+    return `branch moved mid-row from ${was} to ${now}, so the readings disagree`;
   }
   // Re-discover the gitdir and require it unchanged: this closes the window
   // between the toplevel and gitdir reads in pinnedGitDir (a .git swap between
@@ -448,7 +491,7 @@ async function identityMoved(pinnedGit: PinnedGit, identity: Identity): Promise<
   const gitDirAfter = await run("git", ["-C", path, "rev-parse", "--absolute-git-dir"]);
   if (!gitDirAfter.ok) return gitDirAfter.error;
   if (gitValue(gitDirAfter.stdout) !== gitDir) {
-    return `gitdir moved mid-row (${gitDir} -> ${gitValue(gitDirAfter.stdout)}); readings are inconsistent`;
+    return `gitdir moved mid-row from ${gitDir} to ${gitValue(gitDirAfter.stdout)}, so the readings disagree`;
   }
   return null;
 }

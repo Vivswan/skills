@@ -266,7 +266,7 @@ const SHELLS = new Set(["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh
 const TRANSCRIPT_NAME = /^agent-([^/]+)\.jsonl$/;
 
 // Sha characters an event text shows for a head; git resolves the prefix.
-const SHORT_SHA = 12;
+const SHORT_SHA = 7;
 
 // What `unwatch` takes for one agent of a watched fleet: its name as the event texts spell it, or its agentId.
 const AGENT_PART = /^agent:(.+)$/;
@@ -481,7 +481,7 @@ class FleetReadError extends Error {
     message: string,
     readonly url: string,
   ) {
-    super(message);
+    super(oneLine(message));
   }
 }
 
@@ -490,7 +490,7 @@ try {
   base = await import("../../session-events/scripts/session-events.mts");
 } catch {
   console.error(
-    `the session-events skill is not installed beside this one; install it beside this skill: ${INSTALL}`,
+    `broken: the session-events skill is not installed beside this one\nnext: ${INSTALL}`,
   );
   process.exit(2);
 }
@@ -506,6 +506,10 @@ function minutesBetween(nowMs: number, at: string): number {
 
 function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 function reasonOf(error: unknown): string {
@@ -577,7 +581,8 @@ function sessionTargetPaths(): { sessionFile: string; subagentsDir: string } {
   const sessionId = process.env.CLAUDE_CODE_SESSION_ID;
   if (sessionId === undefined || sessionId === "") {
     throw new UsageError(
-      "CLAUDE_CODE_SESSION_ID is unset: not a Claude Code session; pass the session directory instead",
+      "CLAUDE_CODE_SESSION_ID is unset, so this is not a Claude Code session",
+      "pass the session directory instead",
     );
   }
   const configDir = claudeConfigDir();
@@ -589,7 +594,7 @@ function sessionTargetPaths(): { sessionFile: string; subagentsDir: string } {
   }
   if (found === null) {
     throw new UsageError(
-      `no transcript ${sessionId}.jsonl under ${projectsRoot(configDir)}: CLAUDE_CODE_SESSION_ID names a session this config dir has not written`,
+      `no transcript ${sessionId}.jsonl under ${projectsRoot(configDir)}\nCLAUDE_CODE_SESSION_ID names a session this config dir has not written`,
     );
   }
   return found;
@@ -851,7 +856,7 @@ function jobsOutputTrouble(target: Target, listed: string[]): Trouble | null {
   });
   if (!waiting || isDirectory(target.tasksDir)) return null;
   return {
-    text: `fleet: cannot read job output: ${target.tasksDir} is no directory`,
+    text: `fleet: cannot read job output: ${target.tasksDir} is not a directory`,
     url: fileUrl(target.tasksDir),
   };
 }
@@ -1285,7 +1290,7 @@ function headTransitions(
     events.push({
       kind: "wipe",
       level: "alert",
-      text: `${label}: ${previous.treeFileCount} files at HEAD -> ${row.treeFileCount}`,
+      text: `${label}: tree at HEAD shrank from ${plural(previous.treeFileCount, "file")} to ${row.treeFileCount}`,
       url,
       worktree: row.worktree,
       sha: row.headSha,
@@ -1342,7 +1347,7 @@ function worktreeTransitions(
     const next = restate(
       said,
       "idle",
-      `${label}: idle ${activity.idlePolls} polls after work`,
+      `${label}: idle ${plural(activity.idlePolls, "poll")} after work`,
       activity.idlePolls,
       nowMs,
     );
@@ -1476,10 +1481,12 @@ function troubleTransitions(
   const events: EventInput[] = [];
   const since = new Date(nowMs).toISOString();
   const ledger: Record<string, StandingTrouble> = {};
-  for (const [key, { text, url }] of trouble) {
+  // An alert is one line: a reason from git or lsof may arrive with newlines.
+  for (const [key, entry] of trouble) {
+    const text = oneLine(entry.text);
     const known = target.trouble[key];
-    if (known === undefined) events.push({ kind: "trouble", level: "alert", text, url });
-    ledger[key] = { text, url, since: known?.since ?? since };
+    if (known === undefined) events.push({ kind: "trouble", level: "alert", text, url: entry.url });
+    ledger[key] = { text, url: entry.url, since: known?.since ?? since };
   }
   for (const [key, { url }] of Object.entries(target.trouble)) {
     if (trouble.has(key)) continue;
@@ -1623,7 +1630,7 @@ function listedAgents(target: Target): string {
     return String(names.filter((name) => TRANSCRIPT_NAME.test(name)).length);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? "error";
-    return code === "ENOENT" ? "0" : `not listed (${code})`;
+    return code === "ENOENT" ? "0" : `not listed, ${code}`;
   }
 }
 
@@ -1696,11 +1703,13 @@ runEvents<Target>({
   interval: 60,
   idleInterval: 300,
   usage: [
-    "targets: session (this session's transcript and subagents dir, found by CLAUDE_CODE_SESSION_ID under projects/ in Claude Code's config dir: CLAUDE_CONFIG_DIR, else ~/.claude), or an absolute path to a session directory",
-    "--repo <root>            add the worktree reading for every worktree of this repository that no agent claims (absolute path)",
-    `--quiet-after <minutes>  an open turn with nothing pending is stuck after this long (default ${DEFAULT_QUIET_AFTER_MINUTES})`,
-    "unwatch agent:<name>     takes off the watch the agent with that agentId, else every agent of that name in the event texts, until its transcript moves again; status lists it under removed:",
-    `the session-events skill must be installed beside this one; without it every command exits 2 naming the install: ${INSTALL}`,
+    "  --repo <root>      watch: also read this repository's worktrees no agent claims, an absolute path",
+    `  --quiet-after <m>  watch: an open turn with nothing pending is stuck past m minutes (default: ${DEFAULT_QUIET_AFTER_MINUTES})`,
+    "target: session, this session's transcript and subagents dir under Claude Code's config dir",
+    "        an absolute path to a session directory",
+    "unwatch agent:<x>  takes the agent with agentId x, else every agent named x, off the watch",
+    "        until its transcript moves again, listed by status under removed:",
+    "needs:  the session-events skill beside this one, else every command exits 2 naming the install",
   ],
   parseTarget,
   poll,
