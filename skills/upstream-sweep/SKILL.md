@@ -158,6 +158,7 @@ The script applies the `/verify-with-controls` skill's rules before any zero rea
 - **A repository with no pin and no named item** is exit 3, never an empty reading.
 - **Every instrument that could not answer** is a line under the closing block, counted as blind in its `ok:` line, and named in the report's scope line: a throttled code search, an image registry with no read, a release list that failed.
 - **A search at its cap** of a thousand items is a blind line, and the run offers no mark. The search sorts by best match, so which items the cap left out is unknown, and a watermark moved past them would never read them.
+- **A read the system refused,** the watermark, a `--trace` or `--root` path, a file in a scan, ends the run on `broken:` with the system's words, exit 3: never a zero, and never a usage block, which is for a wrong flag, value, or path.
 
 Specimen: a thread search returned empty for a title known to exist, so the transcripts under the config directory were the working instrument for "why was this filed". The report named the blind instrument and the one that answered.
 

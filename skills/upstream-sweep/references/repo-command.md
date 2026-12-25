@@ -70,3 +70,4 @@ Every text file of the repository, lockfiles and changelogs left out, for `owner
 - **Each distinct item is checked once:** open, closed with its time and reason, or unreadable.
 - **The reason** is an issue's own, or `merged` or `not merged` for a pull request, since only a merge retires a workaround.
 - **A merged pull request or a completed issue** is a candidate to delete the code its comment justifies, by rank 2 on [`SKILL.md`](../SKILL.md).
+- **A file or directory the system refuses to read** ends the run on `broken:`, exit 3, naming it with the system's words, never a zero. A `--root` that is not a directory is a usage block instead, exit 2.

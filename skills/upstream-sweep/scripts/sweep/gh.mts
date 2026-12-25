@@ -4,7 +4,7 @@
 // under forced colors gh colors a piped reply, and colored JSON parses as nothing.
 
 import { spawnSync } from "node:child_process";
-import { oneLine } from "./text.mts";
+import { type Closing, oneLine } from "./text.mts";
 
 /** gh ends a failed request's stderr line with `(HTTP 404)` after its message, or `gh: HTTP 404` alone. */
 const HTTP_STATUS = /(?:\(HTTP (\d{3})\)|^gh: HTTP (\d{3}))\s*$/m;
@@ -46,6 +46,11 @@ export abstract class Stop extends Error {
     this.detail = detail;
     this.next = next;
   }
+
+  /** The block the run ends on. */
+  get closing(): Closing {
+    return { verdict: this.verdict, fact: this.message, detail: this.detail, next: this.next };
+  }
 }
 
 /** The instrument itself failed: gh missing, the signed-in account unreadable, a search that did not answer. */
@@ -53,9 +58,35 @@ export class GhFailure extends Stop {
   readonly verdict = "broken" as const;
 }
 
-/** A reading the sweep declines to give: a zero with no control behind it, a manifest it cannot read, a tree it cannot scan. */
+/**
+ * The system refused a read or write the run needs, with its own words under the fact, as
+ * `EACCES: permission denied, open '/repo/sealed.md'`: the watermark, a flag's directory, a file
+ * in a scan, or the spawn of gh itself.
+ */
+export class SystemFailure extends Stop {
+  readonly verdict = "broken" as const;
+
+  constructor(fact: string, error: unknown) {
+    const words = error instanceof Error ? error.message : String(error);
+    super(fact, [words], "fix what the error names, then run again");
+  }
+}
+
+/** A reading the sweep declines to give: a zero with no control behind it, a manifest that does not parse, nothing to check. */
 export class BlindReading extends Stop {
   readonly verdict = "refused" as const;
+}
+
+/** gh did not run: missing from PATH, so the step is to install it, else the system refused the spawn. */
+function cannotRun(error: Error): Stop {
+  if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+    return new GhFailure(
+      "gh could not run",
+      [error.message],
+      "install gh, then sign in with gh auth login",
+    );
+  }
+  return new SystemFailure("gh could not run", error);
 }
 
 /** The runner over the installed gh, colors off and replies up to the cap. */
@@ -71,13 +102,7 @@ export function ghRunner(): Gh {
       maxBuffer: REPLY_BYTES_CAP,
       stdio: ["ignore", "pipe", "pipe"],
     });
-    if (run.error !== undefined) {
-      throw new GhFailure(
-        "gh could not run",
-        [run.error.message],
-        "install gh, then sign in with gh auth login",
-      );
-    }
+    if (run.error !== undefined) throw cannotRun(run.error);
 
     const status = run.status === 0 ? undefined : HTTP_STATUS.exec(run.stderr);
     const http = status?.[1] ?? status?.[2];

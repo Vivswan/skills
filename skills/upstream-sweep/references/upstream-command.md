@@ -56,6 +56,7 @@ The compare is read for the first ten releases after the merge, stable ones firs
 - **Code search** over the account's own repositories for `owner/repo#12`, up to twenty files per item; a page at twenty is a blind line, since more may name it. Code search allows ten requests a minute; once it throttles, the remaining items are not searched and the report says from which item.
 - **Local trace** over each `--trace` directory, for `owner/repo#12`, the issue or pull URL, and `issue 12` beside the repository's name on one line. Lockfiles and changelogs are not read, nor is anything under `.git`, `node_modules`, `.build`, `.worktrees`, `dist`, `target`, or `.venv`.
 - **A symlink is followed only into the tree,** never into a skipped directory or file, and each file is read once. A file over a megabyte, or a line over two thousand characters, is generated text and is not read. With no `--trace`, a run with items says so once under its control line, and no item carries a local count, never a zero.
+- **A file or directory the system refuses to read** ends the run on `broken:`, exit 3, naming it with the system's words, since a tree that cannot be read is not a zero. A `--trace` path that is not a directory is a usage block instead, exit 2.
 - **What a trace means:** the line is the workaround, the doc line, or the pin that the item's reading now retires or holds. The action names the file and line.
 
 ## The Forks

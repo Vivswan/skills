@@ -496,13 +496,15 @@ function imagePin(
   return { kind: "image", upstream: ghcr, pinned: tag, where: file };
 }
 
-/** What a root entry named like an image file is, a link followed: a file, or nothing (a directory, a dangling or looping link). */
+/** What a root entry named like an image file is, a link followed: a file, or nothing (a directory, a dangling or looping link); a look the system refused breaks the run. */
 function imageFileKind(root: string, entry: Dirent): "file" | "none" {
   if (!entry.isSymbolicLink()) return entry.isFile() ? "file" : "none";
   try {
     return statSync(join(root, entry.name)).isFile() ? "file" : "none";
-  } catch {
-    return "none";
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") return "none";
+    throw error;
   }
 }
 

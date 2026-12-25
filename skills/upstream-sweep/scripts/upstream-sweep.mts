@@ -10,7 +10,7 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ghRunner, loginOf, Stop } from "./sweep/gh.mts";
+import { ghRunner, loginOf, Stop, SystemFailure } from "./sweep/gh.mts";
 import { sweepRepo } from "./sweep/repo.mts";
 import {
   isIsoDate,
@@ -56,9 +56,9 @@ const USAGE = [
   "        upstream's and repo's closing block: ok with the counts, then the blind lines",
   "        upstream's closing block ends on the mark command, or keeps the watermark on a cut window",
   "exits:  0  ok, a reading taken or the watermark saved",
-  "        2  usage, or no watermark saved and no --since",
+  "        2  usage, a wrong flag, value, or path, or no watermark saved and no --since",
   "        3  refused, no reading can be taken from what was read",
-  "        3  broken, gh or the system failed a read or write the run needs",
+  "        3  broken, gh could not run or answer a needed call, or the system refused a read or write",
 ].join("\n");
 
 const UPSTREAM_FLAGS = {
@@ -86,7 +86,13 @@ type Command = keyof typeof SYNOPSIS;
 /** The step after a watermark that cannot be used: mark writes the file whole without reading it. */
 const MARK_REWRITES = "rewrite it with upstream-sweep.mts mark <iso>, or delete it";
 
-/** The advice parseArgs appends to an unknown option: every command here refuses a positional, so it never applies. */
+/** The fact a run ends on when a read or write it did not name failed on the system. */
+const REFUSED_RUN = "the run stopped on a read or write the system refused";
+
+/** The stat errors that mean a flag's path names no directory: nothing there, a file in the way, a link that loops. */
+const NO_DIRECTORY = new Set(["ENOENT", "ENOTDIR", "ELOOP"]);
+
+/** The advice parseArgs appends to an unknown option: no positional here starts with a dash, so it never applies. */
 const POSITIONAL_ADVICE = /\. To specify a positional argument starting with a '-'.*$/s;
 
 /** The flags a command declares: parseArgs's option shape, with the short alias and the repeat allowed. */
@@ -162,14 +168,14 @@ function help(): number {
   return 0;
 }
 
-/** A directory a flag names, or usage: nothing there, a file in the way, or a read the system refused. */
-function directoryOrUsage(flag: string, path: string, command: Command): void {
+/** A directory a flag names: nothing there, a file in the way, or a looping link is usage, a look the system refused is broken. */
+function directoryOf(flag: string, path: string, command: Command): void {
   try {
     if (statSync(path).isDirectory()) return;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT" && code !== "ENOTDIR") {
-      usage(`${flag} ${path} could not be read`, { form: command, detail: [describe(error)] });
+    if (code === undefined || !NO_DIRECTORY.has(code)) {
+      throw new SystemFailure(`${flag} ${path} could not be read`, error);
     }
   }
   usage(`${flag} ${path} is not a directory`, { form: command });
@@ -182,7 +188,7 @@ function noArgument(command: Command, positionals: readonly string[]): never {
   usage(`${command} takes no argument, got '${first}'`, { form: command, detail });
 }
 
-/** The saved watermark, or undefined when none was saved; a file that cannot be used is a usage error. */
+/** The saved watermark, or undefined when none was saved; a file of another shape is usage, one the system refused is broken. */
 function savedWatermark(): Watermark | undefined {
   try {
     return readWatermark();
@@ -190,11 +196,7 @@ function savedWatermark(): Watermark | undefined {
     if (error instanceof WatermarkShape) {
       usage(error.message, { form: "upstream", detail: error.detail, next: MARK_REWRITES });
     }
-    usage(`the watermark at ${watermarkPath()} could not be read`, {
-      form: "upstream",
-      detail: [describe(error)],
-      next: "fix what the error names, then run again",
-    });
+    throw new SystemFailure(`the watermark at ${watermarkPath()} could not be read`, error);
   }
 }
 
@@ -221,7 +223,7 @@ function runUpstream(argv: string[]): number {
   const { since, waiting } = watermarkOf(flags.since);
   const start = new Date().toISOString();
   const trace = (flags.trace ?? []).map((dir) => resolve(dir));
-  for (const dir of trace) directoryOrUsage("--trace", dir, "upstream");
+  for (const dir of trace) directoryOf("--trace", dir, "upstream");
   const gh = ghRunner();
   const document = sweepUpstream(gh, loginOf(gh), {
     since,
@@ -240,7 +242,7 @@ async function runRepo(argv: string[]): Promise<number> {
   if (positionals.length > 0) noArgument("repo", positionals);
 
   const root = resolve(flags.root ?? ".");
-  directoryOrUsage("--root", root, "repo");
+  directoryOf("--root", root, "repo");
   const document = await sweepRepo(ghRunner(), { root, preRelease: flags["pre-release"] === true });
   console.log(flags.json === true ? JSON.stringify(document, null, 2) : renderRepo(document));
   return 0;
@@ -288,18 +290,8 @@ async function main(argv: string[]): Promise<number> {
     if (command === "repo") return await runRepo(rest);
     if (command === "mark") return runMark(rest);
   } catch (error) {
-    if (error instanceof Stop) {
-      const { verdict, message: fact, detail, next } = error;
-      stop({ verdict, fact, detail, next });
-    }
-    if (isSystemError(error)) {
-      stop({
-        verdict: "broken",
-        fact: "the run stopped on a read or write the system refused",
-        detail: [error.message],
-        next: "fix what the error names, then run again",
-      });
-    }
+    if (error instanceof Stop) stop(error.closing);
+    if (isSystemError(error)) stop(new SystemFailure(REFUSED_RUN, error).closing);
     throw error;
   }
   return usage(`unknown command '${command}'`);

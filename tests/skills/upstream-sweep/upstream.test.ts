@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
 import type { Gh } from "../../../skills/upstream-sweep/scripts/sweep/gh.mts";
@@ -695,7 +695,7 @@ describe("the watermark", () => {
   });
 
   test.skipIf(process.getuid?.() === 0)(
-    "a watermark file that cannot be read is a usage error with the system's words, never a silent default",
+    "a watermark file the system refuses to read is a broken block with the system's words, exit 3",
     () => {
       const state = temps.dir("upstream-sweep-state-");
       mkdirSync(join(state, "upstream-sweep"));
@@ -708,13 +708,14 @@ describe("the watermark", () => {
       } finally {
         chmodSync(file, 0o644);
       }
-      expect(result.status).toBe(2);
+      expect(result).toMatchObject({ status: 3, stdout: "" });
       // the system's words name the file by its full path, which the wrap may carry onto a second line
       expect(result.stderr).toStartWith(
-        `usage: the watermark at ${file} could not be read\n  EACCES: permission denied, open`,
+        `broken: the watermark at ${file} could not be read\n  EACCES: permission denied, open`,
       );
-      expect(result.stderr).toContain(`'${file}'\n  ${FORMS.upstream}\n`);
-      expect(result.stderr).toEndWith("\nnext: fix what the error names, then run again\n");
+      expect(result.stderr).toEndWith(
+        `'${file}'\nnext: fix what the error names, then run again\n`,
+      );
       expect(result.calls).toEqual([]);
     },
   );
@@ -2382,24 +2383,19 @@ describe("usage", () => {
     expect(result.calls).toEqual([]);
   });
 
-  test.skipIf(process.getuid?.() === 0)(
-    "a directory the system refuses to look into is a usage block with the system's words",
-    () => {
-      const sealed = temps.dir("upstream-sweep-sealed-");
-      const child = join(sealed, "child");
-      chmodSync(sealed, 0o000);
-      let result: Run;
-      try {
-        result = run(["repo", "--root", child], []);
-      } finally {
-        chmodSync(sealed, 0o755);
-      }
+  test.each<[string, (path: string) => string[], string]>([
+    ["--root", (path) => ["repo", "--root", path], FORMS.repo],
+    ["--trace", (path) => ["upstream", "--since", SINCE, "--trace", path], FORMS.upstream],
+  ])(
+    "a looping link given as %s is a usage block, never a system refusal",
+    (flag, argsOf, form) => {
+      const loop = join(temps.dir("upstream-sweep-loop-"), "loop");
+      symlinkSync("loop", loop);
+      const result = run(argsOf(loop), []);
       expect(result).toMatchObject({ status: 2, stdout: "" });
-      // the system's words name the path, which the wrap may carry onto a second line
-      expect(result.stderr).toStartWith(
-        `usage: --root ${child} could not be read\n  EACCES: permission denied, stat`,
+      expect(result.stderr).toBe(
+        `usage: ${flag} ${loop} is not a directory\n  ${form}\nnext: rerun with --help\n`,
       );
-      expect(result.stderr).toEndWith(`'${child}'\n  ${FORMS.repo}\nnext: rerun with --help\n`);
       expect(result.calls).toEqual([]);
     },
   );
@@ -2471,9 +2467,9 @@ describe("usage", () => {
         "        upstream's and repo's closing block: ok with the counts, then the blind lines",
         "        upstream's closing block ends on the mark command, or keeps the watermark on a cut window",
         "exits:  0  ok, a reading taken or the watermark saved",
-        "        2  usage, or no watermark saved and no --since",
+        "        2  usage, a wrong flag, value, or path, or no watermark saved and no --since",
         "        3  refused, no reading can be taken from what was read",
-        "        3  broken, gh or the system failed a read or write the run needs",
+        "        3  broken, gh could not run or answer a needed call, or the system refused a read or write",
         "",
       ].join("\n"),
     );
@@ -2496,6 +2492,75 @@ describe("a run that cannot go on", () => {
       /^broken: gh could not run\n {2}.+\nnext: install gh, then sign in with gh auth login\n$/,
     );
   });
+
+  // bun's own PATH search skips a file it cannot execute and reports ENOENT, so the spawn the
+  // system refuses is an executable that is no program: ENOEXEC, where a noexec mount gives EACCES
+  test("gh on PATH that cannot execute is a broken block with the system's words, never the install step", () => {
+    const bin = temps.dir("upstream-sweep-noexec-");
+    writeFileSync(join(bin, "gh"), Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 0]), { mode: 0o755 });
+    const result = run(["upstream", "--since", SINCE], [], { PATH: bin });
+    expect(result).toMatchObject({ status: 3, stdout: "" });
+    expect(result.stderr).toMatch(
+      /^broken: gh could not run\n {2}ENOEXEC: .*\nnext: fix what the error names, then run again\n$/,
+    );
+  });
+
+  test.skipIf(process.getuid?.() === 0).each<[string, (child: string) => string[]]>([
+    ["--root", (child) => ["repo", "--root", child]],
+    ["--trace", (child) => ["upstream", "--since", SINCE, "--trace", child]],
+  ])(
+    "a %s directory the system refuses to look into is a broken block with the system's words, exit 3",
+    (flag, argsOf) => {
+      const sealed = temps.dir("upstream-sweep-sealed-");
+      const child = join(sealed, "child");
+      chmodSync(sealed, 0o000);
+      let result: Run;
+      try {
+        result = run(argsOf(child), []);
+      } finally {
+        chmodSync(sealed, 0o755);
+      }
+      expect(result).toMatchObject({ status: 3, stdout: "" });
+      // the system's words name the path, which the wrap may carry onto a second line
+      expect(result.stderr).toStartWith(
+        `broken: ${flag} ${child} could not be read\n  EACCES: permission denied, stat`,
+      );
+      expect(result.stderr).toEndWith(
+        `'${child}'\nnext: fix what the error names, then run again\n`,
+      );
+      expect(result.calls).toEqual([]);
+    },
+  );
+
+  test.skipIf(process.getuid?.() === 0)(
+    "a --trace file the system refuses to read is a broken block naming it, exit 3, never a zero",
+    () => {
+      const root = join(temps.dir("upstream-sweep-trace-"), "dotfiles");
+      mkdirSync(root);
+      const sealed = join(root, "sealed.md");
+      writeFileSync(sealed, "see octo-org/widgets#12\n");
+      chmodSync(sealed, 0o000);
+      const plan = [
+        LOGIN,
+        search("prs", SINCE, 1000, [itemRow(WIDGETS, 12, "a fix", "2026-12-18T09:00:00Z", "pr")]),
+        search("issues", SINCE, 1000, []),
+      ];
+      let result: Run;
+      try {
+        result = run(["upstream", "--since", SINCE, "--trace", root], plan);
+      } finally {
+        chmodSync(sealed, 0o644);
+      }
+      expect(result).toMatchObject({ status: 3, stdout: "" });
+      expect(result.stderr).toStartWith(
+        "broken: dotfiles/sealed.md cannot be read\n  EACCES: permission denied, open",
+      );
+      expect(result.stderr).toEndWith(
+        `'${sealed}'\nnext: fix what the error names, then run again\n`,
+      );
+      expectConversation(result, plan);
+    },
+  );
 
   test("an account gh cannot name is a broken block with gh's own words, exit 3", () => {
     const plan: PlannedCall[] = [

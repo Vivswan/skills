@@ -7,7 +7,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
 import { fakeGh, type PlannedCall } from "../../helpers/fake-gh";
 import { tempDirs } from "../../helpers/temp-dirs";
@@ -502,6 +502,56 @@ describe("what the repo command refuses", () => {
       );
       expect(result.stderr).toEndWith(
         `'${join(root, "upstreams.yml")}'\nnext: fix what the error names, then run again\n`,
+      );
+      expect(result.calls).toEqual([]);
+    },
+  );
+
+  test.skipIf(process.getuid?.() === 0)(
+    "a linked Dockerfile the system refuses to look at is a broken block from the image read, never a dropped pin",
+    async () => {
+      const root = temps.dir("upstream-sweep-sealed-link-");
+      mkdirSync(join(root, "sealed"));
+      writeFileSync(join(root, "sealed", "Dockerfile"), "FROM ghcr.io/octo-org/base:1.2.0\n");
+      symlinkSync(join("sealed", "Dockerfile"), join(root, "Dockerfile"));
+      chmodSync(join(root, "sealed"), 0o000);
+      let result: Run;
+      try {
+        result = await run(["repo", "--root", root], []);
+      } finally {
+        chmodSync(join(root, "sealed"), 0o755);
+      }
+      expect(result).toMatchObject({ status: 3, stdout: "" });
+      expect(result.stderr).toStartWith(
+        "broken: the run stopped on a read or write the system refused\n  EACCES: permission denied, stat",
+      );
+      expect(result.stderr).toEndWith(
+        `'${join(root, "Dockerfile")}'\nnext: fix what the error names, then run again\n`,
+      );
+      expect(result.calls).toEqual([]);
+    },
+  );
+
+  test.skipIf(process.getuid?.() === 0)(
+    "a file in the repository the system refuses to read is a broken block naming it, never a zero",
+    async () => {
+      const root = temps.dir("upstream-sweep-sealed-file-");
+      writeFileSync(join(root, "upstreams.yml"), "octo-org/console: 0.1.16\n");
+      const sealed = join(root, "sealed.md");
+      writeFileSync(sealed, "see octo-org/widgets#12\n");
+      chmodSync(sealed, 0o000);
+      let result: Run;
+      try {
+        result = await run(["repo", "--root", root], []);
+      } finally {
+        chmodSync(sealed, 0o644);
+      }
+      expect(result).toMatchObject({ status: 3, stdout: "" });
+      expect(result.stderr).toStartWith(
+        `broken: ${basename(root)}/sealed.md cannot be read\n  EACCES: permission denied, open`,
+      );
+      expect(result.stderr).toEndWith(
+        `'${sealed}'\nnext: fix what the error names, then run again\n`,
       );
       expect(result.calls).toEqual([]);
     },

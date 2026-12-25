@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BlindReading } from "../../../skills/upstream-sweep/scripts/sweep/gh.mts";
+import { SystemFailure } from "../../../skills/upstream-sweep/scripts/sweep/gh.mts";
 import {
   itemMatcher,
   referencesOf,
@@ -148,18 +148,21 @@ describe("a tree the scan cannot read", () => {
   // root reads anything, so under it the refusals never happen and the case has nothing to show
   const asRoot = process.getuid?.() === 0;
 
-  /** The refusal the scan ends on: its fact, and the system's own words under it. */
+  /** The broken block the run ends on: its fact, the system's own words under it, and its step. */
   function refusalOf(root: string): { fact: string; detail: readonly string[] } {
     try {
       referencesOf(root);
     } catch (error) {
-      if (error instanceof BlindReading) return { fact: error.message, detail: error.detail };
-      throw error;
+      if (!(error instanceof SystemFailure)) throw error;
+
+      expect(error.verdict).toBe("broken");
+      expect(error.next).toBe("fix what the error names, then run again");
+      return { fact: error.message, detail: error.detail };
     }
-    throw new Error("the scan did not refuse");
+    throw new Error("the scan did not stop");
   }
 
-  test.skipIf(asRoot)("a directory the scan cannot list refuses the scan, named", () => {
+  test.skipIf(asRoot)("a directory the scan cannot list breaks the run, named", () => {
     const root = temps.dir("upstream-sweep-locked-");
     mkdirSync(join(root, "locked"));
     writeFileSync(join(root, "locked", "note.md"), "see octo-org/widgets#12\n");
@@ -176,7 +179,7 @@ describe("a tree the scan cannot read", () => {
   });
 
   test.skipIf(asRoot)(
-    "a directory the scan can list but not search refuses the scan at its first file, named",
+    "a directory the scan can list but not search breaks the run at its first file, named",
     () => {
       const root = temps.dir("upstream-sweep-unsearchable-");
       mkdirSync(join(root, "shelf"));
@@ -194,7 +197,7 @@ describe("a tree the scan cannot read", () => {
     },
   );
 
-  test.skipIf(asRoot)("a file the scan cannot read refuses the scan, named", () => {
+  test.skipIf(asRoot)("a file the scan cannot read breaks the run, named", () => {
     const root = temps.dir("upstream-sweep-sealed-");
     writeFileSync(join(root, "sealed.md"), "see octo-org/widgets#12\n");
     chmodSync(join(root, "sealed.md"), 0o000);
