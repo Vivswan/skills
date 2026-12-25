@@ -1,4 +1,4 @@
-// The launch harness the two run-review launcher suites share: the fake codex and adapter binaries first
+// The launch harness the three run-review launcher suites share: the fake codex and adapter binaries first
 // on PATH, a disposable codex home, prompt files minted through `prepare`, and one launch of the script with
 // the fake ACP agent playing a scripted turn. A factory, as tempDirs is: bun:test binds hooks to the
 // registering file, so the sweep of the minted prompt dirs is registered from each suite.
