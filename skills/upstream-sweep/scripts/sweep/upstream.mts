@@ -8,6 +8,7 @@ import { forkReports } from "./forks.mts";
 import {
   arrayOf,
   BlindReading,
+  type Failed,
   failureLines,
   failureOf,
   type Gh,
@@ -27,8 +28,8 @@ import type {
   Trace,
   UpstreamDocument,
 } from "./records.mts";
-import { type ReleaseLists, type ShipReading, shipOf } from "./releases.mts";
-import { listed, plural } from "./text.mts";
+import { type ReleaseLists, type ShipReading, shipOf, unreadText } from "./releases.mts";
+import { plural } from "./text.mts";
 import { traceItems } from "./traces.mts";
 
 // The most items one search returns: GitHub's search stops here, so a full page is said to be cut.
@@ -379,7 +380,7 @@ function codeHits(
   gh: Gh,
   login: string,
   item: Item,
-): CodeHit[] | { readonly throttled: true } | { readonly failed: string } {
+): CodeHit[] | { readonly throttled: true } | Failed {
   const reply = gh([
     "search",
     "code",
@@ -464,9 +465,7 @@ function itemReport(sweep: Sweep, item: Item, local: readonly Trace[] | null): I
   if (ship?.kind === "blind") {
     blind.push(`${key}: ${ship.why}`);
   } else if (shipping !== null && shipping.unread.length > 0) {
-    blind.push(
-      `${key}: ${listed(shipping.unread)} could not be read, and another release answered`,
-    );
+    blind.push(`${key}: ${unreadText(shipping.unread)}, and another release answered`);
   }
 
   const code = reason.kind === "reopened" ? null : codeOf(sweep, item);

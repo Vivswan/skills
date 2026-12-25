@@ -19,7 +19,13 @@ import {
   stringField,
 } from "./gh.mts";
 import type { CommentReport, Gap, Pin, PinReport, RepoDocument } from "./records.mts";
-import { compareStatus, RELEASES_READ, type Release, releasesOf } from "./releases.mts";
+import {
+  compareStatus,
+  listFailure,
+  RELEASES_READ,
+  type Release,
+  releasesOf,
+} from "./releases.mts";
 import { oneLine, plural, shortSha } from "./text.mts";
 import { referencesOf } from "./traces.mts";
 import { gapOf, versionOf } from "./versions.mts";
@@ -639,11 +645,9 @@ function highestRelease(releases: readonly Release[]): Release | undefined {
 /** A GitHub repository's latest release, else its latest tag. */
 function githubLatest(gh: Gh, repo: string, preRelease: boolean): Latest {
   const notes = `https://github.com/${repo}/releases`;
-  const releases = releasesOf(gh, repo, preRelease ? "all" : "stable");
-  if (releases === undefined) {
-    const flag = preRelease ? "" : " --exclude-pre-releases";
-    return blindUnreadable(repo, `gh release list --repo ${repo}${flag} failed`);
-  }
+  const scope = preRelease ? "all" : "stable";
+  const releases = releasesOf(gh, repo, scope);
+  if ("failed" in releases) return blindUnreadable(repo, listFailure(repo, scope, releases.failed));
 
   const candidates = preRelease ? releases : releases.filter((release) => !release.prerelease);
   const latest = highestRelease(candidates);
@@ -652,9 +656,7 @@ function githubLatest(gh: Gh, repo: string, preRelease: boolean): Latest {
   }
 
   const every = preRelease ? releases : releasesOf(gh, repo, "all");
-  if (every === undefined) {
-    return blindUnreadable(repo, `gh release list --repo ${repo} failed`);
-  }
+  if ("failed" in every) return blindUnreadable(repo, listFailure(repo, "all", every.failed));
   const flagged = new Set(
     every.filter((release) => release.prerelease).map((release) => release.tag),
   );
@@ -708,9 +710,9 @@ function flakeGap(gh: Gh, pin: Pin, head: string, blind: string[]): Gap {
   const at = `${pin.ref ?? "HEAD"} at ${shortSha(head)}`;
   const locked = `the locked ${shortSha(pin.pinned)}`;
   blind.push(
-    status === undefined
-      ? `${pin.upstream}: ${at} could not be compared with ${locked}`
-      : `${pin.upstream}: ${at} does not descend from ${locked}, the compare reads ${status}`,
+    typeof status === "string"
+      ? `${pin.upstream}: ${at} does not descend from ${locked}, the compare reads ${status}`
+      : `${pin.upstream}: ${at} could not be compared with ${locked}, ${status.failed}`,
   );
   return "unknown";
 }

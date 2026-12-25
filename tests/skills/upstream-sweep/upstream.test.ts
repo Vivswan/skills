@@ -853,18 +853,34 @@ describe("the forks", () => {
     expectConversation(result, plan);
   });
 
-  test("a fork whose default branch cannot be read is unread, so no zero is listed", () => {
-    const plan = [
-      ...emptyWindow(),
-      FORK_LIST,
-      {
-        args: ["api", "repos/example-user/widgets"],
-        stdout: JSON.stringify({ parent: { full_name: WIDGETS, default_branch: "main" } }),
-      },
-    ];
-    const result = run(["upstream", "--since", SINCE], plan);
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain(
+  test.each<[string, PlannedCall[], string[]]>([
+    [
+      "a fork whose record cannot be read",
+      [
+        {
+          args: ["api", "repos/example-user/widgets"],
+          status: 1,
+          stderr: "gh: Internal Server Error (HTTP 500)\n",
+        },
+      ],
+      [
+        "example-user/widgets: fork of an unread parent, no branch read",
+        "  control: failed, the fork could not be read, gh: Internal Server Error (HTTP 500)",
+        "",
+        "ok: 0 items and 1 fork read, 1 blind line",
+        "  example-user/widgets: control failed, the fork could not be read,",
+        "    gh: Internal Server Error (HTTP 500)",
+        "next:",
+      ],
+    ],
+    [
+      "a fork whose default branch cannot be read",
+      [
+        {
+          args: ["api", "repos/example-user/widgets"],
+          stdout: JSON.stringify({ parent: { full_name: WIDGETS, default_branch: "main" } }),
+        },
+      ],
       [
         `example-user/widgets: fork of ${WIDGETS}, no branch read`,
         "  control: failed, the fork's default branch was not readable, so no zero can be told from it",
@@ -873,8 +889,31 @@ describe("the forks", () => {
         "  example-user/widgets: control failed, the fork's default branch was not readable,",
         "    so no zero can be told from it",
         "next:",
-      ].join("\n"),
-    );
+      ],
+    ],
+    [
+      "a fork whose branch list cannot be read",
+      [
+        forkRecord("main"),
+        {
+          args: ["api", "repos/example-user/widgets/branches?per_page=100", "--jq", ".[].name"],
+          ...NOT_FOUND,
+        },
+      ],
+      [
+        `example-user/widgets: fork of ${WIDGETS}, no branch read`,
+        "  control: failed, the branches were not readable, gh: Not Found (HTTP 404)",
+        "",
+        "ok: 0 items and 1 fork read, 1 blind line",
+        "  example-user/widgets: control failed, the branches were not readable, gh: Not Found (HTTP 404)",
+        "next:",
+      ],
+    ],
+  ])("%s fails its control and says why, so no zero is listed", (_, calls, lines) => {
+    const plan = [...emptyWindow(), FORK_LIST, ...calls];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(lines.join("\n"));
     expect(result.stdout).not.toContain("  at 0 ahead:");
     expectConversation(result, plan);
   });
@@ -1287,10 +1326,60 @@ describe("where a merge ships", () => {
       "  ships in v2.0.1, published 2026-12-22 00:00, which contains it\n",
     );
     expect(result.stdout).toContain(
-      `1 blind line\n  ${WIDGETS}#12: the compare of v2.0.0 could not be read, and another release answered\n`,
+      [
+        "1 blind line",
+        `  ${WIDGETS}#12: the compare of v2.0.0 could not be read,`,
+        "    gh: Internal Server Error (HTTP 500), and another release answered",
+        "next:",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
+
+  test.each<[string, Partial<PlannedCall>, string[]]>([
+    [
+      "the same words",
+      { status: 1, stderr: "gh: Internal Server Error (HTTP 500)\n" },
+      [
+        `  ${WIDGETS}#12: the compare of v2.0.0 and the compare of v2.0.1 could not be read,`,
+        "    gh: Internal Server Error (HTTP 500), and another release answered",
+      ],
+    ],
+    [
+      "other words",
+      NOT_FOUND,
+      [
+        `  ${WIDGETS}#12: the compare of v2.0.0 could not be read,`,
+        "    gh: Internal Server Error (HTTP 500), and the compare of v2.0.1 could not be read,",
+        "    gh: Not Found (HTTP 404), and another release answered",
+      ],
+    ],
+  ])(
+    "two failed compares gh refused with %s are named together or apart by those words",
+    (_, second, lines) => {
+      const failing = (tag: string, reply: Partial<PlannedCall>): PlannedCall => ({
+        args: ["api", `repos/${WIDGETS}/compare/${SHA12}...${tag}`, "--jq", ".status"],
+        ...reply,
+      });
+      const plan = [
+        ...mergedPr(WIDGETS, 12, "main", SHA12),
+        releases(WIDGETS, [
+          { tag: "v2.0.0", at: "2026-12-19T00:00:00Z" },
+          { tag: "v2.0.1", at: "2026-12-20T00:00:00Z" },
+          { tag: "v2.0.2", at: "2026-12-22T00:00:00Z" },
+        ]),
+        failing("v2.0.0", { status: 1, stderr: "gh: Internal Server Error (HTTP 500)\n" }),
+        failing("v2.0.1", second),
+        compare(WIDGETS, SHA12, "v2.0.2", "ahead"),
+        codeSearch(WIDGETS, 12, { stdout: "[]" }),
+        NO_FORKS,
+      ];
+      const result = run(["upstream", "--since", SINCE], plan);
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(["1 blind line", ...lines, "next:"].join("\n"));
+      expectConversation(result, plan);
+    },
+  );
 
   test("at the compare cap, a failed compare is reported as the failure, never as 'do not contain it'", () => {
     const tags = Array.from({ length: 11 }, (_, index) => ({
@@ -1316,7 +1405,7 @@ describe("where a merge ships", () => {
       [
         "1 blind line",
         `  ${WIDGETS}#12: the compare of v2.0.1 could not be read,`,
-        "    and 1 more after the first 10 was not compared",
+        "    gh: Internal Server Error (HTTP 500), and 1 more after the first 10 was not compared",
         "next:",
       ].join("\n"),
     );
@@ -1514,7 +1603,12 @@ describe("where a merge ships", () => {
       "  ships in 1.4.3, published 2026-12-23 12:00, which contains it\n",
     );
     expect(result.stdout).toContain(
-      `1 blind line\n  ${GADGETS}#7: the notes of 1.4.2 could not be read, and another release answered\n`,
+      [
+        "1 blind line",
+        `  ${GADGETS}#7: the notes of 1.4.2 could not be read, gh: Internal Server Error (HTTP 500),`,
+        "    and another release answered",
+        "next:",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
@@ -1609,7 +1703,8 @@ describe("where a merge ships", () => {
       [
         "1 blind line",
         `  ${WIDGETS}#12: gh release list --repo ${WIDGETS} failed,`,
-        "    and the compare of v2.0.0 could not be read",
+        "    gh: Internal Server Error (HTTP 500), and the compare of v2.0.0 could not be read,",
+        "    gh: Internal Server Error (HTTP 500)",
         "next:",
       ].join("\n"),
     );
@@ -1691,12 +1786,16 @@ describe("where a merge ships", () => {
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
-      `  where it ships is blind, gh release list --repo ${WIDGETS} failed\n`,
+      [
+        `  where it ships is blind, gh release list --repo ${WIDGETS} failed,`,
+        "    gh: Internal Server Error (HTTP 500)",
+        "",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
 
-  test("past the cap on the stable list alone, a whole list that fails leaves the blind verdict standing", () => {
+  test("past the cap on the stable list alone, a whole list that fails keeps the cap verdict and names the failed list", () => {
     const tags = Array.from({ length: 11 }, (_, index) => ({
       tag: `v2.0.${index + 1}`,
       at: `2026-12-${String(index + 19).padStart(2, "0")}T00:00:00Z`,
@@ -1728,7 +1827,12 @@ describe("where a merge ships", () => {
     expect(result.status).toBe(0);
     // eleven stable releases and the spelled pre-release: twelve known, ten compared
     expect(result.stdout).toContain(
-      "  where it ships is blind, 12 releases after the merge, and the first 10 compared do not contain it\n",
+      [
+        "1 blind line",
+        `  ${WIDGETS}#12: 12 releases after the merge, and the first 10 compared do not contain it,`,
+        `    and gh release list --repo ${WIDGETS} failed, gh: Internal Server Error (HTTP 500)`,
+        "next:",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
@@ -1826,7 +1930,12 @@ describe("where a merge ships", () => {
       "  ships in v4.0.1-beta2, published 2026-12-19 00:00, which contains it\n",
     );
     expect(result.stdout).toContain(
-      `1 blind line\n  ${LAMPS}#3: the compare of v4.0.1 could not be read, and another release answered\n`,
+      [
+        "1 blind line",
+        `  ${LAMPS}#3: the compare of v4.0.1 could not be read, gh: Internal Server Error (HTTP 500),`,
+        "    and another release answered",
+        "next:",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
