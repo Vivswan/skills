@@ -262,7 +262,7 @@ function rewriteState(s: Scenario, mutate: (target: PersistedTarget) => void): v
 function polled(s: Scenario, inbox: string): number {
   const result = s.run(["poll"], { inbox });
   expect(result.code).toBe(0);
-  return Number(/polled; (\d+) event\(s\)/.exec(result.stdout)?.[1]);
+  return Number(/ok: polled, (\d+) events?/.exec(result.stdout)?.[1]);
 }
 
 /** Every event as the log holds it: its level, its text, and its URL. */
@@ -487,7 +487,7 @@ describe("fleet-events.mts", () => {
     appendLines(pathA, [toolResult(ago(34), "toolu_a1"), pendingBash(ago(33), "toolu_a2", A)]);
     const removed = s.run(["unwatch", "agent:builder-a"], { inbox: box.path });
     expect(removed.code).toBe(0);
-    expect(removed.stdout).toBe(`unwatched agent:builder-a for session ${process.pid}\n`);
+    expect(removed.stdout).toBe(`ok: unwatched agent:builder-a for session ${process.pid}\n`);
     expect(statusLines(s, box.path)).toEqual(["reading: agents 2", "removed: builder-a", stuckB]);
     expect(polled(s, box.path)).toBe(0);
     expect(polled(s, box.path)).toBe(0);
