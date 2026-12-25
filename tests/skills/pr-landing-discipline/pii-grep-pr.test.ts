@@ -7,6 +7,7 @@ import {
   blobOf,
   CLEAN_COMMITS,
   type Commit,
+  closingBlock,
   DIFF,
   EXIT_BROKEN,
   EXIT_CLEAN,
@@ -15,9 +16,11 @@ import {
   FIXTURE_PATH,
   type Fixture,
   HEAD,
+  hitLines,
   json,
   lines,
   MERGE_BASE,
+  NEXT,
   needleFile,
   OTHER,
   OTHER_PATH,
@@ -44,6 +47,12 @@ import {
 
 const { shim } = piiGrepHarness();
 
+const OTHER_FIXTURE: Fixture = {
+  name: OTHER,
+  old: '{\n  "id": 55555\n}\n',
+  new: '{\n  "id": 55555,\n  "note": "kept"\n}\n',
+};
+
 describe("--pr", () => {
   test("a clean PR: every source is read once through gh, an issue comment without a body reads as empty, nothing matches, exit 0", () => {
     const gh = shim();
@@ -59,7 +68,7 @@ describe("--pr", () => {
     expect(result).toEqual({
       code: EXIT_CLEAN,
       stdout:
-        "pii-grep: no hits; 14 lines from 11 sources (1 title, 1 body, 2 commits, 2 diffs, 1 review, 4 comments) against 3 needles\n",
+        "ok: no hits\n  14 lines from 11 sources: 1 title, 1 body, 2 commits, 2 diffs, 1 review, 4 comments\n  3 needles\n",
       stderr: "",
     });
     expect(served(gh).sort()).toEqual(Object.keys(routes).sort());
@@ -74,7 +83,7 @@ describe("--pr", () => {
     const result = run([...PR_FLAGS, "--needles", needleFile(gh.dir)], gh.dir, gh.env);
     expect(result.code).toBe(EXIT_BROKEN);
     expect(result.stdout).toBe("");
-    expect(result.stderr).toContain("comment 9: body is null");
+    expect(result.stderr).toContain("broken: body is null in the reply\n  from comment 9\n");
   });
 
   test("without --repo the endpoints name {owner}/{repo} for gh to resolve", () => {
@@ -127,7 +136,10 @@ describe("--pr", () => {
       `diff ${SHA_A}:5: +contact: Real Name`,
       `diff ${SHA_C}:4: rename to docs/${ZOE} real.name@example.net.md`,
       "comment 7:1: this figure came from ExampleCorp",
-      "pii-grep: 3 hits; 13 lines from 12 sources (1 title, 1 body, 3 commits, 3 diffs, 1 review, 3 comments) against 3 needles",
+      "refused: 3 hits",
+      "  13 lines from 12 sources: 1 title, 1 body, 3 commits, 3 diffs, 1 review, 3 comments",
+      "  3 needles",
+      NEXT,
     ]);
   });
 
@@ -283,8 +295,8 @@ describe("--pr", () => {
       expect(lines(result.stdout)).toContain(
         `diff ${SHA_A}:0: public.txt, a binary file not read as text (ExampleCorp in UTF-16LE bytes)`,
       );
-      expect(lines(result.stdout).at(-1)).toEndWith(
-        `; 1 binary file not read: ${SHA_A}:public.txt`,
+      expect(closingBlock(result.stdout)).toContain(
+        `\n  binary file not read: ${SHA_A}:public.txt\n`,
       );
     }
   });
@@ -364,21 +376,21 @@ describe("--pr", () => {
         gh.env,
       );
       expect({ expected, code: result.code }).toEqual({ expected, code: EXIT_HITS });
-      expect(lines(result.stdout).slice(0, -1)).toEqual([expected]);
+      expect(hitLines(result.stdout)).toEqual([expected]);
     }
   });
 
   test("a name gh may respell is a stop through the API, never a guess: ESC, NEL, or a literal \\u001b stops, an entry reading like a respelling stops, two entries alike stop, a plain name or a printable escape reads", () => {
     const api = (endpoint: string) => `repos/${REPO}/${endpoint}`;
     const cases: [string, string, string, string][] = [
-      ['"f\\033x"', "f^[x", "holds a control character, which gh respells", ""],
-      ['"n\\302\\205x"', "n^Ex", "holds a control character, which gh respells", ""],
-      ['"f\\\\u001bx"', "f\\^[x", "holds a control character, which gh respells", ""],
+      ['"f\\033x"', "f^[x", "holds a character gh may respell", ""],
+      ['"n\\302\\205x"', "n^Ex", "holds a character gh may respell", ""],
+      ['"f\\\\u001bx"', "f\\^[x", "holds a character gh may respell", ""],
       ["f^[x", "f^[x", "may be gh's respelling of another name", ""],
       ["plain.txt", "plain.txt", "", "plain.txt"],
       ['"f\\\\u0041"', "f\\u0041", "", '"f\\\\u0041"'],
       ['"f\\\\u00e9"', "f\\u00e9", "", '"f\\\\u00e9"'],
-      ['"f\\\\u001Bx"', "f\\^[x", "holds a control character, which gh respells", ""],
+      ['"f\\\\u001Bx"', "f\\^[x", "holds a character gh may respell", ""],
       ["f^?", "f^?", "", "f^?"],
       ['"f\\\\^2"', "f\\^2", "", '"f\\\\^2"'],
     ];
@@ -446,7 +458,7 @@ describe("--pr", () => {
       gh.env,
     );
     expect(twins.code).toBe(EXIT_BROKEN);
-    expect(twins.stderr).toContain(`twin.txt: twin.txt names 2 entries at ${SHA_A}`);
+    expect(twins.stderr).toContain(`twin.txt: twin.txt names 2 entries at ${SHA_A.slice(0, 7)}\n`);
     expect(twins.stderr).toContain("read the change locally with --range");
   });
 
@@ -469,7 +481,10 @@ describe("--pr", () => {
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toEqual([
       `diff ${SHA_M}:5: +contact: Real Name`,
-      "pii-grep: 1 hit; 8 lines from 6 sources (1 title, 1 body, 2 commits, 2 diffs) against 3 needles",
+      "refused: 1 hit",
+      "  8 lines from 6 sources: 1 title, 1 body, 2 commits, 2 diffs",
+      "  3 needles",
+      NEXT,
     ]);
     const endpoints = served(gh);
     expect(endpoints).toContain(`repos/${REPO}/compare/${SHA_A}...${SHA_M} ${DIFF}`);
@@ -489,7 +504,10 @@ describe("--pr", () => {
     expect(lines(result.stdout)).toEqual([
       `fixture ${FIXTURE_PATH}:3:   "count": 12345,`,
       `fixture ${FIXTURE_PATH}:4:   "year": 2026`,
-      "pii-grep: 2 hits; 15 lines from 7 sources (1 title, 1 body, 2 commits, 2 diffs, 1 fixture) against 6 needles (3 from 1 old fixture)",
+      "refused: 2 hits",
+      "  15 lines from 7 sources: 1 title, 1 body, 2 commits, 2 diffs, 1 fixture",
+      "  6 needles, 3 from 1 old fixture",
+      NEXT,
     ]);
     const endpoints = served(gh);
     expect(endpoints).toContain(`repos/${REPO}/compare/${BASE}...${HEAD}`);
@@ -500,12 +518,7 @@ describe("--pr", () => {
 
   test("two --fixture flags: each old file adds its figures and each new file is read whole", () => {
     const gh = shim();
-    const other: Fixture = {
-      name: OTHER,
-      old: '{\n  "id": 55555\n}\n',
-      new: '{\n  "id": 55555,\n  "note": "kept"\n}\n',
-    };
-    gh.route(prRoutes({ commits: CLEAN_COMMITS, fixtures: [PROFILE_FIXTURE, other] }));
+    gh.route(prRoutes({ commits: CLEAN_COMMITS, fixtures: [PROFILE_FIXTURE, OTHER_FIXTURE] }));
     const result = run(
       [...PR_FLAGS, "--needles", needleFile(gh.dir), ...FIXTURE_FLAGS, "--fixture", OTHER_PATH],
       gh.dir,
@@ -516,11 +529,49 @@ describe("--pr", () => {
       `fixture ${FIXTURE_PATH}:3:   "count": 12345,`,
       `fixture ${FIXTURE_PATH}:4:   "year": 2026`,
       `fixture ${OTHER_PATH}:2:   "id": 55555,`,
-      "pii-grep: 3 hits; 19 lines from 8 sources (1 title, 1 body, 2 commits, 2 diffs, 2 fixtures) against 7 needles (4 from 2 old fixtures)",
+      "refused: 3 hits",
+      "  19 lines from 8 sources: 1 title, 1 body, 2 commits, 2 diffs, 2 fixtures",
+      "  7 needles, 4 from 2 old fixtures",
+      NEXT,
     ]);
   });
 
-  test("an old fixture with no figure is named in the summary, since the page sends that replacement to a read by eye", () => {
+  test("a long source census wraps under 100 columns, the continuation indented under the lead", () => {
+    const gh = shim();
+    const commits: Commit[] = Array.from({ length: 10 }, (_, i) => ({
+      sha: (i + 1).toString(16).padStart(2, "0").repeat(20),
+      message: `chore: step ${i + 1}\n`,
+      patch: patch(`docs/step-${i + 1}.md`, [`# Step ${i + 1}`]),
+    }));
+    gh.route(
+      prRoutes({
+        commits,
+        reviews: [
+          { id: 5, body: "LGTM" },
+          { id: 6, body: "LGTM" },
+        ],
+        issueComments: Array.from({ length: 10 }, (_, i) => ({ id: 100 + i, body: "noted" })),
+        fixtures: [PROFILE_FIXTURE, OTHER_FIXTURE],
+      }),
+    );
+    const result = run(
+      [...PR_FLAGS, "--needles", needleFile(gh.dir), ...FIXTURE_FLAGS, "--fixture", OTHER_PATH],
+      gh.dir,
+      gh.env,
+    );
+    expect([result.code, result.stderr]).toEqual([EXIT_HITS, ""]);
+    const block = lines(closingBlock(result.stdout));
+    expect(block.slice(0, 3)).toEqual([
+      "refused: 3 hits",
+      expect.stringMatching(
+        /^ {2}53 lines from 36 sources: 1 title, 1 body, 10 commits, 10 diffs, 2 reviews, 10 comments,$/,
+      ),
+      "    2 fixtures",
+    ]);
+    for (const line of block) expect(line.length).toBeLessThan(100);
+  });
+
+  test("an old fixture with no figure is named in the closing block, since the page sends that replacement to a read by eye", () => {
     const gh = shim();
     const plain: Fixture = {
       name: "plain.json",
@@ -541,8 +592,15 @@ describe("--pr", () => {
       gh.env,
     );
     expect(result.code).toBe(EXIT_HITS);
-    expect(lines(result.stdout).at(-1)).toBe(
-      "pii-grep: 2 hits; 18 lines from 8 sources (1 title, 1 body, 2 commits, 2 diffs, 2 fixtures) against 6 needles (3 from 2 old fixtures, none from tests/fixtures/plain.json)",
+    expect(closingBlock(result.stdout)).toBe(
+      [
+        "refused: 2 hits",
+        "  18 lines from 8 sources: 1 title, 1 body, 2 commits, 2 diffs, 2 fixtures",
+        "  6 needles, 3 from 2 old fixtures",
+        "  no figure in tests/fixtures/plain.json",
+        NEXT,
+        "",
+      ].join("\n"),
     );
   });
 
@@ -558,7 +616,7 @@ describe("--pr", () => {
       expect(result.code).toBe(EXIT_BROKEN);
       expect(result.stdout).toBe("");
       expect(result.stderr).toContain(
-        `${FIXTURE_PATH} at ${MERGE_BASE} is a mode ${oldMode} entry, not a regular file`,
+        `${FIXTURE_PATH} at ${MERGE_BASE.slice(0, 7)} is a mode ${oldMode} entry, not a regular file`,
       );
       expect(served(gh)).not.toContain(
         `repos/${REPO}/git/blobs/${blobOf(MERGE_BASE, PROFILE)} ${RAW}`,
@@ -571,7 +629,7 @@ describe("--pr", () => {
       [
         "commits",
         { commits: CLEAN_COMMITS, counts: { commits: 3 } },
-        "lists 2 of pull request 42's 3 commits",
+        "pull request 42 lists 2 of its 3 commits",
       ],
       [
         "issue comments",
@@ -580,12 +638,12 @@ describe("--pr", () => {
           issueComments: [{ id: 9, body: "one" }],
           counts: { comments: 2 },
         },
-        "lists 1 of pull request 42's 2 comments",
+        "pull request 42 lists 1 of its 2 issue comments",
       ],
       [
         "review comments",
         { commits: CLEAN_COMMITS, reviewComments: [], counts: { review_comments: 1 } },
-        "lists 0 of pull request 42's 1 review_comments",
+        "pull request 42 lists 0 of its 1 review comment",
       ],
       [
         "a repeated commit",
@@ -639,7 +697,7 @@ describe("--pr", () => {
     const noBody = run([...PR_FLAGS, "--needles", needleFile(gh2.dir)], gh2.dir, gh2.env);
     expect(noBody.code).toBe(EXIT_BROKEN);
     expect(noBody.stdout).toBe("");
-    expect(noBody.stderr).toContain("review 5: no body in the reply");
+    expect(noBody.stderr).toContain("broken: no body in the reply\n  from review 5\n");
 
     const html = prRoutes({ commits: CLEAN_COMMITS });
     html[`repos/${REPO}/pulls/42`] = { stdout: "<html>a sign-in page</html>" };
@@ -647,7 +705,7 @@ describe("--pr", () => {
     const notJson = run([...PR_FLAGS, "--needles", needleFile(gh.dir)], gh.dir, gh.env);
     expect(notJson.code).toBe(EXIT_BROKEN);
     expect(notJson.stdout).toBe("");
-    expect(notJson.stderr).toContain("pull request 42: the reply is not JSON");
+    expect(notJson.stderr).toContain("broken: a reply is not JSON\n  from pull request 42\n");
   });
 
   test("a file the API's diff marks binary is classed on its post-image blob: binary counted with its name published, BOM-less UTF-16 counted and its needle met whole, text read whole by file line, a deletion counting nothing", () => {
@@ -673,7 +731,7 @@ describe("--pr", () => {
     const counted = run([...PR_FLAGS, "--needles", needleFile(gh.dir)], gh.dir, gh.env);
     expect(counted.code).toBe(EXIT_CLEAN);
     expect(counted.stdout).toBe(
-      `pii-grep: no hits; 4 lines from 4 sources (1 title, 1 body, 1 commit, 1 diff) against 3 needles; 1 binary file not read: ${SHA_A}:notes.txt\n`,
+      `ok: no hits\n  4 lines from 4 sources: 1 title, 1 body, 1 commit, 1 diff\n  3 needles\n  binary file not read: ${SHA_A}:notes.txt\n`,
     );
 
     const named = run(
@@ -692,7 +750,7 @@ describe("--pr", () => {
     expect(lines(utf16.stdout)).toContain(
       `diff ${SHA_A}:0: notes.txt, a binary file not read as text (ExampleCorp in UTF-16LE bytes)`,
     );
-    expect(lines(utf16.stdout).at(-1)).toEndWith(`; 1 binary file not read: ${SHA_A}:notes.txt`);
+    expect(closingBlock(utf16.stdout)).toContain(`\n  binary file not read: ${SHA_A}:notes.txt\n`);
 
     gh.route(routes({ stdout: "contact: ExampleCorp\n" }, marked("a/notes.txt and b/notes.txt")));
     const whole = run([...PR_FLAGS, "--needles", needleFile(gh.dir)], gh.dir, gh.env);
@@ -704,7 +762,7 @@ describe("--pr", () => {
     const clean = run([...PR_FLAGS, "--needles", needleFile(gh.dir)], gh.dir, gh.env);
     expect(clean.code).toBe(EXIT_CLEAN);
     expect(clean.stdout).toBe(
-      "pii-grep: no hits; 3 lines from 4 sources (1 title, 1 body, 1 commit, 1 diff) against 3 needles\n",
+      "ok: no hits\n  3 lines from 4 sources: 1 title, 1 body, 1 commit, 1 diff\n  3 needles\n",
     );
   });
 });

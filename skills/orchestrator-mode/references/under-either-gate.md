@@ -75,8 +75,8 @@ bun --cwd "$wt" "<pr-landing-discipline skill-dir>/scripts/pii-grep.mts" \
 - **The commits read:** those of `<mainline>..HEAD`, the track's own since its branch point (the same base-to-HEAD span the sizing rule in `references/reading-the-fleet.md`, Reading a Sweep, uses), and a replaced fixture's old figures come from the merge base. Neither the `head` note nor the sweep row carries the base.
   - On a dependent track the range is `<dep-tip>...HEAD`, the dependency's recorded tip as the base, so the old fixture and the `--fixture` figures are the dependency's, not the mainline's.
 - **A merge commit:** read against its first parent, so a needle typed in while resolving a conflict is read. Content merged in from the mainline shows up too, and a hit there is read like any other and named as already-published mainline content when it is.
-- **The exits:** 0 is clean for everything the script read, a binary file the summary counts being read by eye. 1 is a flag to the lead carrying the hit lines. 3 means a read failed and the run says nothing about the track.
-  - A replacement the summary lists under `none from` (an old fixture with no figure to extract) is read by eye against its old file before the gate clears; exit 0 with such a line is no pass until that read is done.
+- **The exits:** 0 is clean for everything the script read, a binary file the closing block lists as not read being read by eye. 1 is a flag to the lead carrying the hit lines. 3 means a read failed and the run says nothing about the track.
+  - A replacement the closing block lists under `no figure in` (an old fixture with no figure to extract) is read by eye against its old file before the gate clears; exit 0 with such a line is no pass until that read is done.
 - **Added lines only:** a track that redacts PII carries the PII in its removed lines by definition.
 - **The hit is read before it is flagged**, like every other count on these pages.
   - A 4+ digit needle coinciding with a year or a sha fragment is named as such, and a hit on a provenance phrase is flagged against the fixture it describes.

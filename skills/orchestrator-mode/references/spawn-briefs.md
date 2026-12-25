@@ -37,8 +37,8 @@ OWNER'S STANDING RULES (verbatim at the top of every brief)
 - The `/pr-landing-discipline` skill's PII script over the diff, the commit message, and the PR
   text with the session's needle file exits 0. Exit 1 is hits to read, each dismissed only as
   that page allows and named in the report. Exit 2 or 3 is a run that read nothing, and neither
-  passes. A binary file its summary counts, or a replacement it lists under `none from`, is read
-  by eye, the replacement against its old file, before the gate clears.
+  passes. A binary file its closing block lists as not read, or a replacement it lists under
+  `no figure in`, is read by eye, the replacement against its old file, before the gate clears.
 - Never touch the owner's configs: no Codex config dir (~/.codex, or CODEX_HOME), no Claude Code
   config dir (~/.claude, or CLAUDE_CONFIG_DIR), no dotfile of theirs.
 - No CI watcher of your own: the lead's daemon watches every PR. Read back every write (push, reply,

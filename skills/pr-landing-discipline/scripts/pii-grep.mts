@@ -16,7 +16,7 @@ const EXIT_HITS = 1;
 /** A flag or a file argument was wrong. */
 const EXIT_USAGE = 2;
 
-/** A read failed, so the question was never answered. */
+/** A read failed, so nothing was judged. */
 const EXIT_BROKEN = 3;
 
 /** The figures a real-data fixture carries: a ratio of three or more decimals, an integer of four or more digits. */
@@ -119,63 +119,32 @@ const FLAGS = {
 /** The three forms, of which exactly one is given. */
 const FORMS = ["pr", "range", "staged"] as const;
 
-/** What --help prints. */
+/** The three forms, as the help and every usage block print them. */
+const SYNOPSIS = [
+  "pii-grep.mts --pr <n> [--repo <owner/repo>] --needles <file> [--fixture <path>]...",
+  "pii-grep.mts --range <base>...<head> --needles <file> [--fixture <path>]...",
+  "pii-grep.mts --staged --needles <file> [--message <file>] [--fixture <path>]...",
+];
+
+/** What --help prints; what each form reads and every stop are on the skill's pii-grep page. */
 const USAGE = [
-  "usage: pii-grep.mts --pr <n> [--repo <owner/repo>] --needles <file> [--fixture <path>]...",
-  "       pii-grep.mts --range <base>...<head> --needles <file> [--fixture <path>]...",
-  "       pii-grep.mts --staged --needles <file> [--message <file>] [--fixture <path>]...",
-  "",
-  "Greps what a change publishes for the needles: fixed strings, case-insensitive, every needle",
-  "over every line read. A hit is never dismissed here; the page keeps that reading (a year, a sha",
-  "fragment, a port).",
-  "",
-  "  --pr <n>           a pull request, read through gh from the repository's API: the title, the",
-  "                     body, every commit's message and its own added lines (never the net diff,",
-  "                     and a merge against its first parent), every review, review comment,",
-  "                     issue comment, and commit comment",
-  "  --repo <o/r>       the repository of --pr (default: what gh resolves, GH_REPO when set, else",
-  "                     the working tree's remote)",
-  "  --range <b>...<h>  the local commits of <base>..<head>, those since their merge base: every",
-  "                     commit's message and its own added lines",
+  `usage: ${SYNOPSIS[0]}`,
+  `       ${SYNOPSIS[1]}`,
+  `       ${SYNOPSIS[2]}`,
+  "  --pr <n>           a pull request through gh: title, body, commits, diffs, reviews, comments",
+  "  --repo <o/r>       the repository of --pr (default: what gh resolves)",
+  "  --range <b>...<h>  the local commits of <base>..<head>: each message and its added lines",
   "  --staged           the index: the added lines of git diff --cached",
   "  --message <file>   with --staged, the proposed commit message, read whole",
-  "  --needles <file>   one fixed string per line, blank lines skipped (required)",
-  "  --fixture <path>   a replaced real-data fixture, as a path from the repository root, one flag",
-  "                     per replaced fixture: the old file's ratios of 3+ decimals and integers of",
-  "                     4+ digits join the needles, and the new file is read whole. Old and new are",
-  "                     the merge base and the head (--pr, --range), or HEAD and the index",
-  "                     (--staged); a path that is not a regular file at either end (a directory,",
-  "                     a symlink, a submodule) is a stop",
-  "  --help, -h         this text, wherever it sits in the arguments",
-  "",
-  "prints: one line per hit, <where>:<line>: <text>; <where> is title, body, commit <sha>,",
-  "        diff <sha>, review <id>, comment <id>, fixture <path>, index, or message, and <line>",
-  "        counts that source's text as read (a diff hit counts the patch's lines; a rename's or",
-  "        copy's destination and a new file's name count among them, git's path quoting",
-  "        undone; a file the diff marks binary whose new content is text is read whole and",
-  "        counts its own lines, its path before them as diff <sha>:<path>:<line>); every file",
-  "        and text is also read whole as UTF-16, either order, and each needle met there is a",
-  "        hit at line 0 naming the whole, the needle, and the byte order, a binary file not read",
-  "        as text included; then one summary line, naming any old",
-  "        fixture that added no figure and any binary file not read, as <sha>:<path> at the",
-  "        commit that published it (the path alone in the index), since no line of it is text;",
-  "        a control character in a hit's text, a path, or a diagnostic, the tab aside, prints as",
-  "        git's escape (\\033 for ESC), so no published line steers the terminal",
-  "exits: 0 no hit",
-  "       1 hits",
-  "       2 usage: a flag, a needle or message file that does not exist, a needle file with no",
-  "         needle, or a needle past the 64 KiB pattern cap",
-  "       3 a read failed, so the question was never answered: a gh or git call that failed or",
-  "         whose output was cut or is not UTF-8, a reply that is not JSON or lacks a field the",
-  "         API requires, a listing that disagrees with the count the PR object carries (commits,",
-  "         issue comments, review comments; the API lists 250 commits at most) or repeating a",
-  "         commit, a file whose new content is text in an encoding that is not UTF-8 (UTF-16",
-  "         with a byte order mark, Latin-1 on an added line), an unmerged path in the index, a",
-  "         fixture missing, in conflict, not a regular file at either end, or not UTF-8 text, a",
-  "         shallow repository, a range whose history is not whole or whose endpoint is an",
-  "         ambiguous name, a path gh may respell in a JSON reply (a control character in it, or",
-  "         an entry found that reads like such a respelling), a needle or message file that",
-  "         exists but is not UTF-8 text or cannot be read, or an error nothing above names",
+  "  --needles <file>   one fixed string per line, blank lines skipped",
+  "  --fixture <path>   a replaced real-data fixture, a path from the repository root, one flag each",
+  "  --help, -h         this help, from any position on the line",
+  "prints: one line per hit, <where>:<line>: <text>",
+  "        a closing block: ok, or refused on hits, with what was read under it",
+  "exits:  0  no hit",
+  "        1  hits",
+  "        2  usage: a flag, a needle or message file missing, no needle, or one past the pattern cap",
+  "        3  a read failed, nothing was judged",
 ].join("\n");
 
 type Form =
@@ -324,20 +293,67 @@ interface Entry {
 
 type Api = (path: string) => string;
 
-// A diagnostic may quote a published path or a child's stderr, so it prints through the same rendering as a hit's text.
-function usage(message: string): never {
-  console.error(`pii-grep: ${shown(message)}\n\n${USAGE}`);
+/** What a run ends on. */
+interface Verdict {
+  readonly fact: string;
+  readonly detail?: readonly string[];
+  readonly next?: string;
+}
+
+// A block may quote a published path or a child's stderr, so every line prints through the same rendering as a hit's text.
+function closing(word: "ok" | "refused" | "broken" | "usage", verdict: Verdict): string {
+  const lines = [`${word}: ${shown(verdict.fact)}`];
+  for (const line of verdict.detail ?? []) lines.push(`  ${shown(line)}`);
+  if (verdict.next !== undefined) lines.push(`next: ${shown(verdict.next)}`);
+  return lines.join("\n");
+}
+
+/** The usage block: what is wrong, the three forms, and the way to the help; exit 2. */
+function usage(fact: string): never {
+  console.error(closing("usage", { fact, detail: SYNOPSIS, next: "rerun with --help" }));
   process.exit(EXIT_USAGE);
 }
 
-// Exit 3 as the usage text promises: the question was never answered, so neither verdict follows.
-function broken(message: string): never {
-  console.error(`pii-grep: ${shown(message)}`);
+/** Exit 3 as the help promises: nothing was judged, so neither verdict follows. */
+function broken(fact: string, detail: readonly string[] = [], next?: string): never {
+  console.error(closing("broken", { fact, detail, next }));
   process.exit(EXIT_BROKEN);
+}
+
+/** A child that exited non-zero: the program, its exit code, then the command and what it said. */
+function exited(argv: readonly string[], status: number | null, stderr: string): never {
+  const said = stderr === "" ? [] : stderr.split(LINE_BREAK);
+  broken(`${argv[0]} exited ${status}`, [argv.join(" "), ...said]);
 }
 
 function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function plural(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+/** A sha in prose at seven hex digits; a hit's label, a command, and a binary revision keep all forty. */
+function brief(text: string): string {
+  return text.replace(/\b[0-9a-f]{40}\b/g, (sha) => sha.slice(0, 7));
+}
+
+/**
+ * What parseArgs said without the explanation its error code appends: that text is fixed, so
+ * cutting by it keeps a token holding any punctuation whole. Positionals are refused here, so an
+ * unknown option carries no advice to cut.
+ */
+function firstSentence(error: unknown): string {
+  const message = reason(error);
+  const code = typeof error === "object" && error !== null && "code" in error ? error.code : "";
+  if (code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") {
+    return (message.split("\n")[0] ?? message).replace(/\.$/, "");
+  }
+  if (code === "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL") {
+    return message.replace(/\. This command does not take positional arguments$/, "");
+  }
+  return message;
 }
 
 /** The variables that choose which repository git reads: a hook exports them for its own repository, which would redirect the scan, so no child inherits them. Every other variable stays, the user's config included. */
@@ -375,11 +391,15 @@ function run(argv: readonly string[], env: Record<string, string> = {}): Run {
       env: child,
     });
   } catch (error) {
-    broken(`${argv.join(" ")}: ${reason(error)}`);
+    broken(`${argv[0]} could not run`, [argv.join(" "), reason(error)]);
   }
   // Bun cuts the output at maxBuffer, by a signal or not: a cut read is no read, and the cut is the diagnosis.
-  if (result.exitedDueToMaxBuffer) broken(`${argv.join(" ")}: output cut at ${MAX_OUTPUT} bytes`);
-  if (result.signalCode) broken(`${argv.join(" ")}: killed by ${result.signalCode}`);
+  if (result.exitedDueToMaxBuffer) {
+    broken(`${argv[0]} printed more than ${MAX_OUTPUT} bytes, so the read was cut`, [
+      argv.join(" "),
+    ]);
+  }
+  if (result.signalCode) broken(`${argv[0]} was killed by ${result.signalCode}`, [argv.join(" ")]);
   return {
     status: result.exitCode,
     stdout: result.stdout ?? new Uint8Array(),
@@ -391,7 +411,7 @@ function decoded(bytes: Uint8Array, what: string): string {
   try {
     return UTF8.decode(bytes);
   } catch {
-    broken(`${what}: not valid UTF-8`);
+    broken(`${what} is not valid UTF-8`);
   }
 }
 
@@ -402,8 +422,11 @@ function decoded(bytes: Uint8Array, what: string): string {
  */
 function textOf(bytes: Uint8Array, what: string): string {
   const text = decoded(bytes, what);
-  if (text.includes("\0"))
-    broken(`${what}: a NUL byte, so not UTF-8 text (UTF-16 without a BOM reads this way)`);
+  if (text.includes("\0")) {
+    broken(`${what} holds a NUL byte, so it is not UTF-8 text`, [
+      "UTF-16 without a byte order mark reads this way",
+    ]);
+  }
   return text;
 }
 
@@ -418,8 +441,7 @@ function utf8OrNull(bytes: Uint8Array): string | null {
 /** The command's stdout, or the stop: a failed read answers nothing, so no verdict may follow it. */
 function readBytes(argv: readonly string[]): Uint8Array {
   const result = run(argv);
-  if (result.status !== 0)
-    broken(`${argv.join(" ")} failed (exit ${result.status}): ${result.stderr}`);
+  if (result.status !== 0) exited(argv, result.status, result.stderr);
   return result.stdout;
 }
 
@@ -472,8 +494,8 @@ function readText(flag: string, path: string): string {
     bytes = readFileSync(path);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") usage(`${flag} ${quoted(path)}: ${reason(error)}`);
-    broken(`${flag} ${quoted(path)}: ${reason(error)}`);
+    if (code === "ENOENT") usage(`${flag} ${quoted(path)} does not exist`);
+    broken(`${flag} ${quoted(path)} could not be read`, [reason(error)]);
   }
   return textOf(bytes, `${flag} ${quoted(path)}`);
 }
@@ -482,7 +504,7 @@ function parseJson(text: string, what: string): unknown {
   try {
     return JSON.parse(text);
   } catch (error) {
-    broken(`${what}: the reply is not JSON: ${reason(error)}`);
+    broken("a reply is not JSON", [`from ${what}`, reason(error)]);
   }
 }
 
@@ -491,7 +513,7 @@ function at(value: unknown, path: readonly string[], what: string): unknown {
   let cursor = value;
   for (const key of path) {
     if (typeof cursor !== "object" || cursor === null || !(key in cursor))
-      broken(`${what}: no ${path.join(".")} in the reply`);
+      broken(`no ${path.join(".")} in the reply`, [`from ${what}`]);
     cursor = (cursor as Record<string, unknown>)[key];
   }
   return cursor;
@@ -499,19 +521,22 @@ function at(value: unknown, path: readonly string[], what: string): unknown {
 
 function stringAt(value: unknown, path: readonly string[], what: string): string {
   const found = at(value, path, what);
-  if (typeof found !== "string") broken(`${what}: ${path.join(".")} is not a string`);
+  if (typeof found !== "string")
+    broken(`${path.join(".")} in the reply is not a string`, [`from ${what}`]);
   return found;
 }
 
 function numberAt(value: unknown, path: readonly string[], what: string): number {
   const found = at(value, path, what);
-  if (typeof found !== "number") broken(`${what}: ${path.join(".")} is not a number`);
+  if (typeof found !== "number")
+    broken(`${path.join(".")} in the reply is not a number`, [`from ${what}`]);
   return found;
 }
 
 function listAt(value: unknown, path: readonly string[], what: string): unknown[] {
   const found = at(value, path, what);
-  if (!Array.isArray(found)) broken(`${what}: ${path.join(".")} is not a list`);
+  if (!Array.isArray(found))
+    broken(`${path.join(".")} in the reply is not a list`, [`from ${what}`]);
   return found;
 }
 
@@ -520,12 +545,12 @@ function bodyOf(record: unknown, rule: BodyRule, what: string): string {
   const present = typeof record === "object" && record !== null && "body" in record;
   if (!present) {
     if (rule === "optional") return "";
-    broken(`${what}: no body in the reply`);
+    broken("no body in the reply", [`from ${what}`]);
   }
   const value = (record as Record<string, unknown>).body;
   if (value === null) {
     if (rule === "nullable") return "";
-    broken(`${what}: body is null`);
+    broken("body is null in the reply", [`from ${what}`]);
   }
   return stringAt(record, ["body"], what);
 }
@@ -534,19 +559,27 @@ function bodyOf(record: unknown, rule: BodyRule, what: string): string {
 function ghPages(endpoint: string): unknown[] {
   const pages = parseJson(read(["gh", "api", "--paginate", "--slurp", endpoint]), endpoint);
   if (!Array.isArray(pages) || !pages.every((page) => Array.isArray(page)))
-    broken(`${endpoint}: the reply is not an array of pages`);
+    broken("a reply is not an array of pages", [`from ${endpoint}`]);
   return pages.flat();
 }
 
 /** A listing the PR object counts, held to that count: a listing that disagrees with it was cut or moved, and is a stop, not a sample. */
-function countedPages(api: Api, path: string, pr: unknown, field: string, what: string): unknown[] {
+function countedPages(
+  api: Api,
+  path: string,
+  pr: unknown,
+  field: string,
+  noun: string,
+  what: string,
+): unknown[] {
   const endpoint = api(`${path}?${PAGE}`);
   const listed = ghPages(endpoint);
   const expected = numberAt(pr, [field], what);
   if (listed.length !== expected)
-    broken(
-      `${endpoint} lists ${listed.length} of ${what}'s ${expected} ${field}; a listing that disagrees with the count is a stop, not a sample`,
-    );
+    broken(`${what} lists ${listed.length} of its ${plural(expected, noun)}`, [
+      `from ${endpoint}`,
+      "a listing that disagrees with the count is a stop, not a sample",
+    ]);
   return listed;
 }
 
@@ -635,6 +668,7 @@ function escaped(char: string, code: number): string {
 
 /** A path as git prints it under core.quotePath=false: quoted only when a character would break the line, the quoting, or the terminal (a control character, a newline or a tab included, a double quote, a backslash), so a label stays one line. */
 function quoted(path: string): string {
+  if (path === "") return '""';
   let out = "";
   let quote = false;
   for (const char of path) {
@@ -722,9 +756,9 @@ function classify(blob: Uint8Array): Content {
 
 /** The stop for a file whose text this grep cannot read: UTF-16, or another encoding that is not UTF-8. */
 function unreadable(where: string, path: string, what: string): never {
-  broken(
-    `${where}: ${quoted(path)} is ${what}, which this grep cannot read, so its lines were not read`,
-  );
+  broken(`${brief(where)}: ${quoted(path)} is ${what}`, [
+    "this grep cannot read it, so its lines were not read",
+  ]);
 }
 
 /** A file the diff shows no line of, read whole from its post-image: every line numbered by the file and carrying the file's path, since the patch's numbering says nothing of it, the stop when it is not UTF-8 text. */
@@ -880,15 +914,15 @@ function withFixtures(collected: Collected, files: readonly FixtureFile[]): Read
 /** The stop for a path whose tree entry is no regular file: a symlink's blob is its target's name, a tree's a listing. */
 function requireFile(path: string, where: string, entry: Entry): Entry {
   if (!FILE_MODES.has(entry.mode))
-    broken(`${quoted(path)} at ${where} is a mode ${entry.mode} entry, not a regular file`);
+    broken(`${quoted(path)} at ${brief(where)} is a mode ${entry.mode} entry, not a regular file`);
   return entry;
 }
 
 function listPrCommits(api: Api, pr: unknown, what: string, n: number): Commit[] {
-  const listed = countedPages(api, `pulls/${n}/commits`, pr, "commits", what);
+  const listed = countedPages(api, `pulls/${n}/commits`, pr, "commits", "commit", what);
   const commits = listed.map((entry, index) => {
     const sha = stringAt(entry, ["sha"], `commit ${index + 1} of the listing`);
-    const where = `commit ${sha}`;
+    const where = `commit ${brief(sha)}`;
     return {
       sha,
       message: stringAt(entry, ["commit", "message"], where),
@@ -899,7 +933,9 @@ function listPrCommits(api: Api, pr: unknown, what: string, n: number): Commit[]
   });
   // A repeated sha fills the count while another commit goes unread.
   if (new Set(commits.map((commit) => commit.sha)).size !== commits.length)
-    broken(`the commit listing of ${what} repeats a sha; a repeated entry is a stop, not a sample`);
+    broken(`the commit listing of ${what} repeats a sha`, [
+      "a repeated entry is a stop, not a sample",
+    ]);
   return commits;
 }
 
@@ -929,9 +965,23 @@ function prConversation(
   const sources: Source[] = [];
   for (const review of ghPages(api(`pulls/${n}/reviews?${PAGE}`)))
     sources.push(bodySource("review", review, "required"));
-  for (const comment of countedPages(api, `pulls/${n}/comments`, pr, "review_comments", what))
+  for (const comment of countedPages(
+    api,
+    `pulls/${n}/comments`,
+    pr,
+    "review_comments",
+    "review comment",
+    what,
+  ))
     sources.push(bodySource("comment", comment, "required"));
-  for (const comment of countedPages(api, `issues/${n}/comments`, pr, "comments", what))
+  for (const comment of countedPages(
+    api,
+    `issues/${n}/comments`,
+    pr,
+    "comments",
+    "issue comment",
+    what,
+  ))
     sources.push(bodySource("comment", comment, "optional"));
   for (const sha of shas)
     for (const comment of ghPages(api(`commits/${sha}/comments?${PAGE}`)))
@@ -957,20 +1007,29 @@ function prEntry(api: Api, path: string, ref: string): Entry {
   for (const segment of path.split("/")) {
     if (ghRespells(segment))
       broken(
-        `${quoted(path)}: ${quoted(segment)} holds a control character, which gh respells in every JSON reply, so the entry cannot be identified through gh; read the change locally with --range`,
+        `${quoted(path)}: ${quoted(segment)} holds a character gh may respell`,
+        [
+          "a control character, or its JSON escape, may come back respelled in a JSON reply",
+          "so the entry cannot be identified through gh",
+        ],
+        "read the change locally with --range",
       );
     if (readsLikeRespelling(segment))
       broken(
-        `${quoted(path)}: ${quoted(segment)} may be gh's respelling of another name, so the entry cannot be identified through gh; read the change locally with --range`,
+        `${quoted(path)}: ${quoted(segment)} may be gh's respelling of another name`,
+        ["the entry cannot be identified through gh"],
+        "read the change locally with --range",
       );
     const endpoint = api(`git/trees/${entry.sha}`);
     const tree = listAt(parseJson(readObject(endpoint), endpoint), ["tree"], endpoint);
     const matches = tree.filter((item) => stringAt(item, ["path"], endpoint) === segment);
     const found = matches[0];
-    if (found === undefined) broken(`${quoted(path)}: no ${quoted(segment)} at ${ref}`);
+    if (found === undefined) broken(`${quoted(path)}: no ${quoted(segment)} at ${brief(ref)}`);
     if (matches.length > 1)
       broken(
-        `${quoted(path)}: ${quoted(segment)} names ${matches.length} entries at ${ref}, which only gh's respelling of other names makes alike; read the change locally with --range`,
+        `${quoted(path)}: ${quoted(segment)} names ${matches.length} entries at ${brief(ref)}`,
+        ["only gh's respelling of other names makes entries alike"],
+        "read the change locally with --range",
       );
     entry = { mode: stringAt(found, ["mode"], endpoint), sha: stringAt(found, ["sha"], endpoint) };
   }
@@ -984,7 +1043,7 @@ function prBytes(api: Api, path: string, ref: string): Uint8Array {
 }
 
 function prFile(api: Api, path: string, ref: string): string {
-  return textOf(prBytes(api, path, ref), `--fixture ${quoted(path)} at ${ref}`);
+  return textOf(prBytes(api, path, ref), `--fixture ${quoted(path)} at ${brief(ref)}`);
 }
 
 /** A file of the patch at `path` under the commit `ref`, from the API, its post-image whole: a regular file or a symlink, null for a submodule moved alone (the tree names it, and it has no blob), a stop for a tree, which the patch never names. */
@@ -992,7 +1051,9 @@ function prPostImage(api: Api, path: string, ref: string): Uint8Array | null {
   const entry = prEntry(api, path, ref);
   if (entry.mode === "160000") return null;
   if (!PATCH_MODES.has(entry.mode))
-    broken(`${quoted(path)} at ${ref} is a mode ${entry.mode} entry, not a file or a symlink`);
+    broken(
+      `${quoted(path)} at ${brief(ref)} is a mode ${entry.mode} entry, not a file or a symlink`,
+    );
   return readBytes([...GH_RAW, "-H", RAW, api(`git/blobs/${entry.sha}`)]);
 }
 
@@ -1054,10 +1115,10 @@ function commitOf(ref: string): string {
     `${ref}^{commit}`,
   ];
   const result = run(argv, { LC_ALL: "C" });
-  if (result.status !== 0)
-    broken(`${argv.join(" ")} failed (exit ${result.status}): ${result.stderr}`);
-  if (result.stderr.includes("is ambiguous"))
-    broken(`${ref} is ambiguous: more than one ref carries the name, so give it in full`);
+  if (result.status !== 0) exited(argv, result.status, result.stderr);
+  if (result.stderr.includes("is ambiguous")) {
+    broken(`${ref} is ambiguous, more than one ref carries the name`, [], "give the ref in full");
+  }
   return decoded(result.stdout, argv.join(" ")).trim();
 }
 
@@ -1102,7 +1163,7 @@ function treeEntry(ref: string, path: string): Entry {
     path,
   ]);
   const record = listingRecords(listing).find((entry) => entry.path === path);
-  if (record === undefined) broken(`no ${quoted(path)} at ${ref}`);
+  if (record === undefined) broken(`no ${quoted(path)} at ${brief(ref)}`);
   const [mode = "", , sha = ""] = record.meta.split(" ");
   return { mode, sha };
 }
@@ -1117,7 +1178,7 @@ function requireMerged(): void {
   const listing = read(["git", "-C", topLevel(), "ls-files", "--unmerged", "--full-name", "-z"]);
   const paths = [...new Set(listingRecords(listing).map((record) => record.path))];
   if (paths.length > 0)
-    broken(`index: unmerged, so nothing of it was read: ${paths.map(quoted).join(", ")}`);
+    broken("the index is unmerged, so nothing of it was read", paths.map(quoted));
 }
 
 /** The index entry at `path`, listed from the repository root and literally: the resolved entry (stage 0), the only one there is once the index is known merged. */
@@ -1152,7 +1213,7 @@ function localFile(ref: string, path: string): string {
   const entry = requireFile(path, where, ref === "" ? indexEntry(path) : treeEntry(ref, path));
   return textOf(
     readBytes(["git", "cat-file", "blob", entry.sha]),
-    `--fixture ${quoted(path)} at ${where}`,
+    `--fixture ${quoted(path)} at ${brief(where)}`,
   );
 }
 
@@ -1191,14 +1252,19 @@ function logOf(base: string, head: string): Commit[] {
 /** The stop for a history the log cannot have read whole: a shallow repository ends its history at a cut with exit 0, and a parent neither listed nor behind the base means the range is not what `base..head` says. */
 function requireWholeHistory(base: string, commits: readonly Commit[]): void {
   if (read(["git", "rev-parse", "--is-shallow-repository"]).trim() === "true")
-    broken("the repository is shallow, so the range cannot be read whole; unshallow it first");
+    broken(
+      "the repository is shallow, so the range cannot be read whole",
+      [],
+      "unshallow it first",
+    );
   const listed = new Set(commits.map((commit) => commit.sha));
   for (const commit of commits) {
     for (const parent of commit.parents) {
       if (listed.has(parent)) continue;
       if (run(["git", "merge-base", "--is-ancestor", parent, base]).status !== 0)
         broken(
-          `${parent}, a parent of ${commit.sha}, is neither in the range nor behind ${base}; the history is not whole`,
+          `${brief(parent)}, a parent of ${brief(commit.sha)}, is neither in the range nor behind ${brief(base)}`,
+          ["the history is not whole"],
         );
     }
   }
@@ -1268,7 +1334,9 @@ function patternsOf(needles: readonly string[], flags: string): RegExp[] {
   for (const needle of needles) {
     const escaped = RegExp.escape(needle);
     if (escaped.length > PATTERN_CHARS)
-      usage(`a needle of ${escaped.length} characters escaped is past the 64 KiB pattern cap`);
+      usage(
+        `a needle of ${escaped.length} characters escaped is past the pattern cap of ${PATTERN_CHARS}`,
+      );
     if (batch.length > 0 && size + escaped.length > PATTERN_CHARS) {
       patterns.push(new RegExp(batch.join("|"), flags));
       batch = [];
@@ -1336,7 +1404,7 @@ function requireText(sources: readonly Source[]): void {
     const line = source.lines.find((line) => line.text.includes("\0"));
     if (line !== undefined)
       broken(
-        `${source.where}:${line.n}: a NUL byte in the line, so not UTF-8 text, and its text was never read`,
+        `${brief(source.where)}:${line.n} holds a NUL byte, so it is not UTF-8 text and was never read`,
       );
   }
 }
@@ -1362,18 +1430,31 @@ function scan(sources: readonly Source[], needles: readonly string[]): Hit[] {
   return hits;
 }
 
-function plural(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? "" : "s"}`;
-}
-
-/** The sources by kind, in the order read: "1 title, 1 body, 4 commits, 4 diffs, ...". */
-function census(sources: readonly Source[]): string {
+/** The sources by kind, in the order read: "1 title", "1 body", "4 commits", "4 diffs", ... */
+function census(sources: readonly Source[]): string[] {
   const counts = new Map<string, number>();
   for (const source of sources) {
     const kind = source.where.split(" ")[0] ?? source.where;
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
-  return [...counts].map(([kind, n]) => plural(n, kind)).join(", ");
+  return [...counts].map(([kind, n]) => plural(n, kind));
+}
+
+/** The items after the lead, comma-separated, broken into lines of at most 96 columns, continued lines indented. */
+function wrapped(lead: string, items: readonly string[]): string[] {
+  const lines: string[] = [];
+  let line = lead;
+  for (const [i, item] of items.entries()) {
+    const word = i === items.length - 1 ? ` ${item}` : ` ${item},`;
+    if (line.length + word.length > 96) {
+      lines.push(line);
+      line = `  ${word.trimStart()}`;
+    } else {
+      line += word;
+    }
+  }
+  lines.push(line);
+  return lines;
 }
 
 /** A binary file not read, for the read by eye: `<sha>:<path>` at the commit that published it, the path alone in the index, quoted as git quotes it. */
@@ -1381,43 +1462,45 @@ function revision(file: Unread): string {
   return file.sha === "" ? quoted(file.path) : `${file.sha}:${quoted(file.path)}`;
 }
 
-function summary(
+/** The block a run ends on: ok with no hit, refused with hits, and under either what was read, so the reader knows what the verdict covers. */
+function verdict(
   reading: Reading,
   hits: readonly Hit[],
   needles: number,
   fixtures: number,
 ): string {
   const lines = reading.sources.reduce((sum, source) => sum + source.lines.length, 0);
-  const found = hits.length === 0 ? "no hits" : plural(hits.length, "hit");
-  const kinds = reading.sources.length === 0 ? "" : ` (${census(reading.sources)})`;
-  const byEye =
-    reading.figureless.length === 0 ? "" : `, none from ${reading.figureless.join(", ")}`;
+  const read = `${plural(lines, "line")} from ${plural(reading.sources.length, "source")}`;
+  const detail =
+    reading.sources.length === 0 ? [read] : wrapped(`${read}:`, census(reading.sources));
   const figures =
-    fixtures === 0
-      ? ""
-      : ` (${reading.figures.length} from ${plural(fixtures, "old fixture")}${byEye})`;
-  const unread =
-    reading.unread.length === 0
-      ? ""
-      : `; ${plural(reading.unread.length, "binary file")} not read: ${reading.unread.map(revision).join(", ")}`;
-  return `pii-grep: ${found}; ${plural(lines, "line")} from ${plural(reading.sources.length, "source")}${kinds} against ${plural(needles, "needle")}${figures}${unread}`;
+    fixtures === 0 ? "" : `, ${reading.figures.length} from ${plural(fixtures, "old fixture")}`;
+  detail.push(`${plural(needles, "needle")}${figures}`);
+  for (const path of reading.figureless) detail.push(`no figure in ${path}`);
+  for (const file of reading.unread) detail.push(`binary file not read: ${revision(file)}`);
+  if (hits.length === 0) return closing("ok", { fact: "no hits", detail });
+  return closing("refused", {
+    fact: plural(hits.length, "hit"),
+    detail,
+    next: "judge each hit by the page's two dismissals",
+  });
 }
 
 function prNumber(text: string): number {
-  if (!/^[1-9][0-9]*$/.test(text)) usage(`--pr needs a pull request number, got ${text}`);
+  if (!/^[1-9][0-9]*$/.test(text)) usage(`--pr needs a pull request number, got ${quoted(text)}`);
   return Number(text);
 }
 
 function repoSlug(text: string | undefined): string | null {
   if (text === undefined) return null;
-  if (!/^[^/\s]+\/[^/\s]+$/.test(text)) usage(`--repo needs <owner>/<repo>, got ${text}`);
+  if (!/^[^/\s]+\/[^/\s]+$/.test(text)) usage(`--repo needs <owner>/<repo>, got ${quoted(text)}`);
   return text;
 }
 
 function rangeEnds(text: string): { base: string; head: string } {
   const [base = "", head = "", ...rest] = text.split("...");
   if (rest.length > 0 || base === "" || head === "")
-    usage(`--range needs <base>...<head>, got ${text}`);
+    usage(`--range needs <base>...<head>, got ${quoted(text)}`);
   return { base, head };
 }
 
@@ -1451,17 +1534,16 @@ function readFlags(argv: readonly string[]): Flags {
     }
     return values;
   } catch (error) {
-    usage(reason(error));
+    usage(firstSentence(error));
   }
 }
 
 function parseForm(flags: Flags): Form {
   const given = FORMS.filter((flag) => flags[flag] !== undefined);
   const form = given[0];
-  if (form === undefined || given.length > 1)
-    usage(
-      `one of --pr, --range, --staged, got ${given.length === 0 ? "none" : given.map((flag) => `--${flag}`).join(" and ")}`,
-    );
+  if (form === undefined) usage("one of --pr, --range, --staged is required");
+  if (given.length > 1)
+    usage(`one form at a time, got ${given.map((flag) => `--${flag}`).join(", ")}`);
   if (flags.repo !== undefined && form !== "pr") usage("--repo goes with --pr");
   if (flags.message !== undefined && form !== "staged") usage("--message goes with --staged");
 
@@ -1501,7 +1583,7 @@ function main(argv: readonly string[]): number {
     const at = hit.form === "UTF-8" && hit.at !== undefined ? `:${quoted(hit.at)}` : "";
     console.log(`${hit.where}${at}:${hit.n}: ${shown(hit.text)}${form}`);
   }
-  console.log(summary(reading, hits, needles.length, options.form.fixtures.length));
+  console.log(verdict(reading, hits, needles.length, options.form.fixtures.length));
   return hits.length === 0 ? EXIT_CLEAN : EXIT_HITS;
 }
 
@@ -1509,5 +1591,5 @@ function main(argv: readonly string[]): number {
 try {
   process.exitCode = main(process.argv.slice(2));
 } catch (error) {
-  broken(`unexpected: ${reason(error)}`);
+  broken("the run stopped on an error nothing above names", [reason(error)]);
 }
