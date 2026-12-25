@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "
 import { join } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
 import type { Gh } from "../../../skills/upstream-sweep/scripts/sweep/gh.mts";
-import { renderUpstream } from "../../../skills/upstream-sweep/scripts/sweep/table.mts";
+import { renderUpstream } from "../../../skills/upstream-sweep/scripts/sweep/lines.mts";
 import { sweepUpstream } from "../../../skills/upstream-sweep/scripts/sweep/upstream.mts";
 import { fakeGh, type PlannedCall } from "../../helpers/fake-gh";
 import { tempDirs } from "../../helpers/temp-dirs";
