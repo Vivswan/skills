@@ -29,26 +29,59 @@ const UNREAD_NAMED = 5;
 /** The step after a run whose search hit its cap: the window's two halves, since the rows the cap dropped cannot be named. */
 const SPLIT_WINDOW = "run each half of the window in order, split at its midpoint";
 
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
+/** The formatter's shape: en-US for plain digits, `h23` so midnight reads `00`, which `hour12: false` reads as `24` on some ICU builds, and the zone as its offset. */
+const LOCAL_PARTS: Intl.DateTimeFormatOptions = {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+  timeZoneName: "longOffset",
+};
+
+/** One formatter per `TZ` the process has run under, since a formatter keeps the zone it was built in and the suite changes `TZ` in process. */
+const FORMATTERS = new Map<string | undefined, Intl.DateTimeFormat>();
+
+/** The `+HH:MM` in an offset Intl spells `GMT+05:30`: absent when it spells zero as `GMT` alone, and followed by seconds in a zone from before 1972. */
+const OFFSET = /[+-]\d\d:\d\d/;
+
+/** A time's parts in the process's zone: en-US digits, and the offset as Intl spells it, `GMT+05:30`. */
+type LocalParts = Record<
+  "year" | "month" | "day" | "hour" | "minute" | "second" | "timeZoneName",
+  string
+>;
+
+/** The parts of `date` in the process's zone, from the formatter built on the first call under this `TZ`. */
+function localParts(date: Date): LocalParts {
+  let formatter = FORMATTERS.get(process.env.TZ);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat("en-US", LOCAL_PARTS);
+    FORMATTERS.set(process.env.TZ, formatter);
+  }
+
+  const parts = formatter.formatToParts(date).map((part) => [part.type, part.value] as const);
+  return Object.fromEntries(parts) as LocalParts;
 }
 
 /** A time as the owner reads it: the process's time zone, to the minute. */
 export function localDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  const day = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
-  return `${day} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+
+  const at = localParts(date);
+  return `${at.year}-${at.month}-${at.day} ${at.hour}:${at.minute}`;
 }
 
 /** A time as `mark` takes it and GitHub's search reads it: the process's time zone with its offset, to the second. */
 export function localIso(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  const offset = -date.getTimezoneOffset();
-  const sign = offset < 0 ? "-" : "+";
-  const zone = `${sign}${pad2(Math.floor(Math.abs(offset) / 60))}:${pad2(Math.abs(offset) % 60)}`;
-  return `${localDate(iso).replace(" ", "T")}:${pad2(date.getSeconds())}${zone}`;
+
+  const at = localParts(date);
+  const offset = OFFSET.exec(at.timeZoneName)?.[0] ?? "+00:00";
+  return `${at.year}-${at.month}-${at.day}T${at.hour}:${at.minute}:${at.second}${offset}`;
 }
 
 /** A window's edge as a line shows it: a time as `localDate`, a bare day as given, since a day alone has no zone to show it in. */
