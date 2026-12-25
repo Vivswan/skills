@@ -1,5 +1,5 @@
 // What each agent of a fleet is waiting on, read from the JSONL transcripts Claude Code writes
-// under ~/.claude/projects. The state carries ids, names, tool names, and times only: the daemon's
+// under `projects/` in its config dir. The state carries ids, names, tool names, and times only: the daemon's
 // words land in the lead's session as user-role text, where a quoted tool result would read as
 // something the owner wrote.
 
@@ -15,6 +15,7 @@ import {
   type Stats,
   statSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 // The harness writes each queued notice as its own block of these elements; one quoted inside a teammate's envelope is text, not a notice.
@@ -710,9 +711,15 @@ export function displayName(agentId: string, sidecar: Sidecar | null): string {
   return sidecar?.name ?? sidecar?.description ?? agentId;
 }
 
+/** Claude Code's config dir: `CLAUDE_CONFIG_DIR` when set, else `.claude` under the home `env` names. */
+export function claudeConfigDir(env: NodeJS.ProcessEnv = process.env): string {
+  const given = env.CLAUDE_CONFIG_DIR;
+  return given ? resolve(given) : join(env.HOME || homedir(), ".claude");
+}
+
 /** Claude Code's project directory for a cwd: every character that is not a letter or digit becomes a dash. */
-function projectDir(cwd: string, home: string): string {
-  return join(projectsRoot(home), cwd.replace(/[^A-Za-z0-9]/g, "-"));
+function projectDir(cwd: string, configDir: string): string {
+  return join(projectsRoot(configDir), cwd.replace(/[^A-Za-z0-9]/g, "-"));
 }
 
 function pathsIn(project: string, sessionId: string): SessionPaths {
@@ -722,14 +729,14 @@ function pathsIn(project: string, sessionId: string): SessionPaths {
   };
 }
 
-/** The directory under `home` that holds every project directory. */
-export function projectsRoot(home: string): string {
-  return join(home, ".claude", "projects");
+/** The directory under the config dir that holds every project directory. */
+export function projectsRoot(configDir: string): string {
+  return join(configDir, "projects");
 }
 
 /** Where Claude Code writes a session's transcript and its subagents' transcripts for a session launched in `cwd`. */
-export function sessionPaths(cwd: string, sessionId: string, home: string): SessionPaths {
-  return pathsIn(projectDir(cwd, home), sessionId);
+export function sessionPaths(cwd: string, sessionId: string, configDir: string): SessionPaths {
+  return pathsIn(projectDir(cwd, configDir), sessionId);
 }
 
 /** ENOENT and ENOTDIR: nothing is at the path. */
@@ -748,7 +755,11 @@ function isAbsence(error: unknown): boolean {
  * missed for a sibling nobody can read. Those errors are thrown only when nothing is found, so a
  * failed reading is never reported as absence.
  */
-export function locateSession(sessionId: string, home: string, cwd: string): SessionPaths | null {
+export function locateSession(
+  sessionId: string,
+  configDir: string,
+  cwd: string,
+): SessionPaths | null {
   const unreadable: string[] = [];
   const present = (path: string): boolean => {
     try {
@@ -760,12 +771,12 @@ export function locateSession(sessionId: string, home: string, cwd: string): Ses
       return false;
     }
   };
-  const guess = sessionPaths(cwd, sessionId, home);
+  const guess = sessionPaths(cwd, sessionId, configDir);
   if (present(guess.sessionFile)) return guess;
 
   let names: string[];
   try {
-    names = readdirSync(projectsRoot(home));
+    names = readdirSync(projectsRoot(configDir));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
@@ -773,14 +784,14 @@ export function locateSession(sessionId: string, home: string, cwd: string): Ses
 
   // stat, not the directory entry's type: a project directory may be a symlink.
   for (const name of names) {
-    const project = join(projectsRoot(home), name);
+    const project = join(projectsRoot(configDir), name);
     if (!statSync(project, { throwIfNoEntry: false })?.isDirectory()) continue;
     const paths = pathsIn(project, sessionId);
     if (present(paths.sessionFile)) return paths;
   }
   if (unreadable.length > 0) {
     throw new Error(
-      `no transcript for ${sessionId} under ${projectsRoot(home)}, and ${unreadable.length} candidate(s) could not be read: ${unreadable.join(", ")}`,
+      `no transcript for ${sessionId} under ${projectsRoot(configDir)}, and ${unreadable.length} candidate(s) could not be read: ${unreadable.join(", ")}`,
     );
   }
   return null;

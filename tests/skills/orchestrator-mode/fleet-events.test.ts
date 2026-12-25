@@ -2576,7 +2576,7 @@ describe("fleet-events.mts", () => {
     s.stop({ inbox: box.path });
   }, 30000);
 
-  test("watch session finds the session directory by CLAUDE_CODE_SESSION_ID under HOME in the CLI process, under a project directory that is not the cwd's slug, " +
+  test("watch session finds the session directory by CLAUDE_CODE_SESSION_ID under Claude Code's config dir in the CLI process (CLAUDE_CONFIG_DIR, else .claude under HOME), under a project directory that is not the cwd's slug, " +
     "and lays the tasks directory out under the harness temp root by that slug; without the variable, or with an id no project holds, it exits 2 naming it", async () => {
     const s = new Scenario(PROGRAM, "self");
     const box = await s.inbox("a");
@@ -2586,6 +2586,8 @@ describe("fleet-events.mts", () => {
     const env = {
       CLAUDE_CODE_SESSION_ID: SESSION,
       HOME: home,
+      // Empty is unset: the test process may run under a CLAUDE_CONFIG_DIR of its own.
+      CLAUDE_CONFIG_DIR: "",
       CLAUDE_CODE_TMPDIR: claudeTmp(s).root,
     };
     await s.start({ inbox: box.path });
@@ -2604,6 +2606,19 @@ describe("fleet-events.mts", () => {
     expect(nowhere.stderr).toContain(
       `no transcript ${lost}.jsonl under ${join(home, ".claude", "projects")}`,
     );
+
+    // A set CLAUDE_CONFIG_DIR wins over HOME: the session under it is found, the one under HOME is not read.
+    const configDir = join(s.fixtureDir, "config");
+    const configured = sessionDir(join(configDir, "projects", "-home-user-repo"));
+    const underConfigDir = s.run(["watch", "session", "--quiet-after", "1"], {
+      inbox: box.path,
+      env: { ...env, CLAUDE_CONFIG_DIR: configDir },
+    });
+    expect(underConfigDir.code).toBe(0);
+    expect(s.state().targets.session).toMatchObject({
+      sessionFile: configured.sessionFile,
+      subagentsDir: configured.subagents,
+    });
 
     const watched = s.run(["watch", "session", "--quiet-after", "1"], { inbox: box.path, env });
     expect(watched.code).toBe(0);
