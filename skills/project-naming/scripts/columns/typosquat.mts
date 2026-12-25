@@ -46,9 +46,8 @@ function buildPaths(source: string) {
     statSync(join(dirname(scripts), "package.json"), { throwIfNoEntry: false }) === undefined
   ) {
     if (dirname(scripts) === scripts) {
-      console.error(
-        `${source}: no scripts/ directory with a package.json beside it above the script`,
-      );
+      console.error(`broken: no scripts/ directory with a package.json beside it above ${source}`);
+      console.error("next: reinstall the skill");
       process.exit(2);
     }
     scripts = dirname(scripts);
@@ -61,10 +60,22 @@ function buildPaths(source: string) {
   return { scripts, skill, stem, built: `${stem}${fingerprint}.js` };
 }
 
-function runBun(args: string[]): boolean {
+/** Runs bun with `args`: null once it exits 0, else the broken block's detail lines and next step. */
+function bunFailure(args: string[]): { detail: string[]; next: string } | null {
   const step = spawnSync("bun", args, { stdio: ["ignore", "ignore", "pipe"] });
-  if (step.status !== 0) process.stderr.write(step.stderr);
-  return step.status === 0;
+  if (step.error !== undefined) {
+    return { detail: [`bun could not run, ${step.error.message}`], next: "put bun on PATH" };
+  }
+  if (step.status === 0) return null;
+  const words = step.stderr.toString().trimEnd();
+  const ended =
+    step.status === null
+      ? `bun ${args[0]} was killed by ${step.signal ?? "a signal"}`
+      : `bun ${args[0]} exited ${step.status}`;
+  return {
+    detail: [ended, ...words.split("\n").filter(Boolean)],
+    next: "fix what bun names, then rerun",
+  };
 }
 
 function touched(built: string): boolean {
@@ -105,10 +116,15 @@ function build(source: string, scripts: string, skill: string, stem: string): st
     const built = `${stem}${fingerprint}.js`;
     const entry = join(scratch, "scripts", relative(scripts, source));
     const bundle = join(scratch, "bundle.js");
-    const ok =
-      runBun(["install", "--production", "--no-save", "--cwd", scratch]) &&
-      runBun(["build", entry, "--target", "bun", "--outfile", bundle]);
-    if (!ok) return null;
+    const failed =
+      bunFailure(["install", "--production", "--no-save", "--cwd", scratch]) ??
+      bunFailure(["build", entry, "--target", "bun", "--outfile", bundle]);
+    if (failed !== null) {
+      console.error("broken: the skill's bundle did not build");
+      for (const line of failed.detail) console.error(`  ${line}`);
+      console.error(`next: ${failed.next}`);
+      return null;
+    }
     mkdirSync(dirname(built), { recursive: true });
     publish(bundle, built);
     return built;
@@ -164,7 +180,8 @@ function ensureBuilt(source: string): Promise<boolean> {
     // A bundle that never started (no bun on PATH) emits error and no exit: that is the run's
     // failure.
     run.on("error", (error) => {
-      console.error(String(error));
+      console.error(`broken: the bundle did not start, ${error.message}`);
+      console.error("next: put bun on PATH");
       settle(1, null);
     });
   });

@@ -724,6 +724,33 @@ describe("self-building scripts", () => {
     }
   });
 
+  /** A PATH with no bun on it, whatever the host installed where: one empty directory. */
+  function emptyPath(): string {
+    const dir = join(scratch, "empty-path");
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  test("with no bun on PATH, a cold run ends on a broken block that names the next step, never a crash", () => {
+    const root = copiedSkill("no-bun");
+    const out = lint(root, { PATH: emptyPath() });
+    expect({ status: out.status, stdout: out.stdout }).toEqual({ status: 2, stdout: "" });
+    expect(out.stderr).toMatch(
+      /^broken: the skill's bundle did not build\n {2}bun could not run, [^\n]+\nnext: put bun on PATH\n$/,
+    );
+    expect(readdirSync(join(root, ".build"))).toEqual([]);
+  });
+
+  test("with no bun on PATH, a warm run ends on the bundle-start block, exit 1", () => {
+    const root = copiedSkill("no-bun-warm");
+    expect(lint(root).status).toBe(0);
+    const out = lint(root, { PATH: emptyPath() });
+    expect({ status: out.status, stdout: out.stdout }).toEqual({ status: 1, stdout: "" });
+    expect(out.stderr).toMatch(
+      /^broken: the bundle did not start, [^\n]+\nnext: put bun on PATH\n$/,
+    );
+  });
+
   test("a failing build exits 2 after bun's own error, leaving no bundle and no install behind", () => {
     const root = copiedSkill("failed-build");
     const binDir = join(scratch, "failing-bun");
@@ -734,7 +761,12 @@ describe("self-building scripts", () => {
     );
     chmodSync(join(binDir, "bun"), 0o755);
     const out = lint(root, { PATH: `${binDir}:${process.env.PATH ?? ""}` });
-    expect(out).toEqual({ status: 2, stdout: "", stderr: "fake: build failed\n" });
+    expect(out).toEqual({
+      status: 2,
+      stdout: "",
+      stderr:
+        "broken: the skill's bundle did not build\n  bun build exited 1\n  fake: build failed\nnext: fix what bun names, then rerun\n",
+    });
     // The scratch the build ran in is gone with it; .build holds nothing.
     expect(readdirSync(root).sort()).toEqual([
       ".build",
