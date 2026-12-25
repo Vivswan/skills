@@ -317,6 +317,15 @@ describe("registries.mts readers", () => {
     }
   });
 
+  test("an arXiv search answered 429 is the rate limit, so the cell says to retry later", async () => {
+    const io = fakeIo((url) => (url.hostname === "export.arxiv.org" ? { status: 429 } : undefined));
+    const row = await checkName(io, WITH_ARXIV, "lumera");
+    expect(cell(row.cells, "arxiv")).toEqual({
+      status: "unknown",
+      detail: "arxiv rate-limited, retry later",
+    });
+  });
+
   test("a Hugging Face 307 is a handle that exists under another casing, so taken", async () => {
     const io = fakeIo((url) =>
       url.pathname === "/api/users/Lumera/overview" ? { status: 307 } : undefined,
