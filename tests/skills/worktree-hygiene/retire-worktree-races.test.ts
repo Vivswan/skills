@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { REMOVE_SAFETY } from "../../../skills/worktree-hygiene/scripts/retire/read.mts";
+import { REMOVE_SAFETY } from "../../../skills/worktree-hygiene/scripts/retire/capture.mts";
 import {
   buildRepo,
   clean,
