@@ -30,15 +30,30 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import type { Fence, Marker, Page } from "./page.mts";
 import type { ExportEntry } from "./sources.mts";
 
+const SYNOPSIS =
+  "check-page.mts --page <path> [--root <dir>] [--repo-url <prefix>] [--expect-diagrams <n>]";
 const USAGE = [
-  "usage: check-page.mts --page <path> [--root <dir>] [--repo-url <prefix>] [--expect-diagrams <n>]",
-  "  --page             the architecture page to check",
-  "  --root             the repository root the label paths are relative to (default: cwd)",
-  "  --repo-url         the URL prefix an absolute demonstration link maps onto the root with",
-  "                     (e.g. https://github.com/owner/repo/blob/main/); relative links resolve from the page",
-  "  --expect-diagrams  the number of concept diagrams the page must carry",
-  "exits: 0 the page names real code; 1 problems, each printed; 2 usage or an unreadable page",
+  `usage: ${SYNOPSIS}`,
+  "  --page <path>          the architecture page to check",
+  "  --root <dir>           the repository root the label paths are relative to (default: cwd)",
+  "  --repo-url <prefix>    the URL prefix an absolute demonstration link maps onto the root with",
+  "                         for example https://github.com/owner/repo/blob/main/",
+  "                         a relative link resolves from the page",
+  "  --expect-diagrams <n>  the number of concept diagrams the page must carry",
+  "  --help, -h             as the first argument",
+  "prints: ok: <page> names real code, with the concept diagram count under it",
+  "        a problem per line, then refused: <n> problems in <page>",
+  "exits:  0  the page names real code",
+  "        1  problems",
+  "        2  usage, or an unreadable page",
 ].join("\n");
+
+/** A wrong invocation: the catch prints the message as it is and exits 2, never as a broken block. */
+class UsageError extends Error {
+  constructor(fact: string) {
+    super([`usage: ${fact}`, `  ${SYNOPSIS}`, "next: rerun with --help"].join("\n"));
+  }
+}
 
 // Above the self-build: a cold install with no network still answers --help.
 if (import.meta.main && (process.argv[2] === "--help" || process.argv[2] === "-h")) {
@@ -622,7 +637,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
     const arg = argv[i];
     const value = (): string => {
       const next = argv[++i];
-      if (next === undefined) throw new Error(`${arg} needs a value\n${USAGE}`);
+      if (next === undefined || next.startsWith("--")) throw new UsageError(`${arg} needs a value`);
       return next;
     };
     if (arg === "--root") root = resolve(value());
@@ -630,11 +645,11 @@ function parseArgs(argv: readonly string[]): CliOptions {
     else if (arg === "--repo-url") repoUrl = value();
     else if (arg === "--expect-diagrams") {
       const count = value();
-      if (!/^\d+$/.test(count)) throw new Error(`--expect-diagrams needs a whole number\n${USAGE}`);
+      if (!/^\d+$/.test(count)) throw new UsageError("--expect-diagrams needs a whole number");
       expectDiagrams = Number(count);
-    } else throw new Error(`unknown argument: ${arg}\n${USAGE}`);
+    } else throw new UsageError(`unknown argument: ${arg}`);
   }
-  if (page === undefined) throw new Error(`--page is required\n${USAGE}`);
+  if (page === undefined) throw new UsageError("--page is required");
   return { root, pagePath: page, repoUrl, expectDiagrams };
 }
 
@@ -643,13 +658,13 @@ if (import.meta.main) {
   try {
     options = parseArgs(process.argv.slice(2));
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(error instanceof UsageError ? error.message : `broken: ${String(error)}`);
     process.exit(2);
   }
   try {
     const pageLabel = pathLabel(options.root, options.pagePath);
     if (statIfPresent(options.pagePath) === undefined) {
-      console.error(`check-architecture-page: ${pageLabel} does not exist`);
+      console.error(`broken: ${pageLabel} does not exist`);
       process.exit(2);
     }
     const markdown = readFileSync(options.pagePath, "utf8");
@@ -666,18 +681,14 @@ if (import.meta.main) {
       );
     }
     if (problems.length > 0) {
-      console.error(
-        `check-architecture-page: ${pageLabel}: ${problems.length} problem(s)\n  ${problems.join("\n  ")}`,
-      );
+      const count = `${problems.length} problem${problems.length === 1 ? "" : "s"}`;
+      console.error(`${problems.join("\n")}\nrefused: ${count} in ${pageLabel}`);
       process.exit(1);
     }
-    console.log(
-      `check-architecture-page: ${pageLabel} names real code (concept diagrams: ${counts.diagrams})`,
-    );
+    const diagrams = `${counts.diagrams} concept diagram${counts.diagrams === 1 ? "" : "s"}`;
+    console.log(`ok: ${pageLabel} names real code\n  ${diagrams}`);
   } catch (error) {
-    console.error(
-      `check-architecture-page: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    console.error(`broken: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(2);
   }
 }

@@ -142,28 +142,46 @@ function run(
 const USAGE = {
   lint: [
     "usage: lint.mts [--config <architecture.yml>] [--root <dir>] [--mermaid]",
-    "  --config   the layering declaration (default: <root>/architecture.yml)",
-    "  --root     the repository root the paths are relative to (default: cwd)",
-    "  --mermaid  print the module map instead of linting",
-    "exits: 0 the tree matches the declaration; 1 forbidden or stale edges; 2 usage or an unreadable graph",
+    "  --config <file>  the layering declaration (default: <root>/architecture.yml)",
+    "  --root <dir>     the repository root the paths are relative to (default: cwd)",
+    "  --mermaid        print the module map instead of linting",
+    "  --help, -h       as the first argument",
+    "prints: ok: imports under <roots> match <declaration>",
+    "        a problem per line, then refused: <n> problems",
+    "exits:  0  the tree matches the declaration",
+    "        1  problems: forbidden or stale edges, a file in no layer, a missing or unslashed path",
+    "        2  usage, or an unreadable graph or declaration",
   ].join("\n"),
   render: [
-    "usage: render-map.mts --page <path> [--config <architecture.yml>] [--root <dir>] [--region <name>] [--check]",
-    "  --page     the markdown page carrying the generated region",
-    "  --config   the layering declaration (default: <root>/architecture.yml)",
-    "  --root     the repository root (default: cwd)",
-    "  --region   the generated region's name (default: architecture-map)",
-    "  --check    exit 1 when the committed region differs, instead of rewriting it",
-    "exits: 0 written or already current; 1 drift under --check; 2 usage, no region, or an unreadable declaration",
+    "usage: render-map.mts --page <path> [--config <architecture.yml>] [--root <dir>]",
+    "         [--region <name>] [--check]",
+    "  --page <path>    the markdown page carrying the generated region",
+    "  --config <file>  the layering declaration (default: <root>/architecture.yml)",
+    "  --root <dir>     the repository root (default: cwd)",
+    "  --region <name>  the generated region's name (default: architecture-map)",
+    "  --check          exit 1 when the committed region differs, instead of rewriting it",
+    "  --help, -h       as the first argument",
+    "prints: ok: wrote <page> region <name>",
+    "        ok: <page> region <name> is current",
+    "        refused: <page> region <name> differs from <declaration>, under --check",
+    "exits:  0  written or already current",
+    "        1  drift under --check",
+    "        2  usage, a missing page, no region, or an unreadable declaration",
   ].join("\n"),
   page: [
     "usage: check-page.mts --page <path> [--root <dir>] [--repo-url <prefix>] [--expect-diagrams <n>]",
-    "  --page             the architecture page to check",
-    "  --root             the repository root the label paths are relative to (default: cwd)",
-    "  --repo-url         the URL prefix an absolute demonstration link maps onto the root with",
-    "                     (e.g. https://github.com/owner/repo/blob/main/); relative links resolve from the page",
-    "  --expect-diagrams  the number of concept diagrams the page must carry",
-    "exits: 0 the page names real code; 1 problems, each printed; 2 usage or an unreadable page",
+    "  --page <path>          the architecture page to check",
+    "  --root <dir>           the repository root the label paths are relative to (default: cwd)",
+    "  --repo-url <prefix>    the URL prefix an absolute demonstration link maps onto the root with",
+    "                         for example https://github.com/owner/repo/blob/main/",
+    "                         a relative link resolves from the page",
+    "  --expect-diagrams <n>  the number of concept diagrams the page must carry",
+    "  --help, -h             as the first argument",
+    "prints: ok: <page> names real code, with the concept diagram count under it",
+    "        a problem per line, then refused: <n> problems in <page>",
+    "exits:  0  the page names real code",
+    "        1  problems",
+    "        2  usage, or an unreadable page",
   ].join("\n"),
 };
 
@@ -174,10 +192,28 @@ beforeAll(() => {
   writeTree(fixture, FILES);
 });
 
+describe("--help", () => {
+  test.each<[string, string, string]>([
+    ["lint", ARCH_LINT, USAGE.lint],
+    ["render-map", RENDER, USAGE.render],
+    ["check-page", CHECK_PAGE, USAGE.page],
+  ])(
+    "%s prints the synopsis, the flag table, prints: and exits: one item per line",
+    (_name, script, usage) => {
+      expect(run(script, ["--help"], fixture)).toEqual({
+        status: 0,
+        stdout: `${usage}\n`,
+        stderr: "",
+      });
+      for (const line of usage.split("\n")) expect(line.length).toBeLessThan(100);
+    },
+  );
+});
+
 describe("architecture/lint.mts", () => {
   const green = {
     status: 0,
-    stdout: "arch-lint: imports under src match architecture.yml\n",
+    stdout: "ok: imports under src match architecture.yml\n",
     stderr: "",
   };
 
@@ -217,7 +253,7 @@ describe("architecture/lint.mts", () => {
     expect(run(ARCH_LINT, [], root)).toEqual({
       status: 1,
       stdout: "",
-      stderr: `arch-lint: 1 problem(s)\n  ${problem}\n`,
+      stderr: `${problem}\nrefused: 1 problem\n`,
     });
   });
 
@@ -229,7 +265,7 @@ describe("architecture/lint.mts", () => {
       status: 1,
       stdout: "",
       stderr:
-        "arch-lint: 1 problem(s)\n  stale allowance engine -> types: no file draws it; remove it from architecture.yml\n",
+        "stale allowance engine -> types: no file draws it; remove it from architecture.yml\nrefused: 1 problem\n",
     });
   });
 
@@ -242,8 +278,8 @@ describe("architecture/lint.mts", () => {
       status: 1,
       stdout: "",
       stderr: [
-        "arch-lint: 1 problem(s)",
-        "  forbidden import main -> engine: src/main.ts -> src/engine/run.ts, src/main.ts -> src/engine/mock.ts; move it or declare the edge",
+        "forbidden import main -> engine: src/main.ts -> src/engine/run.ts, src/main.ts -> src/engine/mock.ts; move it or declare the edge",
+        "refused: 1 problem",
         "",
       ].join("\n"),
     });
@@ -257,7 +293,7 @@ describe("architecture/lint.mts", () => {
       status: 2,
       stdout: "",
       stderr:
-        "arch-lint: src/engine/dyn.ts:3 loads a module through a computed specifier, which the import graph cannot follow; use a string literal\n",
+        "broken: src/engine/dyn.ts:3 loads a module through a computed specifier, which the import graph cannot follow; use a string literal\n",
     });
   });
 
@@ -268,7 +304,7 @@ describe("architecture/lint.mts", () => {
     expect(run(ARCH_LINT, [], root)).toEqual({
       status: 2,
       stdout: "",
-      stderr: 'arch-lint: architecture.yml: edges name "engin", which is not a layer\n',
+      stderr: 'broken: architecture.yml: edges name "engin", which is not a layer\n',
     });
   });
 
@@ -288,7 +324,7 @@ describe("architecture/lint.mts", () => {
     expect(run(ARCH_LINT, [], root)).toEqual({
       status: 2,
       stdout: "",
-      stderr: `arch-lint: architecture.yml: ${message}\n`,
+      stderr: `broken: architecture.yml: ${message}\n`,
     });
   });
 
@@ -304,7 +340,12 @@ describe("architecture/lint.mts", () => {
     expect(run(ARCH_LINT, ["--bogus"], fixture)).toEqual({
       status: 2,
       stdout: "",
-      stderr: `unknown argument: --bogus\n${USAGE.lint}\n`,
+      stderr: [
+        "usage: unknown argument: --bogus",
+        "  lint.mts [--config <architecture.yml>] [--root <dir>] [--mermaid]",
+        "next: rerun with --help",
+        "",
+      ].join("\n"),
     });
   });
 });
@@ -412,7 +453,7 @@ describe("self-building scripts", () => {
 
   const green = {
     status: 0,
-    stdout: "arch-lint: imports under src match architecture.yml\n",
+    stdout: "ok: imports under src match architecture.yml\n",
     stderr: "",
   };
   const lint = (root: string, env?: Record<string, string>): Outcome =>
@@ -886,14 +927,12 @@ describe("self-building scripts", () => {
         await atBuildStep(1);
         writeFileSync(
           entry,
-          readFileSync(entry, "utf8").replace(
-            "arch-lint: imports under",
-            "arch-lint: v2 imports under",
-          ),
+          // The match line's template, not the help row that quotes its shape.
+          readFileSync(entry, "utf8").replace("`ok: imports ${", "`ok: v2 imports ${"),
         );
         const edited = {
           ...green,
-          stdout: green.stdout.replace("arch-lint: imports", "arch-lint: v2 imports"),
+          stdout: green.stdout.replace("ok: imports", "ok: v2 imports"),
         };
         second = start();
         await atBuildStep(2);
@@ -985,14 +1024,14 @@ describe("architecture/render-map.mts", () => {
     const page = join(root, "docs", "architecture.md");
     expect(run(RENDER, ["--page", page], root)).toEqual({
       status: 0,
-      stdout: "render-architecture-map: wrote docs/architecture.md region architecture-map\n",
+      stdout: "ok: wrote docs/architecture.md region architecture-map\n",
       stderr: "",
     });
     expect(readFileSync(page, "utf8")).toBe(PAGE_HEAD + RENDERED_REGION);
 
     expect(run(RENDER, ["--page", page, "--check"], root)).toEqual({
       status: 0,
-      stdout: "render-architecture-map: docs/architecture.md region architecture-map is current\n",
+      stdout: "ok: docs/architecture.md region architecture-map is current\n",
       stderr: "",
     });
 
@@ -1001,7 +1040,7 @@ describe("architecture/render-map.mts", () => {
       status: 1,
       stdout: "",
       stderr:
-        "render-architecture-map: docs/architecture.md region architecture-map differs from architecture.yml; run without --check to rewrite it\n",
+        "refused: docs/architecture.md region architecture-map differs from architecture.yml\nnext: run without --check to rewrite it\n",
     });
     expect(readFileSync(page, "utf8")).toBe(PAGE_HEAD + RENDERED_REGION);
   });
@@ -1018,11 +1057,11 @@ describe("architecture/render-map.mts", () => {
       status: 1,
       stdout: "",
       stderr:
-        "render-architecture-map: docs/architecture.md region architecture-map differs from architecture.yml; run without --check to rewrite it\n",
+        "refused: docs/architecture.md region architecture-map differs from architecture.yml\nnext: run without --check to rewrite it\n",
     });
     expect(run(RENDER, ["--page", page], root)).toEqual({
       status: 0,
-      stdout: "render-architecture-map: wrote docs/architecture.md region architecture-map\n",
+      stdout: "ok: wrote docs/architecture.md region architecture-map\n",
       stderr: "",
     });
     expect(readFileSync(page, "utf8")).toBe(PAGE_HEAD + RENDERED_REGION);
@@ -1036,13 +1075,13 @@ describe("architecture/render-map.mts", () => {
     const page = join(root, "docs", "architecture.md");
     expect(run(RENDER, ["--page", page], root)).toEqual({
       status: 0,
-      stdout: "render-architecture-map: wrote docs/architecture.md region architecture-map\n",
+      stdout: "ok: wrote docs/architecture.md region architecture-map\n",
       stderr: "",
     });
     expect(readFileSync(page, "utf8")).toBe(PAGE_HEAD + quoted + RENDERED_REGION);
     expect(run(RENDER, ["--page", page, "--check"], root)).toEqual({
       status: 0,
-      stdout: "render-architecture-map: docs/architecture.md region architecture-map is current\n",
+      stdout: "ok: docs/architecture.md region architecture-map is current\n",
       stderr: "",
     });
   });
@@ -1055,7 +1094,7 @@ describe("architecture/render-map.mts", () => {
       status: 2,
       stdout: "",
       stderr:
-        'render-architecture-map: region "architecture-map" needs exactly one BEGIN and one END marker, found 0 and 0\n',
+        'broken: region "architecture-map" needs exactly one BEGIN and one END marker, found 0 and 0\n',
     });
   });
 
@@ -1065,7 +1104,7 @@ describe("architecture/render-map.mts", () => {
       status: 2,
       stdout: "",
       stderr:
-        'render-architecture-map: region "architecture-map" needs exactly one BEGIN and one END marker, found 0 and 0\n',
+        'broken: region "architecture-map" needs exactly one BEGIN and one END marker, found 0 and 0\n',
     });
   });
 
@@ -1073,7 +1112,35 @@ describe("architecture/render-map.mts", () => {
     expect(run(RENDER, ["--page", "docs/missing.md"], fixture)).toEqual({
       status: 2,
       stdout: "",
-      stderr: "render-architecture-map: docs/missing.md does not exist\n",
+      stderr: "broken: docs/missing.md does not exist\n",
+    });
+  });
+
+  test("a flag that needs a value and gets another flag is a usage error, never a read of that flag as a path", () => {
+    expect(run(RENDER, ["--page", "--check"], fixture)).toEqual({
+      status: 2,
+      stdout: "",
+      stderr: [
+        "usage: --page needs a value",
+        "  render-map.mts --page <path> [--config <architecture.yml>] [--root <dir>]",
+        "    [--region <name>] [--check]",
+        "next: rerun with --help",
+        "",
+      ].join("\n"),
+    });
+  });
+
+  test("a region name outside lowercase letters, digits, and dashes is a usage error, before any read", () => {
+    expect(run(RENDER, ["--page", "docs/missing.md", "--region", "Bad_Name"], fixture)).toEqual({
+      status: 2,
+      stdout: "",
+      stderr: [
+        'usage: a region name is lowercase letters, digits, and dashes, not "Bad_Name"',
+        "  render-map.mts --page <path> [--config <architecture.yml>] [--root <dir>]",
+        "    [--region <name>] [--check]",
+        "next: rerun with --help",
+        "",
+      ].join("\n"),
     });
   });
 
@@ -1081,7 +1148,13 @@ describe("architecture/render-map.mts", () => {
     expect(run(RENDER, [], fixture)).toEqual({
       status: 2,
       stdout: "",
-      stderr: `--page is required\n${USAGE.render}\n`,
+      stderr: [
+        "usage: --page is required",
+        "  render-map.mts --page <path> [--config <architecture.yml>] [--root <dir>]",
+        "    [--region <name>] [--check]",
+        "next: rerun with --help",
+        "",
+      ].join("\n"),
     });
   });
 });
@@ -1104,7 +1177,7 @@ describe("architecture/check-page.mts", () => {
   function passing(diagrams: number): Outcome {
     return {
       status: 0,
-      stdout: `check-architecture-page: ${current} names real code (concept diagrams: ${diagrams})\n`,
+      stdout: `ok: ${current} names real code\n  ${diagrams} concept diagram${diagrams === 1 ? "" : "s"}\n`,
       stderr: "",
     };
   }
@@ -1113,7 +1186,7 @@ describe("architecture/check-page.mts", () => {
     return {
       status: 1,
       stdout: "",
-      stderr: `check-architecture-page: ${current}: ${problems.length} problem(s)\n  ${problems.join("\n  ")}\n`,
+      stderr: `${problems.join("\n")}\nrefused: ${problems.length} problem${problems.length === 1 ? "" : "s"} in ${current}\n`,
     };
   }
 
@@ -1492,7 +1565,7 @@ describe("architecture/check-page.mts", () => {
     expect(run(CHECK_PAGE, ["--page", "docs/missing.md"], fixture)).toEqual({
       status: 2,
       stdout: "",
-      stderr: "check-architecture-page: docs/missing.md does not exist\n",
+      stderr: "broken: docs/missing.md does not exist\n",
     });
   });
 
@@ -1500,7 +1573,12 @@ describe("architecture/check-page.mts", () => {
     expect(run(CHECK_PAGE, [], fixture)).toEqual({
       status: 2,
       stdout: "",
-      stderr: `--page is required\n${USAGE.page}\n`,
+      stderr: [
+        "usage: --page is required",
+        "  check-page.mts --page <path> [--root <dir>] [--repo-url <prefix>] [--expect-diagrams <n>]",
+        "next: rerun with --help",
+        "",
+      ].join("\n"),
     });
   });
 });
@@ -1563,6 +1641,18 @@ describe("review findings on the moved scripts", () => {
 
 describe("second Copilot round on the moved scripts", () => {
   const REPO_URL = "https://github.com/octo/example/blob/main/";
+
+  test("a declaration of root-level files alone passes naming those files as the scanned place", () => {
+    const root = variant("root-level-only", {
+      "architecture.yml": "layers:\n  app: [main.ts]\n",
+      "main.ts": "export const main = 1;\n",
+    });
+    expect(run(ARCH_LINT, [], root)).toEqual({
+      status: 0,
+      stdout: "ok: imports in the declared root-level files match architecture.yml\n",
+      stderr: "",
+    });
+  });
 
   test("a root-level file a layer owns is scanned, so its undeclared import is forbidden", () => {
     const root = variant("root-level-file", {
@@ -1913,7 +2003,7 @@ describe("codex round on the tree reading", () => {
       status: 2,
       stdout: "",
       stderr:
-        'render-architecture-map: region "architecture-map" needs exactly one BEGIN and one END marker, found 0 and 0\n',
+        'broken: region "architecture-map" needs exactly one BEGIN and one END marker, found 0 and 0\n',
     });
     const page = run(CHECK_PAGE, ["--page", "docs/multi.md", "--repo-url", REPO_URL], root);
     expect(page.status).toBe(1);

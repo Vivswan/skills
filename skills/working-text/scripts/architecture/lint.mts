@@ -27,13 +27,26 @@ import {
 import { basename, dirname, join, relative, resolve } from "node:path";
 import type { Architecture } from "./declaration.mts";
 
+const SYNOPSIS = "lint.mts [--config <architecture.yml>] [--root <dir>] [--mermaid]";
 const USAGE = [
-  "usage: lint.mts [--config <architecture.yml>] [--root <dir>] [--mermaid]",
-  "  --config   the layering declaration (default: <root>/architecture.yml)",
-  "  --root     the repository root the paths are relative to (default: cwd)",
-  "  --mermaid  print the module map instead of linting",
-  "exits: 0 the tree matches the declaration; 1 forbidden or stale edges; 2 usage or an unreadable graph",
+  `usage: ${SYNOPSIS}`,
+  "  --config <file>  the layering declaration (default: <root>/architecture.yml)",
+  "  --root <dir>     the repository root the paths are relative to (default: cwd)",
+  "  --mermaid        print the module map instead of linting",
+  "  --help, -h       as the first argument",
+  "prints: ok: imports under <roots> match <declaration>",
+  "        a problem per line, then refused: <n> problems",
+  "exits:  0  the tree matches the declaration",
+  "        1  problems: forbidden or stale edges, a file in no layer, a missing or unslashed path",
+  "        2  usage, or an unreadable graph or declaration",
 ].join("\n");
+
+/** A wrong invocation: the catch prints the message as it is and exits 2, never as a broken block. */
+class UsageError extends Error {
+  constructor(fact: string) {
+    super([`usage: ${fact}`, `  ${SYNOPSIS}`, "next: rerun with --help"].join("\n"));
+  }
+}
 
 // Above the self-build: a cold install with no network still answers --help.
 if (import.meta.main && (process.argv[2] === "--help" || process.argv[2] === "-h")) {
@@ -328,13 +341,13 @@ export function parseArgs(argv: readonly string[]): CliOptions {
     const arg = argv[i];
     const value = (): string => {
       const next = argv[++i];
-      if (next === undefined) throw new Error(`${arg} needs a value\n${USAGE}`);
+      if (next === undefined || next.startsWith("--")) throw new UsageError(`${arg} needs a value`);
       return next;
     };
     if (arg === "--root") root = resolve(value());
     else if (arg === "--config") config = resolve(value());
     else if (arg === "--mermaid") mermaid = true;
-    else throw new Error(`unknown argument: ${arg}\n${USAGE}`);
+    else throw new UsageError(`unknown argument: ${arg}`);
   }
   return { root, config: config ?? join(root, DEFAULT_CONFIG), mermaid };
 }
@@ -344,7 +357,7 @@ if (import.meta.main) {
   try {
     options = parseArgs(process.argv.slice(2));
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(error instanceof UsageError ? error.message : `broken: ${String(error)}`);
     process.exit(2);
   }
   try {
@@ -356,12 +369,16 @@ if (import.meta.main) {
     }
     const problems = lintArchitecture(options.root, arch, configLabel);
     if (problems.length > 0) {
-      console.error(`arch-lint: ${problems.length} problem(s)\n  ${problems.join("\n  ")}`);
+      const count = `${problems.length} problem${problems.length === 1 ? "" : "s"}`;
+      console.error(`${problems.join("\n")}\nrefused: ${count}`);
       process.exit(1);
     }
-    console.log(`arch-lint: imports under ${scanRoots(arch).join(", ")} match ${configLabel}`);
+    const roots = scanRoots(arch);
+    const where =
+      roots.length > 0 ? `under ${roots.join(", ")}` : "in the declared root-level files";
+    console.log(`ok: imports ${where} match ${configLabel}`);
   } catch (error) {
-    console.error(`arch-lint: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`broken: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(2);
   }
 }

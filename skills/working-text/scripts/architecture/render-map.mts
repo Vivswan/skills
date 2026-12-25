@@ -22,15 +22,37 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 
 export const DEFAULT_REGION = "architecture-map";
 
+const SYNOPSIS = [
+  "render-map.mts --page <path> [--config <architecture.yml>] [--root <dir>]",
+  "  [--region <name>] [--check]",
+];
 const USAGE = [
-  "usage: render-map.mts --page <path> [--config <architecture.yml>] [--root <dir>] [--region <name>] [--check]",
-  "  --page     the markdown page carrying the generated region",
-  "  --config   the layering declaration (default: <root>/architecture.yml)",
-  "  --root     the repository root (default: cwd)",
-  `  --region   the generated region's name (default: ${DEFAULT_REGION})`,
-  "  --check    exit 1 when the committed region differs, instead of rewriting it",
-  "exits: 0 written or already current; 1 drift under --check; 2 usage, no region, or an unreadable declaration",
+  `usage: ${SYNOPSIS[0]}`,
+  `       ${SYNOPSIS[1]}`,
+  "  --page <path>    the markdown page carrying the generated region",
+  "  --config <file>  the layering declaration (default: <root>/architecture.yml)",
+  "  --root <dir>     the repository root (default: cwd)",
+  `  --region <name>  the generated region's name (default: ${DEFAULT_REGION})`,
+  "  --check          exit 1 when the committed region differs, instead of rewriting it",
+  "  --help, -h       as the first argument",
+  "prints: ok: wrote <page> region <name>",
+  "        ok: <page> region <name> is current",
+  "        refused: <page> region <name> differs from <declaration>, under --check",
+  "exits:  0  written or already current",
+  "        1  drift under --check",
+  "        2  usage, a missing page, no region, or an unreadable declaration",
 ].join("\n");
+
+/** A wrong invocation: the catch prints the message as it is and exits 2, never as a broken block. */
+class UsageError extends Error {
+  constructor(fact: string) {
+    super(
+      [`usage: ${fact}`, ...SYNOPSIS.map((line) => `  ${line}`), "next: rerun with --help"].join(
+        "\n",
+      ),
+    );
+  }
+}
 
 // Above the self-build: a cold install with no network still answers --help.
 if (import.meta.main && (process.argv[2] === "--help" || process.argv[2] === "-h")) {
@@ -203,14 +225,22 @@ const { pathLabel, statIfPresent } = await import("./paths.mts");
 
 const REGION_NAME = /^[a-z0-9-]+$/;
 
-/**
- * Exactly one BEGIN then one END for `name`, else a throw naming the counts: a second marker pair would splice into the wrong one silently.
- * A name outside REGION_NAME is refused first: a marker name is one token to the page reader, so a name with whitespace or markup could never be found, and the message names the fix.
- */
-export function regionBounds(text: string, name: string): { bodyStart: number; bodyEnd: number } {
+/** A region name parsed once, by `regionName`. */
+export type RegionName = string & { readonly RegionName: unique symbol };
+
+/** The name as a RegionName, lowercase letters, digits, and dashes, or a throw naming that alphabet: a marker name is one token to the page reader, so a name with whitespace could never be found. */
+export function regionName(name: string): RegionName {
   if (!REGION_NAME.test(name)) {
-    throw new Error(`a region name is lowercase letters, digits, and dashes; got "${name}"`);
+    throw new Error(`a region name is lowercase letters, digits, and dashes, not "${name}"`);
   }
+  return name as RegionName;
+}
+
+/** Exactly one BEGIN then one END for `name`, else a throw naming the counts: a second marker pair would splice into the wrong one silently. */
+export function regionBounds(
+  text: string,
+  name: RegionName,
+): { bodyStart: number; bodyEnd: number } {
   // Only a top-level marker is a region's: one quoted in a fence or under `> ` is page text about markers.
   const markers = readPage(text).markers.filter((marker) => marker.name === name);
   const begins = markers.filter((marker) => marker.kind === "BEGIN");
@@ -230,7 +260,7 @@ export function regionBounds(text: string, name: string): { bodyStart: number; b
   return { bodyStart: lineEnd === -1 ? text.length : begin.end + lineEnd, bodyEnd: end.start };
 }
 
-export function spliceMap(text: string, name: string, map: string): string {
+export function spliceMap(text: string, name: RegionName, map: string): string {
   const { bodyStart, bodyEnd } = regionBounds(text, name);
   return `${text.slice(0, bodyStart)}\n\`\`\`mermaid\n${map}\n\`\`\`\n${text.slice(bodyEnd)}`;
 }
@@ -239,8 +269,17 @@ interface CliOptions {
   page: string;
   root: string;
   config: string;
-  region: string;
+  region: RegionName;
   check: boolean;
+}
+
+/** The region name from the command line, refused as a usage block when it is not one. */
+function usageRegion(name: string): RegionName {
+  try {
+    return regionName(name);
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
 }
 
 function parseArgs(argv: readonly string[]): CliOptions {
@@ -253,7 +292,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
     const arg = argv[i];
     const value = (): string => {
       const next = argv[++i];
-      if (next === undefined) throw new Error(`${arg} needs a value\n${USAGE}`);
+      if (next === undefined || next.startsWith("--")) throw new UsageError(`${arg} needs a value`);
       return next;
     };
     if (arg === "--root") root = resolve(value());
@@ -261,10 +300,16 @@ function parseArgs(argv: readonly string[]): CliOptions {
     else if (arg === "--config") config = resolve(value());
     else if (arg === "--region") region = value();
     else if (arg === "--check") check = true;
-    else throw new Error(`unknown argument: ${arg}\n${USAGE}`);
+    else throw new UsageError(`unknown argument: ${arg}`);
   }
-  if (page === undefined) throw new Error(`--page is required\n${USAGE}`);
-  return { page, root, config: config ?? join(root, DEFAULT_CONFIG), region, check };
+  if (page === undefined) throw new UsageError("--page is required");
+  return {
+    page,
+    root,
+    config: config ?? join(root, DEFAULT_CONFIG),
+    region: usageRegion(region),
+    check,
+  };
 }
 
 if (import.meta.main) {
@@ -272,34 +317,32 @@ if (import.meta.main) {
   try {
     options = parseArgs(process.argv.slice(2));
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(error instanceof UsageError ? error.message : `broken: ${String(error)}`);
     process.exit(2);
   }
   try {
     const pageLabel = pathLabel(options.root, options.page);
     const configLabel = pathLabel(options.root, options.config);
     if (statIfPresent(options.page) === undefined) {
-      console.error(`render-architecture-map: ${pageLabel} does not exist`);
+      console.error(`broken: ${pageLabel} does not exist`);
       process.exit(2);
     }
     const current = readFileSync(options.page, "utf8");
     const map = renderArchitectureMermaid(readArchitecture(options.config, configLabel));
     const next = spliceMap(current, options.region, map);
     if (next === current) {
-      console.log(`render-architecture-map: ${pageLabel} region ${options.region} is current`);
+      console.log(`ok: ${pageLabel} region ${options.region} is current`);
     } else if (options.check) {
       console.error(
-        `render-architecture-map: ${pageLabel} region ${options.region} differs from ${configLabel}; run without --check to rewrite it`,
+        `refused: ${pageLabel} region ${options.region} differs from ${configLabel}\nnext: run without --check to rewrite it`,
       );
       process.exit(1);
     } else {
       writeFileSync(options.page, next);
-      console.log(`render-architecture-map: wrote ${pageLabel} region ${options.region}`);
+      console.log(`ok: wrote ${pageLabel} region ${options.region}`);
     }
   } catch (error) {
-    console.error(
-      `render-architecture-map: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    console.error(`broken: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(2);
   }
 }

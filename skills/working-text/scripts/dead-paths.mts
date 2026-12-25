@@ -33,13 +33,41 @@ import type { Position } from "unist";
 // The bundle <name>.<fingerprint>.js prints <name>.mts, and a vendored copy prints its own name.
 const SELF = basename(import.meta.path).replace(/\.[0-9a-f]{12}\.js$/, ".mts");
 
+// The command form, as the help and every usage block print it.
+const SYNOPSIS = `${SELF} [--root <dir>] [--base <dir>]... <page.md>...`;
+
 // The usage block `--help` prints.
 const USAGE = [
-  `usage: ${SELF} [--root <dir>] [--base <dir>]... <page.md>...`,
-  "  --root   the repository root paths resolve against (default: cwd)",
-  "  --base   a directory under the root that paths also resolve against (repeatable)",
-  "exits: 0 every page is clean; 1 findings, one per line as page:line: message; 2 usage or an unreadable page",
+  `usage: ${SYNOPSIS}`,
+  "  --root <dir>  the repository root paths resolve against (default: cwd)",
+  "  --base <dir>  a directory under the root that paths also resolve against, repeatable",
+  "  --help, -h    as the first argument",
+  "prints: ok: <n> pages clean",
+  "        a finding per line as page:line: fact, then refused: <n> findings",
+  "exits:  0  every page is clean",
+  "        1  findings",
+  "        2  usage, or an unreadable page",
 ].join("\n");
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** The parser's own words for a bad option, cut to the fact: its first line, without the positional-argument advice or the trailing period. */
+function firstSentence(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const first = message.split("\n")[0] ?? "";
+  return first
+    .replace(/\. To specify a positional argument starting with a '-'.*$/, "")
+    .replace(/\.$/, "");
+}
+
+/** A wrong invocation: the catch prints the message as it is and exits 2, never as a broken block. */
+class UsageError extends Error {
+  constructor(fact: string) {
+    super([`usage: ${fact}`, `  ${SYNOPSIS}`, "next: rerun with --help"].join("\n"));
+  }
+}
 
 // Above the self-build: a cold install with no network still answers --help.
 if (import.meta.main && (process.argv[2] === "--help" || process.argv[2] === "-h")) {
@@ -527,7 +555,7 @@ function realpath(path: string): string {
 function realDirectory(flag: string, path: string): string {
   const directory = realpath(path);
   if (!statSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
-    throw new Error(`${flag} ${directory} is not a directory`);
+    throw new UsageError(`${flag} ${directory} is not a directory`);
   }
   return directory;
 }
@@ -535,20 +563,28 @@ function realDirectory(flag: string, path: string): string {
 function resolveBases(root: string, baseArgs: readonly string[]): string[] {
   return baseArgs.map((arg) => {
     const base = realDirectory("--base", resolve(root, arg));
-    if (!withinRoot(root, base)) throw new Error(`--base ${base} is outside the root ${root}`);
+    if (!withinRoot(root, base)) throw new UsageError(`--base ${base} is outside the root ${root}`);
     return base;
   });
 }
 
 /** The command line as options: the pages are required, `--root` defaults to the working directory, and every `--base` resolves under the root. */
 export function parseArgs(argv: readonly string[]): CliOptions {
-  const { values, positionals } = readArgv({
-    args: [...argv],
-    options: { root: { type: "string" }, base: { type: "string", multiple: true } },
-    allowPositionals: true,
-    strict: true,
-  });
-  if (positionals.length === 0) throw new Error(USAGE);
+  const read = () =>
+    readArgv({
+      args: [...argv],
+      options: { root: { type: "string" }, base: { type: "string", multiple: true } },
+      allowPositionals: true,
+      strict: true,
+    });
+  let parsed: ReturnType<typeof read>;
+  try {
+    parsed = read();
+  } catch (error) {
+    throw new UsageError(firstSentence(error));
+  }
+  const { values, positionals } = parsed;
+  if (positionals.length === 0) throw new UsageError("a page is required");
   const root =
     values.root === undefined ? realpath(process.cwd()) : realDirectory("--root", values.root);
   return { root, bases: resolveBases(root, values.base ?? []), pages: positionals };
@@ -567,15 +603,16 @@ if (import.meta.main) {
       findings.push(...checkPage(readFileSync(absolute, "utf8"), label, options));
     }
   } catch (error) {
-    console.error(`dead-paths: ${error instanceof Error ? error.message : String(error)}`);
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(error instanceof UsageError ? message : `broken: ${message}`);
     process.exit(2);
   }
   if (findings.length === 0) {
-    console.log(`dead-paths: ${options.pages.length} page(s) clean`);
+    console.log(`ok: ${plural(options.pages.length, "page")} clean`);
     process.exit(0);
   }
-  console.error(`dead-paths: ${findings.length} finding(s)`);
   for (const finding of findings)
-    console.error(`  ${finding.file}:${finding.line}: ${finding.message}`);
+    console.error(`${finding.file}:${finding.line}: ${finding.message}`);
+  console.error(`refused: ${plural(findings.length, "finding")}\nnext: fix each path, or drop it`);
   process.exit(1);
 }
