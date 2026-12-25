@@ -34,16 +34,24 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
+const SYNOPSIS = [
+  "baseline.mts pin <baseline-dir> <tree-root> <file...>",
+  "baseline.mts check <baseline-dir> <tree-root>",
+];
 const USAGE = [
-  "usage: baseline.mts pin <baseline-dir> <tree-root> <file...>",
-  "       baseline.mts check <baseline-dir> <tree-root>",
-  "  pin    copy the exact current content of each file (paths relative to tree-root) into baseline-dir, keeping",
-  "         the relative paths, and write a manifest.json listing the pinned set; if anything fails, the previous",
-  "         baseline is left untouched and every file is reported as pinned or not",
-  "  check  compare every manifest entry against the tree byte for byte; per file: identical | drifted (with the",
-  "         unified diff) | missing-in-tree | missing-baseline",
-  "prints: one JSON summary object on stdout; findings and unified diffs on stderr",
-  "exits: 0 clean; 1 drift found or ok:false; 2 usage error",
+  `usage: ${SYNOPSIS[0]}`,
+  `       ${SYNOPSIS[1]}`,
+  "  pin         copy each file's exact content, by its path under tree-root, into baseline-dir",
+  "              and write a manifest.json of the pinned set",
+  "              a failure keeps the previous baseline",
+  "  check       compare every manifest entry against the tree byte for byte",
+  "              per file: identical, drifted with the unified diff, missing-in-tree, missing-baseline",
+  "  --help, -h  as the first argument",
+  "prints: one JSON summary object on stdout",
+  "        the findings, their unified diffs, and a closing block on stderr",
+  "exits:  0  clean",
+  "        1  drift found, or ok:false",
+  "        2  usage",
 ].join("\n");
 
 // Above the self-build: a cold install with no network still answers --help.
@@ -226,6 +234,37 @@ function usageError(message: string): never {
   throw new UsageError(message);
 }
 
+/** How a run ended: the verdict and its fact, the detail lines, and the one next step. */
+interface Closing {
+  readonly verdict: "ok" | "refused" | "broken";
+  readonly fact: string;
+  readonly detail: readonly string[];
+  readonly next?: string;
+}
+
+/** The closing block on stderr: `<verdict>: <fact>`, the detail indented, `next:` last. */
+function noteClosing({ verdict, fact, detail, next }: Closing): void {
+  note(`${verdict}: ${fact}`);
+  for (const line of detail) note(`  ${line}`);
+  if (next !== undefined) note(`next: ${next}`);
+}
+
+/** The same words as the JSON summary's `error`: the fact, then the detail lines. */
+function errorText({ fact, detail }: Pick<Closing, "fact" | "detail">): string {
+  return [fact, ...detail].join("\n");
+}
+
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+function indent(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => `  ${line}`)
+    .join("\n");
+}
+
 function emitSummary(summary: Record<string, unknown>): void {
   process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
 }
@@ -243,19 +282,19 @@ function errorMessage(error: unknown): string {
 }
 
 /**
- * Why a path cannot be used relative to a root, or null if it is fine.
- * Rejects anything that could resolve outside the root (absolute paths,
- * ..-traversal), so pin and check only ever touch the directories they
- * were given.
+ * Why a path cannot be used relative to a root, as a clause after the path,
+ * or null if it is fine. Rejects anything that could resolve outside the
+ * root (absolute paths, ..-traversal), so pin and check only ever touch the
+ * directories they were given.
  */
 function relPathProblem(path: string): string | null {
-  if (path === "") return "empty path";
-  if (isAbsolute(path)) return "absolute path (must be relative to the root)";
-  if (path.includes("\\")) return "backslash in path (use '/' separators)";
+  if (path === "") return "is empty";
+  if (isAbsolute(path)) return "is absolute, it must be relative to the root";
+  if (path.includes("\\")) return "holds a backslash, use / separators";
   // Windows drive-relative form: not absolute, no backslash, no "..", yet
   // resolve() sends it to the drive's working directory outside the root.
-  if (/^[A-Za-z]:/.test(path)) return "drive-prefixed path (must be relative to the root)";
-  if (path.split("/").includes("..")) return "path traversal via '..'";
+  if (/^[A-Za-z]:/.test(path)) return "is drive-prefixed, it must be relative to the root";
+  if (path.split("/").includes("..")) return "holds a .. segment";
   return null;
 }
 
@@ -294,7 +333,7 @@ function compareFiles(baselineFile: string, treeFile: string): DiffResult {
   if (isBinary(pinned) || isBinary(current)) {
     return {
       identical: false,
-      diff: `binary files differ: ${pinned.length} bytes pinned, ${current.length} bytes in the tree`,
+      diff: `binary files differ, ${count(pinned.length, "byte")} pinned, ${count(current.length, "byte")} in the tree`,
     };
   }
   const [pinnedText, currentText] = decodeTexts(pinned, current);
@@ -311,8 +350,10 @@ function compareFiles(baselineFile: string, treeFile: string): DiffResult {
     identical: false,
     diff:
       patch ??
-      `files differ (${pinned.length} bytes pinned, ${current.length} bytes in the tree); ` +
-        `the unified diff was abandoned after ${DIFF_TIMEOUT_MS}ms`,
+      [
+        `files differ, ${count(pinned.length, "byte")} pinned, ${count(current.length, "byte")} in the tree`,
+        `the unified diff was abandoned after ${DIFF_TIMEOUT_MS} ms`,
+      ].join("\n"),
   };
 }
 
@@ -325,12 +366,19 @@ interface PinReport {
 function failedPin(
   baselineDir: string,
   treeRoot: string,
-  error: string,
+  failure: Closing,
   reports: readonly PinReport[],
 ): number {
-  for (const report of reports) note(`not pinned: ${report.path} (${report.reason})`);
-  note(`pin failed: ${error}`);
-  emitSummary({ ok: false, action: "pin", baselineDir, treeRoot, error, files: reports });
+  for (const report of reports) note(`${report.path}: not pinned, ${report.reason}`);
+  noteClosing(failure);
+  emitSummary({
+    ok: false,
+    action: "pin",
+    baselineDir,
+    treeRoot,
+    error: errorText(failure),
+    files: reports,
+  });
   return 1;
 }
 
@@ -388,10 +436,10 @@ function sourceProblems(treeRoot: string, paths: readonly string[]): Map<string,
     const source = resolve(treeRoot, path);
     try {
       if (!statSync(source, { throwIfNoEntry: false })?.isFile()) {
-        problems.set(path, `source missing: ${source}`);
+        problems.set(path, `source missing at ${source}`);
       }
     } catch (error) {
-      problems.set(path, `source unreadable: ${source} (${errorMessage(error)})`);
+      problems.set(path, `source unreadable at ${source}, ${errorMessage(error)}`);
     }
   }
   return problems;
@@ -405,15 +453,15 @@ interface InstallPaths {
 }
 
 /** The install error followed by any problem putting the previous baseline back or removing the staging dir. */
-function rollbackInstall({ baselineDir, staging, backup }: InstallPaths, error: unknown): string[] {
-  const problems = [`staging failed, nothing was pinned: ${errorMessage(error)}`];
+function rollbackInstall({ baselineDir, staging, backup }: InstallPaths, error: unknown): Closing {
+  const detail = [errorMessage(error)];
   if (backup) {
     try {
       renameSync(backup, baselineDir);
     } catch (restoreError) {
-      problems.push(
-        `restoring the previous baseline failed (${errorMessage(restoreError)}); ` +
-          `it is preserved at ${backup}`,
+      detail.push(
+        `restoring the previous baseline failed, ${errorMessage(restoreError)}`,
+        `it is preserved at ${backup}`,
       );
     }
   }
@@ -421,10 +469,15 @@ function rollbackInstall({ baselineDir, staging, backup }: InstallPaths, error: 
     try {
       rmSync(staging, { recursive: true, force: true });
     } catch (cleanupError) {
-      problems.push(`staging dir ${staging} was left behind (${errorMessage(cleanupError)})`);
+      detail.push(`staging dir ${staging} was left behind, ${errorMessage(cleanupError)}`);
     }
   }
-  return problems;
+  return {
+    verdict: "broken",
+    fact: "staging failed, nothing was pinned",
+    detail,
+    next: "fix what the error names, then pin again",
+  };
 }
 
 /**
@@ -433,13 +486,13 @@ function rollbackInstall({ baselineDir, staging, backup }: InstallPaths, error: 
  * baseline is moved aside (never deleted first), so any failure restores
  * it instead of leaving it half-updated or gone.
  *
- * @returns the problems of a failed install, empty once the new baseline is in place
+ * @returns how a failed install ended, or null once the new baseline is in place
  */
 function installBaseline(
   baselineDir: string,
   treeRoot: string,
   paths: readonly string[],
-): string[] {
+): Closing | null {
   let staging: string | undefined;
   let backup: string | undefined;
   try {
@@ -467,11 +520,11 @@ function installBaseline(
     } catch (cleanupError) {
       // The new baseline is fully installed; a stuck backup is only litter.
       note(
-        `warning: could not remove old baseline backup ${backup}: ${errorMessage(cleanupError)}`,
+        `warning: the old baseline backup ${backup} was not removed, ${errorMessage(cleanupError)}`,
       );
     }
   }
-  return [];
+  return null;
 }
 
 function pin(baselineDir: string, treeRoot: string, files: readonly string[]): number {
@@ -479,7 +532,7 @@ function pin(baselineDir: string, treeRoot: string, files: readonly string[]): n
   const paths = [...new Set(files)].sort();
   for (const path of paths) {
     const problem = relPathProblem(path);
-    if (problem) usageError(`invalid file argument ${JSON.stringify(path)}: ${problem}`);
+    if (problem) usageError(`file argument ${JSON.stringify(path)} ${problem}`);
   }
 
   // Validate every source before copying anything: a missing or unreadable
@@ -490,24 +543,33 @@ function pin(baselineDir: string, treeRoot: string, files: readonly string[]): n
     const reports = paths.map((path) => ({
       path,
       pinned: false,
-      reason: problems.get(path) ?? "aborted because another source file is missing or unreadable",
+      reason: problems.get(path) ?? "another source file is missing or unreadable",
     }));
+    const n = problems.size;
     return failedPin(
       baselineDir,
       treeRoot,
-      `unusable source file(s): ${[...problems.keys()].join(", ")}; nothing was pinned`,
+      {
+        verdict: "refused",
+        fact: `${count(n, "source file")} ${n === 1 ? "is" : "are"} unusable, nothing was pinned`,
+        detail: [],
+        next:
+          n === 1
+            ? "restore or unlock the file, or drop it from the list"
+            : "restore or unlock the files, or drop them from the list",
+      },
       reports,
     );
   }
 
-  const installProblems = installBaseline(baselineDir, treeRoot, paths);
-  if (installProblems.length > 0) {
+  const failure = installBaseline(baselineDir, treeRoot, paths);
+  if (failure !== null) {
     const reports = paths.map((path) => ({
       path,
       pinned: false,
-      reason: "pin aborted before installing the new baseline; see error",
+      reason: "pin aborted before the new baseline was installed",
     }));
-    return failedPin(baselineDir, treeRoot, installProblems.join("; "), reports);
+    return failedPin(baselineDir, treeRoot, failure, reports);
   }
 
   const reports = paths.map((path) => ({
@@ -515,9 +577,8 @@ function pin(baselineDir: string, treeRoot: string, files: readonly string[]): n
     pinned: true,
     reason: `copied from ${resolve(treeRoot, path)}`,
   }));
-  for (const report of reports) note(`pinned: ${report.path}`);
   const manifestPath = join(baselineDir, MANIFEST_NAME);
-  note(`manifest written: ${manifestPath}`);
+  note(`ok: ${count(reports.length, "file")} pinned, manifest at ${manifestPath}`);
   emitSummary({
     ok: true,
     action: "pin",
@@ -537,36 +598,56 @@ interface CheckFinding {
   readonly detail: string;
 }
 
-/** The manifest's file list, or a string describing why it is unusable. */
-function readManifest(baselineDir: string): string[] | string {
+/** The manifest's file list, or why it is unusable, as the refusal the check ends on. */
+function readManifest(baselineDir: string): string[] | Closing {
   const manifestPath = join(baselineDir, MANIFEST_NAME);
-  if (!isFile(manifestPath)) {
-    return `no manifest at ${manifestPath}; run \`baseline pin\` first`;
+  const refused = (fact: string, detail: string[] = []): Closing => ({
+    verdict: "refused",
+    fact: `manifest at ${manifestPath} ${fact}`,
+    detail,
+    next: "pin the set again to rewrite it",
+  });
+  let raw: string;
+  try {
+    raw = readFileSync(manifestPath, "utf-8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return {
+        verdict: "refused",
+        fact: `no manifest at ${manifestPath}`,
+        detail: [],
+        next: "run baseline.mts pin first",
+      };
+    }
+    return {
+      verdict: "refused",
+      fact: `manifest at ${manifestPath} could not be read`,
+      detail: [errorMessage(error)],
+      next: "fix its permissions, then check again",
+    };
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(manifestPath, "utf-8"));
+    parsed = JSON.parse(raw);
   } catch (error) {
-    return `unreadable manifest at ${manifestPath}: ${errorMessage(error)}`;
+    return refused("is not valid JSON", [errorMessage(error)]);
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return `invalid manifest at ${manifestPath}: root must be an object`;
+    return refused("is not a JSON object");
   }
   const files = (parsed as { files?: unknown }).files;
   if (!Array.isArray(files) || !files.every((entry) => typeof entry === "string")) {
-    return `invalid manifest at ${manifestPath}: "files" must be an array of strings`;
+    return refused('has no "files" array of strings');
   }
   if (files.length === 0) {
-    return (
-      `invalid manifest at ${manifestPath}: "files" is empty; ` +
-      "an empty baseline can never prove a tree clean (pin writes at least one file)"
-    );
+    return refused("lists no files", [
+      "an empty baseline can never prove a tree clean",
+      "pin writes at least one file",
+    ]);
   }
   for (const entry of files) {
     const problem = relPathProblem(entry);
-    if (problem) {
-      return `invalid manifest at ${manifestPath}: entry ${JSON.stringify(entry)}: ${problem}`;
-    }
+    if (problem) return refused(`lists ${JSON.stringify(entry)}, which ${problem}`);
   }
   return files;
 }
@@ -580,7 +661,7 @@ function entryFinding(baselineDir: string, treeRoot: string, path: string): Chec
       status: "missing-baseline",
       detail:
         `listed in the manifest but the pinned copy at ${baselineFile} is gone` +
-        `${isFile(treeFile) ? "" : " (and the tree file is also missing)"}`,
+        `${isFile(treeFile) ? "" : `\nthe tree file at ${treeFile} is gone too`}`,
     };
   }
   if (!isFile(treeFile)) {
@@ -602,21 +683,42 @@ function entryFinding(baselineDir: string, treeRoot: string, path: string): Chec
 function check(baselineDir: string, treeRoot: string): number {
   refuseOverlappingRoots(baselineDir, treeRoot);
   const manifest = readManifest(baselineDir);
-  if (typeof manifest === "string") {
-    note(`check failed: ${manifest}`);
-    emitSummary({ ok: false, action: "check", baselineDir, treeRoot, error: manifest, files: [] });
+  if (!Array.isArray(manifest)) {
+    noteClosing(manifest);
+    emitSummary({
+      ok: false,
+      action: "check",
+      baselineDir,
+      treeRoot,
+      error: errorText(manifest),
+      files: [],
+    });
     return 1;
   }
   const findings = manifest.map((path) => entryFinding(baselineDir, treeRoot, path));
-  for (const finding of findings) {
-    if (finding.status === "drifted") {
-      note(`drifted: ${finding.path}`);
-      note(finding.detail);
-    } else {
-      note(`${finding.status}: ${finding.path} (${finding.detail})`);
-    }
+  const differing = findings.filter((finding) => finding.status !== "identical");
+  for (const finding of differing) {
+    note(`${finding.path}: ${finding.status.replaceAll("-", " ")}`);
+    // A unified diff keeps its own shape; any other detail is a line under the finding.
+    const unified = finding.status === "drifted" && finding.detail.startsWith("--- ");
+    note(unified ? finding.detail : indent(finding.detail));
   }
-  const ok = findings.every((finding) => finding.status === "identical");
+  const ok = differing.length === 0;
+  const total = findings.length;
+  noteClosing(
+    ok
+      ? {
+          verdict: "ok",
+          fact: `${count(total, "file")} ${total === 1 ? "matches" : "match"} the baseline`,
+          detail: [],
+        }
+      : {
+          verdict: "refused",
+          fact: `${count(differing.length, "file")} of ${total} ${differing.length === 1 ? "differs" : "differ"} from the baseline`,
+          detail: [],
+          next: `restore ${differing.length === 1 ? "the file" : "the files"}, or pin the set again`,
+        },
+  );
   emitSummary({ ok, action: "check", baselineDir, treeRoot, files: findings });
   return ok ? 0 : 1;
 }
@@ -648,14 +750,20 @@ if (import.meta.main) {
     process.exitCode = main();
   } catch (error) {
     if (error instanceof UsageError) {
-      note(`error: ${error.message}`);
-      note(USAGE);
-      emitSummary({ ok: false, error: `usage error: ${error.message}` });
+      note(`usage: ${error.message}`);
+      for (const form of SYNOPSIS) note(`  ${form}`);
+      note("next: rerun with --help");
+      emitSummary({ ok: false, error: error.message });
       process.exitCode = 2;
     } else {
-      const message = errorMessage(error);
-      note(`baseline: unexpected failure: ${message}`);
-      emitSummary({ ok: false, error: `unexpected failure: ${message}` });
+      const failure: Closing = {
+        verdict: "broken",
+        fact: `unexpected failure, ${errorMessage(error)}`,
+        detail: [],
+        next: "rerun it, then report the failure if it repeats",
+      };
+      noteClosing(failure);
+      emitSummary({ ok: false, error: errorText(failure) });
       process.exitCode = 1;
     }
   }

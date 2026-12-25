@@ -122,6 +122,22 @@ describe("baseline.mts pin/check", () => {
     expect(entry.detail).toContain("-alpha beta");
     expect(entry.detail).toContain("+alpha gamma");
     expect(check.stderr).toContain("+alpha gamma");
+    expect(check.stderr).toEndWith(
+      "refused: 1 file of 1 differs from the baseline\nnext: restore the file, or pin the set again\n",
+    );
+  });
+
+  test("two drifted files inflect the refusal and its next step", () => {
+    const fx = makeFixture({ "docs/a.md": "alpha\n", "b.txt": "beta\n", "c.txt": "gamma\n" });
+    expect(runBaseline(["pin", fx.baseline, fx.tree, "docs/a.md", "b.txt", "c.txt"]).code).toBe(0);
+    fx.write("docs/a.md", "alpha drifted\n");
+    fx.write("b.txt", "beta drifted\n");
+
+    const check = runBaseline(["check", fx.baseline, fx.tree]);
+    expect(check.code).toBe(1);
+    expect(check.stderr).toEndWith(
+      "refused: 2 files of 3 differ from the baseline\nnext: restore the files, or pin the set again\n",
+    );
   });
 
   test("a reflow (same words re-wrapped) is a drift diff, not missing content", () => {
@@ -167,7 +183,8 @@ describe("baseline.mts pin/check", () => {
     const entry = fileStatus(check.summary, "docs/a.md");
     expect(entry.status).toBe("missing-in-tree");
     expect(entry.detail).toContain("absent from the tree");
-    expect(check.stderr).toContain("missing-in-tree: docs/a.md");
+    expect(check.stderr).toContain("docs/a.md: missing in tree\n  pinned at ");
+    expect(check.stderr).toEndWith("\nnext: restore the file, or pin the set again\n");
     expect(fileStatus(check.summary, "b.txt").status).toBe("identical");
   });
 
@@ -186,7 +203,7 @@ describe("baseline.mts pin/check", () => {
     const pin = runBaseline(["pin", fx.baseline, fx.tree, "docs/a.md", "ghost.md"]);
     expect(pin.code).toBe(1);
     expect(pin.summary?.ok).toBe(false);
-    expect(pin.summary?.error).toContain("ghost.md");
+    expect(pin.summary?.error).toBe("1 source file is unusable, nothing was pinned");
     const ghost = fileStatus(pin.summary, "ghost.md");
     expect(ghost.pinned).toBe(false);
     expect(ghost.reason).toContain("source missing");
@@ -196,16 +213,36 @@ describe("baseline.mts pin/check", () => {
     // Transactional: no manifest and no partial copies were left behind.
     expect(existsSync(join(fx.baseline, "manifest.json"))).toBe(false);
     expect(existsSync(join(fx.baseline, "content", "docs", "a.md"))).toBe(false);
-    expect(pin.stderr).toContain("not pinned: docs/a.md");
-    expect(pin.stderr).toContain("not pinned: ghost.md");
+    expect(pin.stderr).toContain(
+      "docs/a.md: not pinned, another source file is missing or unreadable\n",
+    );
+    expect(pin.stderr).toContain(
+      `ghost.md: not pinned, source missing at ${join(fx.tree, "ghost.md")}\n`,
+    );
+    expect(pin.stderr).toEndWith(
+      "refused: 1 source file is unusable, nothing was pinned\nnext: restore or unlock the file, or drop it from the list\n",
+    );
   });
 
-  test("check without a manifest fails loudly instead of passing empty", () => {
+  test("two unusable sources inflect the refusal and its next step", () => {
+    const fx = makeFixture({ "docs/a.md": "alpha\n" });
+    const pin = runBaseline(["pin", fx.baseline, fx.tree, "ghost.md", "phantom.md"]);
+    expect(pin.code).toBe(1);
+    expect(pin.stderr).toEndWith(
+      "refused: 2 source files are unusable, nothing was pinned\nnext: restore or unlock the files, or drop them from the list\n",
+    );
+  });
+
+  test("check without a manifest fails loudly instead of passing empty, on a refusal that names the way out", () => {
     const fx = makeFixture({ "docs/a.md": "alpha\n" });
     const check = runBaseline(["check", fx.baseline, fx.tree]);
     expect(check.code).toBe(1);
     expect(check.summary?.ok).toBe(false);
-    expect(check.summary?.error).toContain("no manifest");
+    const manifest = join(fx.baseline, "manifest.json");
+    expect(check.summary?.error).toBe(`no manifest at ${manifest}`);
+    expect(check.stderr).toBe(
+      `refused: no manifest at ${manifest}\nnext: run baseline.mts pin first\n`,
+    );
   });
 
   test("a tree file literally named manifest.json round-trips clean", () => {
@@ -226,8 +263,49 @@ describe("baseline.mts pin/check", () => {
     const check = runBaseline(["check", fx.baseline, fx.tree]);
     expect(check.code).toBe(1);
     expect(check.summary?.ok).toBe(false);
-    expect(check.summary?.error).toContain("root must be an object");
+    expect(check.summary?.error).toContain("is not a JSON object");
   });
+
+  test.skipIf(process.getuid?.() === 0)(
+    "an unreadable manifest is a read failure, not invalid JSON",
+    () => {
+      const fx = makeFixture({ "docs/a.md": "alpha\n" });
+      expect(runBaseline(["pin", fx.baseline, fx.tree, "docs/a.md"]).code).toBe(0);
+      const manifest = join(fx.baseline, "manifest.json");
+      chmodSync(manifest, 0o000);
+      let check: ReturnType<typeof runBaseline>;
+      try {
+        check = runBaseline(["check", fx.baseline, fx.tree]);
+      } finally {
+        chmodSync(manifest, 0o644);
+      }
+      expect(check.code).toBe(1);
+      expect(check.summary?.ok).toBe(false);
+      expect(check.stderr).toStartWith(
+        `refused: manifest at ${manifest} could not be read\n  EACCES`,
+      );
+      expect(check.stderr).toEndWith("\nnext: fix its permissions, then check again\n");
+      // The JSON error is the block's fact and detail, the same words.
+      expect(check.summary?.error).toStartWith(`manifest at ${manifest} could not be read\nEACCES`);
+      // An unreadable baseline directory fails the same read, so it ends on the same refusal.
+      chmodSync(fx.baseline, 0o000);
+      let dirCheck: ReturnType<typeof runBaseline>;
+      try {
+        dirCheck = runBaseline(["check", fx.baseline, fx.tree]);
+      } finally {
+        chmodSync(fx.baseline, 0o755);
+      }
+      expect(dirCheck.code).toBe(1);
+      expect(dirCheck.stderr).toStartWith(
+        `refused: manifest at ${manifest} could not be read\n  EACCES`,
+      );
+      expect(dirCheck.stderr).toEndWith("\nnext: fix its permissions, then check again\n");
+      expect(dirCheck.summary?.ok).toBe(false);
+      expect(dirCheck.summary?.error).toStartWith(
+        `manifest at ${manifest} could not be read\nEACCES`,
+      );
+    },
+  );
 
   test("a manifest entry with path traversal is a check failure, not usage", () => {
     const fx = makeFixture({ "docs/a.md": "alpha\n" });
@@ -237,7 +315,7 @@ describe("baseline.mts pin/check", () => {
     const check = runBaseline(["check", fx.baseline, fx.tree]);
     expect(check.code).toBe(1);
     expect(check.summary?.ok).toBe(false);
-    expect(check.summary?.error).toContain("path traversal");
+    expect(check.summary?.error).toContain('lists "../outside.md", which holds a .. segment');
   });
 
   test.skipIf(process.getuid?.() === 0)(
@@ -313,7 +391,7 @@ describe("baseline.mts pin/check", () => {
     const check = runBaseline(["check", fx.baseline, fx.tree]);
     expect(check.code).toBe(1);
     expect(check.summary?.ok).toBe(false);
-    expect(check.summary?.error).toContain('"files" is empty');
+    expect(check.summary?.error).toContain("lists no files");
   });
 
   test("a symlinked tree file is checked by content: clean, then drift on retarget", () => {
@@ -402,7 +480,7 @@ describe("baseline.mts pin/check", () => {
       {
         id: "traversal",
         args: ["pin", "/tmp/x", "/tmp/y", "../escape.md"],
-        message: "path traversal",
+        message: 'file argument "../escape.md" holds a .. segment',
       },
       {
         id: "backslash",
@@ -420,6 +498,11 @@ describe("baseline.mts pin/check", () => {
       expect(r.code, c.id).toBe(2);
       expect(r.summary?.ok, c.id).toBe(false);
       expect(r.summary?.error, c.id).toContain(c.message);
+      // The JSON error and the block's first line are the same words.
+      expect(r.stderr, c.id).toStartWith(`usage: ${r.summary?.error}\n`);
+      expect(r.stderr, c.id).toEndWith(
+        "  baseline.mts pin <baseline-dir> <tree-root> <file...>\n  baseline.mts check <baseline-dir> <tree-root>\nnext: rerun with --help\n",
+      );
     }
   });
 });

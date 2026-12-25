@@ -657,15 +657,15 @@ describe("sweep.mts worktree rows", () => {
     () => {
       const result = runSweep(repo, {}, "--base");
       expect(result.exitCode).toBe(2);
-      expect(result.stderr.toString()).toContain(
-        "usage: sweep.mts <repo-root> [--base <ref>] [--transcripts <dir>]",
+      expect(result.stderr.toString()).toBe(
+        "usage: --base needs a value\n  sweep.mts <repo-root> [--base <ref>] [--transcripts <dir>]\nnext: rerun with --help\n",
       );
       // A "-"-prefixed value is the next option consumed by mistake (a
       // refname can never start with "-"): a usage error too, never an exit-0
       // sweep with a baseRef diagnostic about a ref named --transcripts.
       const flagEaten = runSweep(repo, {}, "--base", "--transcripts");
       expect(flagEaten.exitCode).toBe(2);
-      expect(flagEaten.stderr.toString()).toContain("usage: sweep.mts");
+      expect(flagEaten.stderr.toString()).toContain("usage: --base needs a value");
     },
     SWEEP_TIMEOUT,
   );
