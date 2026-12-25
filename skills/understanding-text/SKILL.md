@@ -101,11 +101,11 @@ What never earns one: decoration, a single number, a picture of a table that alr
 
 The format follows what the figure is:
 
-| Figure                            | Format                                                                                                                                       |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| a drawn figure in a Markdown page | an SVG file, `width` and `height` set on the root (Notion showed a root without them at 300 px wide, in one bank's run; its docs do not say) |
-| a screenshot or a photo           | PNG                                                                                                                                          |
-| a flow the renderer draws         | Mermaid, the `/working-text` skill's rule                                                                                                    |
+| Figure                            | Format                                                                                                                        |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| a drawn figure in a Markdown page | an SVG file, `width` and `height` set on the root (a renderer that finds neither picks its own size; one run saw 300 px wide) |
+| a screenshot or a photo           | PNG                                                                                                                           |
+| a flow the renderer draws         | Mermaid, the `/working-text` skill's rule                                                                                     |
 
 A chart is drawn with the `/dataviz` skill where installed. Look at every figure you made, rendered, before you place it.
 

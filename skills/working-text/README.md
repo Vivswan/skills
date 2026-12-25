@@ -1,6 +1,6 @@
 # Working Text
 
-`/working-text` governs working text: anything a colleague reads to get work done in a repository, on GitHub, in CI output, in Notion, or in a diagram. A README, a comment, a description or help text, a PR or issue, a review reply, a commit body, an agent brief, a Mermaid chart. Not text a reader studies to understand or decide, which [`/understanding-text`](../understanding-text/) owns.
+`/working-text` governs working text: anything a colleague reads to get work done, wherever it lives. A README, a wiki page, a comment, a description or help text, a PR or issue, a review reply, a commit body, a CI comment, a task brief, a diagram. Not text a reader studies to understand or decide, which [`/understanding-text`](../understanding-text/) owns.
 
 Every fact is shown by the device that shows it fastest, and every path, symbol, and check the text names is real:
 

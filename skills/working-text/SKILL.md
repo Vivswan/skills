@@ -1,6 +1,6 @@
 ---
 name: working-text
-description: "Use when writing or reviewing working text: a repository page, a code comment, a description or help text, a PR, an issue, a CI comment, a Notion page, or a diagram that a colleague will scan to get work done, or when a change moves code across the layers an architecture page declares. Not for text a reader studies to understand or decide, which the understanding-text skill owns."
+description: "Use when writing or reviewing working text: a repository page, a wiki page, a code comment, a description or help text, a PR, an issue, a CI comment, or a diagram that a colleague will scan to get work done, or when a change moves code across the layers an architecture page declares. Not for text a reader studies to understand or decide, which the understanding-text skill owns."
 license: SEE LICENSE IN LICENSE.md
 metadata:
   author: Vivswan
@@ -8,7 +8,7 @@ metadata:
 
 # Working Text
 
-This skill governs working text: anything a colleague reads to get work done in a repository, on GitHub, in CI output, in Notion, or in a diagram. A README, a comment, a description or help text, a PR or issue, a review reply, a commit body, an agent brief, a Mermaid chart. It does not govern text a reader studies to understand or decide (a study page, a proposal, a report), which the `/understanding-text` skill owns.
+This skill governs working text: anything a colleague reads to get work done, wherever it lives. A README, a wiki page, a comment, a description or help text, a PR or issue, a review reply, a commit body, a CI comment, a task brief, a diagram. It does not govern text a reader studies to understand or decide (a study page, a proposal, a report), which the `/understanding-text` skill owns.
 
 > Text the reader scans and gets. Every fact is shown by the device that shows it fastest, and a paragraph carries only what no device shows. Every path, symbol, and check it names is real.
 
@@ -99,9 +99,9 @@ Every reader of these pages skims, then reads one section closely. Both readers 
   - They appear only on a page above about 500 words.
 - **One idea per paragraph,** 1 to 3 sentences. No word count judges it: a long paragraph with one idea reads, and a short one with three does not.
 - **Short sentences,** one idea each, about 20 words.
-- **The page is read in two views and judged in both:** raw, in an editor or a diff, and rendered, on GitHub.
+- **The page is read in two views and judged in both:** raw, in an editor or a diff, and rendered, wherever it is published.
   - Raw loses a wide table or a long fence line to sideways scrolling, and a list nested past one level to indentation.
-  - Rendered hides a comment, shows a list inside a fence as code rather than a list, and drops a bare tag-shaped placeholder such as `<n>` (backticks keep it).
+  - Rendered shows a list inside a fence as code rather than a list, and, where it parses raw HTML, hides a comment and drops a bare tag-shaped placeholder such as `<n>` (backticks keep it).
   - A flow on a page is a diagram the renderer shows, Mermaid included. A flow in a PR body follows the `/pr-and-issue-discipline` skill's rule.
 - **Lists nest one level.** A parent with children is structure, and a second level of nesting is content asking for another device: a table, a tree, a subsection, whichever shows it.
   - A flat run past about six bullets is a wall: group it under parents or sub-headings, judged by the reader at that size.
@@ -153,9 +153,9 @@ Every reader of these pages skims, then reads one section closely. Both readers 
 Which page a fact goes to follows from who reads that page:
 
 - **README:** read by anyone meeting the project. Carries the ideal picture of the project, what it is meant to do, usually a diagram or a tree.
-- **A decisions page:** read by the next agent, nobody else. Carries the decisions behind the code, never what the code itself shows.
-- **AGENTS.md:** read by an agent working in the repository. Carries the working rules an agent needs there, which the `/code-standards` skill owns.
-- **The lead's plan file:** read by the lead of a multi-agent session. Carries the lead's own working state, read and written by the lead alone.
+- **A decisions page:** read by whoever changes the code next, nobody else. Carries the decisions behind the code, never what the code itself shows.
+- **A contributor guide:** read by whoever works in the repository, as CONTRIBUTING.md or AGENTS.md. Carries the working rules they need there, with AGENTS.md the `/code-standards` skill's.
+- **A personal plan file:** read and written by its one owner alone. Carries that owner's own working state, nothing another reader needs.
 
 ### Prose inside artifacts
 
@@ -219,7 +219,7 @@ The page kind with the most to rot has its own recipe in [`references/architectu
   - Headings that do not outline the page when read in sequence, or headings on a page under about 500 words.
   - A section whose key point sits after the setup.
   - A list nested past one level, a flat run past about six bullets left ungrouped (a short one-line reference list under its own heading excepted), or a bullet past two sentences left whole where a split needs no third level.
-  - A page that reads well in only one view: a table row that scrolls sideways in the raw file, a bare `<n>` that GitHub ate as HTML.
+  - A page that reads well in only one view: a table row that scrolls sideways in the raw file, a bare `<n>` that the renderer ate as HTML.
   - A page whose top layer (headings, figures, diagrams, captured blocks, the shape of tables, first sentences, emphasized text) does not carry the story on its own.
 - **Words:** a mechanism named by a coined metaphor instead of what it does, a term used before its one-line gloss, or a word the reader rejected left standing on another page.
 - **Facts:**
