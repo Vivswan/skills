@@ -55,7 +55,12 @@ The page header says what the checks prove: existence only. A caption-only box (
 
 The three commands ship with the `/working-text` skill under `scripts/architecture/`, beside the readers they share, and are called at that path: `<skill-dir>` below is the installed skill's folder, and nothing is copied into the repository. On first run each command bundles itself with its dependencies into the skill's own `.build` folder, so the repository's tree and its `node_modules` stay untouched.
 
-Each command ends on a closing block: `ok:` with the fact; `refused:` after the problems, one per line, or with the fact and a `next:` step; `broken:` when the command could not complete, exit 2; `usage:` for a wrong invocation, with the synopsis under it.
+Each run ends on a closing block, except `--help` and the `--mermaid` map, which print their text alone:
+
+- `ok:` with the fact.
+- `refused:` after the problems, one per line, or with the fact and a `next:` step.
+- `broken:` when the command could not complete, exit 2.
+- `usage:` for a wrong invocation, with the synopsis under it.
 
 Each command lists its flags and exit codes on `--help`, for example `bun <skill-dir>/scripts/architecture/lint.mts --help`.
 
