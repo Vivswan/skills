@@ -47,14 +47,14 @@ bun "<skill-dir>/scripts/browser-plugin-preflight.mts" --check  # read-only veri
 
 It prints the app bundle version, the plugin path to import `browser-client.mjs` from, and which caches were synchronized. Re-run it after every desktop app update or restart. `bun "<skill-dir>/scripts/browser-plugin-preflight.mts" --help` lists every flag and exit code.
 
-A failure names the missing file or stale setting and exits 1. A missing `config.toml`, bundle, or executable is an error, never a pass, under `--check` too.
+Every sync or check ends on a closing block: `ok`, `refused` with the next step, or `broken` naming what is missing or differs. A missing `config.toml`, bundle, or executable is never a pass, under `--check` too.
 
 What it changes, and nothing else (`<home>` is the codex home, `$CODEX_HOME`, else `~/.codex`):
 
 - **The plugin caches and their rollback copies:**
   - `<home>/plugins/cache/openai-bundled/chrome`: every existing pinned version entry, the current version's entry, and the `latest` link follow the installed app bundle.
   - `<home>/plugins/cache/openai-bundled/browser`: the current version's companion copy (`browser-client.mjs`, `browser-service.mjs`) and its `latest` link only.
-  - `<home>/plugin-rollbacks/`: saved copies of replaced entries. Once a pinned entry's rollback copy exists, the preflight overwrites the stale entry without saving it again.
+  - `<home>/plugin-rollbacks/`: saved copies of replaced entries. Once a pinned entry's rollback copy exists, the preflight overwrites the stale entry without saving it again. A `latest` directory or a companion copy that needs replacing stays when its rollback already exists, and the run refuses.
 - **`<home>/config.toml`:**
   - Under `[mcp_servers.node_repl.env]`: `CODEX_CLI_PATH`, the app version, and the trusted code paths.
   - Under `[shell_environment_policy.set]`: the `browser-client.mjs` hash.

@@ -221,12 +221,12 @@ test.each(["codex", "codex-cli/bin/codex"])(
         exitCode: 0,
         stderr: "",
         stdout: [
-          "Chrome plugin preflight synchronized.",
-          `App bundle: ${NEW_VERSION}`,
-          `Latest: ${await fs.realpath(fixture.pluginDir)}`,
-          `Pinned cache entries: ${OLD_VERSION}`,
-          `Browser companion caches: ${fixture.browserCacheRoot}`,
-          "Browser auth: process-only OpenAI provider override installed; main provider unchanged.",
+          `bundle     ${NEW_VERSION}`,
+          `latest     ${await fs.realpath(fixture.pluginDir)}`,
+          `pinned     ${OLD_VERSION}`,
+          `companion  ${fixture.browserCacheRoot}`,
+          "auth       the launcher sets model_provider to openai for app-server alone",
+          "ok: Chrome plugin synchronized",
           "",
         ].join("\n"),
       },
@@ -270,8 +270,11 @@ test.each(["codex", "codex-cli/bin/codex"])(
         stderr: "",
         // The sync created the NEW_VERSION link, so the check now lists it too.
         stdout: sync.stdout
-          .replace("synchronized", "verified")
-          .replace(`entries: ${OLD_VERSION}`, `entries: ${OLD_VERSION}, ${NEW_VERSION}`),
+          .replace("ok: Chrome plugin synchronized", "ok: Chrome plugin verified current")
+          .replace(
+            `pinned     ${OLD_VERSION}`,
+            `pinned     ${OLD_VERSION}\npinned     ${NEW_VERSION}`,
+          ),
       },
     });
   },
@@ -343,7 +346,7 @@ test("--check refuses a stale codex home without writing anything", async () => 
     check: {
       exitCode: 1,
       stdout: "",
-      stderr: `Chrome plugin preflight failed: Browser auth launcher is missing or stale: ${path.join(fixture.home, "scripts", "browser-codex")}\n`,
+      stderr: `refused: the browser auth launcher at ${path.join(fixture.home, "scripts", "browser-codex")} is missing or stale\nnext: run without --check to synchronize\n`,
     },
     after: before,
   });
@@ -355,21 +358,31 @@ test.each([
     { withConfig: false },
     ["--check"],
     1,
-    (fixture: Fixture) => `Codex configuration is missing: ${fixture.configPath}`,
+    (fixture: Fixture) => `broken: no config.toml at ${fixture.configPath}\n`,
   ],
   [
     "--plugin-dir has no value",
     {},
     ["--check", "--plugin-dir"],
     2,
-    () => "usage: browser-plugin-preflight.mts [--check] [--plugin-dir <dir>]",
+    () =>
+      "usage: --plugin-dir needs a directory\n  browser-plugin-preflight.mts [--check] [--plugin-dir <dir>]\nnext: rerun with --help\n",
   ],
   [
     "an unknown flag is given (it must not fall through to a sync)",
     {},
     ["--dry-run"],
     2,
-    () => "usage: browser-plugin-preflight.mts [--check] [--plugin-dir <dir>]",
+    () =>
+      "usage: unknown flag --dry-run\n  browser-plugin-preflight.mts [--check] [--plugin-dir <dir>]\nnext: rerun with --help\n",
+  ],
+  [
+    "a stray word is given",
+    {},
+    ["sync"],
+    2,
+    () =>
+      "usage: unexpected argument sync\n  browser-plugin-preflight.mts [--check] [--plugin-dir <dir>]\nnext: rerun with --help\n",
   ],
 ])("fails without writing when %s", async (_, options, args, exitCode, message) => {
   const fixture = await staleFixture(options);
@@ -378,14 +391,34 @@ test.each([
     ...(args.includes("--plugin-dir") ? [] : ["--plugin-dir", fixture.pluginDir]),
     ...args,
   ]);
-  expect({
-    ...result,
-    stderr: result.stderr.includes(message(fixture)),
-    after: await snapshot(fixture),
-  }).toEqual({
+  expect({ ...result, after: await snapshot(fixture) }).toEqual({
     stdout: "",
-    stderr: true,
+    stderr: message(fixture),
     exitCode,
+    after: before,
+  });
+});
+
+test("-h after a bad flag prints the whole help and writes nothing", async () => {
+  const fixture = await staleFixture({});
+  const before = await snapshot(fixture);
+  const help = await spawnPreflight(fixture, ["--help"]);
+  const result = await spawnPreflight(fixture, ["--bad", "-h"]);
+  expect(help.stdout.startsWith("usage: browser-plugin-preflight.mts")).toBe(true);
+  expect(help.stdout).toContain("\nprints: ");
+  const exits = [
+    "exits:  0  synchronized, or verified current",
+    "        1  refused: drift under --check",
+    "        1  refused: a sync blocked by an existing rollback or a concurrent config.toml edit",
+    "        1  broken: a missing file, setting, or executable, or a copy that differs",
+    "        2  usage",
+    "",
+  ];
+  expect(help.stdout.endsWith(`\n${exits.join("\n")}`)).toBe(true);
+  expect({ ...result, after: await snapshot(fixture) }).toEqual({
+    stdout: help.stdout,
+    stderr: "",
+    exitCode: 0,
     after: before,
   });
 });

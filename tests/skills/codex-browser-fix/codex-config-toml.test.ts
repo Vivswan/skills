@@ -65,22 +65,28 @@ test.each([
     "the key exists only under another server",
     '[mcp_servers.other.env]\nCODEX_CLI_PATH = "/original/cli"\n',
     { "mcp_servers.node_repl.env.CODEX_CLI_PATH": "/browser/helper" },
-    "Missing mcp_servers.node_repl.env.CODEX_CLI_PATH",
+    "expected a string at mcp_servers.node_repl.env.CODEX_CLI_PATH",
   ],
   [
     "the key exists only in the node_repl table",
     '[mcp_servers.node_repl.env]\nNODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S = "x"\n',
     { "shell_environment_policy.set.NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S": "y" },
-    "Missing shell_environment_policy.set.NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S",
+    "expected a string at shell_environment_policy.set.NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S",
   ],
   [
     "the value is not a string",
     "[mcp_servers.node_repl.env]\nCODEX_CLI_PATH = 3\n",
     { "mcp_servers.node_repl.env.CODEX_CLI_PATH": "/browser/helper" },
-    "Missing mcp_servers.node_repl.env.CODEX_CLI_PATH",
+    "expected a string at mcp_servers.node_repl.env.CODEX_CLI_PATH",
+  ],
+  [
+    "the key is a dotted assignment, not a line in its table",
+    'mcp_servers.node_repl.env.CODEX_CLI_PATH = "/original/cli"\n',
+    { "mcp_servers.node_repl.env.CODEX_CLI_PATH": "/browser/helper" },
+    'no plain CODEX_CLI_PATH = "..." line in its table',
   ],
 ])("refuses to add a value when %s", (_, source, settings, message) => {
-  expect(() => withTomlValues(source, settings)).toThrow(message);
+  expect(() => withTomlValues(source, settings)).toThrow(new Error(message)); // the whole message
 });
 
 // Regression: the edit used to rewrite the whole assignment line, so the

@@ -47,7 +47,7 @@ function replaceAssignment(source: string, key: string, value: string, expected:
       // Matching text inside a multiline string is not a configuration assignment.
     }
   }
-  throw new Error(`Cannot safely update ${key} without changing unrelated configuration.`);
+  throw new Error(`no plain ${key} = "..." line in its table`);
 }
 
 /**
@@ -63,7 +63,7 @@ export function withTomlValues(source: string, settings: Record<string, string>)
     const key = segments[segments.length - 1] ?? "";
     const table = parentTable(expected, segments);
     if (table === undefined || typeof table[key] !== "string") {
-      throw new Error(`Missing ${dottedPath} in browser configuration.`);
+      throw new Error(`expected a string at ${dottedPath}`);
     }
     return { table, key, value };
   });

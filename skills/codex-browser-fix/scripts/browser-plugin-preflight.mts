@@ -6,8 +6,9 @@
 // browser-auth-launcher.mts). Run with bun; node builtins only.
 //
 // Default: synchronize, then verify. `--check`: verify only, throwing on the
-// first drift instead of repairing it. Any error exits 1 with the message;
-// a pass is never reported over a missing file or setting.
+// first drift instead of repairing it. A failure ends on a closing block,
+// exit 1, a bad argument on a usage block, exit 2; a pass is never reported
+// over a missing file or setting.
 //
 // Roots: the codex home is $CODEX_HOME or ~/.codex; the plugin is the first
 // existing bundled Chrome plugin of the ChatGPT or Codex desktop app, or the
@@ -21,21 +22,78 @@ import path from "node:path";
 import { browserAuthLauncher } from "./browser-auth-launcher.mts";
 import { withTomlValues } from "./codex-config-toml.mts";
 
+const SYNOPSIS = "browser-plugin-preflight.mts [--check] [--plugin-dir <dir>]";
+const USAGE = [
+  `usage: ${SYNOPSIS}`,
+  "  --check             verify only, nothing written",
+  "  --plugin-dir <dir>  the bundled Chrome plugin directory of a non-standard install",
+  "home:   $CODEX_HOME, else ~/.codex",
+  "prints: bundle     the app bundle's version",
+  "        latest     the plugin path to import browser-client.mjs from",
+  "        pinned     a version entry the cache held when the run began, one line each",
+  "        companion  a Browser companion cache root that follows it, one line each",
+  "        auth       what the launcher does for app-server",
+  "        a closing block: ok, refused with the next step, or broken naming what is wrong",
+  "exits:  0  synchronized, or verified current",
+  "        1  refused: drift under --check",
+  "        1  refused: a sync blocked by an existing rollback or a concurrent config.toml edit",
+  "        1  broken: a missing file, setting, or executable, or a copy that differs",
+  "        2  usage",
+].join("\n");
+const LABEL_WIDTH = 11;
+const SYNCHRONIZE = "run without --check to synchronize";
+
 type PluginManifest = {
   name: string;
   version: string;
 };
 
-const USAGE = [
-  "usage: browser-plugin-preflight.mts [--check] [--plugin-dir <dir>]",
-  "  --check             verify only, nothing written; exit 1 on drift",
-  "  --plugin-dir <dir>  the bundled Chrome plugin directory of a non-standard install",
-  "the codex home is $CODEX_HOME or ~/.codex",
-  "exits: 0 synchronized, or verified current; 1 a missing file or a stale setting; 2 usage",
-].join("\n");
+/** What a run ends on. */
+type Verdict = {
+  fact: string;
+  detail?: string[];
+  next?: string;
+};
 
-function usage(): never {
-  console.error(USAGE);
+/** A run that ends before a pass: a refusal the preflight chose, or a state it cannot answer for. */
+class Failure extends Error {
+  constructor(word: "refused", verdict: Verdict & { next: string });
+  constructor(word: "broken", verdict: Verdict);
+  constructor(
+    readonly word: "refused" | "broken",
+    readonly verdict: Verdict,
+  ) {
+    super(verdict.fact);
+  }
+}
+
+function closing(word: "ok" | "refused" | "broken" | "usage", verdict: Verdict): string {
+  const lines = [`${word}: ${verdict.fact}`];
+  for (const line of verdict.detail ?? []) lines.push(`  ${line}`);
+  if (verdict.next !== undefined) lines.push(`next: ${verdict.next}`);
+  return lines.join("\n");
+}
+
+function stepLine(label: string, fact: string): string {
+  return `${label.padEnd(LABEL_WIDTH)}${fact}`;
+}
+
+/** Drift found under --check: the run refuses to pass, and the sync is the next step. */
+function drift(fact: string): Failure {
+  return new Failure("refused", { fact, next: SYNCHRONIZE });
+}
+
+/** An entry the sync leaves as it is: its rollback already exists and is not overwritten. */
+function keptRollback(entry: string, rollbackPath: string): Failure {
+  return new Failure("refused", {
+    fact: `${entry} was not replaced`,
+    detail: [`its rollback ${rollbackPath} already exists`],
+    next: "move that rollback aside, then rerun",
+  });
+}
+
+function usage(fact: string): never {
+  console.error(closing("usage", { fact, detail: [SYNOPSIS], next: "rerun with --help" }));
   process.exit(2);
 }
 
@@ -43,17 +101,23 @@ function usage(): never {
 let checkOnly = false;
 let pluginDirOverride: string | undefined;
 const args = process.argv.slice(2);
-if (args[0] === "--help" || args[0] === "-h") {
+if (args.includes("--help") || args.includes("-h")) {
   console.log(USAGE);
   process.exit(0);
 }
 for (let index = 0; index < args.length; index += 1) {
   const arg = args[index];
-  if (arg === "--check") checkOnly = true;
-  else if (arg === "--plugin-dir" && args[index + 1] !== undefined) {
+  if (arg === "--check") {
+    checkOnly = true;
+  } else if (arg === "--plugin-dir") {
     index += 1;
     pluginDirOverride = args[index];
-  } else usage();
+    if (pluginDirOverride === undefined) usage("--plugin-dir needs a directory");
+  } else if (arg?.startsWith("-")) {
+    usage(`unknown flag ${arg}`);
+  } else {
+    usage(`unexpected argument ${arg}`);
+  }
 }
 
 // The codex home is made absolute: it is persisted into config values and the launcher path, which the helper later resolves from its own cwd.
@@ -111,7 +175,10 @@ async function writeConfig(configPath: string, snapshot: string, updated: string
     await fs.writeFile(temporaryPath, updated, { mode });
     await fs.chmod(temporaryPath, mode); // writeFile's mode is subject to umask
     if ((await fs.readFile(configPath, "utf8")) !== snapshot) {
-      throw new Error(`${configPath} changed while the preflight ran; rerun it`);
+      throw new Failure("refused", {
+        fact: `${configPath} changed while the preflight ran`,
+        next: "rerun it",
+      });
     }
     await fs.rename(temporaryPath, configPath);
   } catch (error) {
@@ -126,16 +193,18 @@ async function findAppPlugin(): Promise<string> {
       return fs.realpath(candidate);
     }
   }
-  throw new Error(
-    `Could not find the Chrome plugin bundled with ChatGPT or Codex (looked in ${appPluginCandidates.join(", ")}).`,
-  );
+  throw new Failure("broken", {
+    fact: "no bundled Chrome plugin found",
+    detail: appPluginCandidates.map((candidate) => `looked in ${candidate}`),
+    next: "pass --plugin-dir <dir> for a non-standard install",
+  });
 }
 
 async function readManifest(pluginDir: string): Promise<PluginManifest> {
   const manifestPath = path.join(pluginDir, ".codex-plugin", "plugin.json");
   const parsed = JSON.parse(await fs.readFile(manifestPath, "utf8")) as Partial<PluginManifest>;
   if (parsed.name !== "chrome" || !parsed.version) {
-    throw new Error(`Invalid Chrome plugin manifest: ${manifestPath}`);
+    throw new Error(`${manifestPath} is not a Chrome plugin manifest`);
   }
   return { name: parsed.name, version: parsed.version };
 }
@@ -159,7 +228,7 @@ async function syncNodeReplBrowserTrust(sourceDir: string, version: string): Pro
   // to fix, so a pass would be vacuous. Host-local configs exist only on
   // some installs and are synchronized where present.
   if (!(await exists(codexConfigPath))) {
-    throw new Error(`Codex configuration is missing: ${codexConfigPath}`);
+    throw new Error(`no config.toml at ${codexConfigPath}`);
   }
   const hostConfigPaths = (await listHostDirectories()).map((host) =>
     path.join(host, "config.toml"),
@@ -178,7 +247,8 @@ async function syncNodeReplBrowserTrust(sourceDir: string, version: string): Pro
       throw error;
     });
     if (installedLauncher !== launcherSource) {
-      if (checkOnly) throw new Error(`Browser auth launcher is missing or stale: ${launcherPath}`);
+      if (checkOnly)
+        throw drift(`the browser auth launcher at ${launcherPath} is missing or stale`);
       await fs.mkdir(path.dirname(launcherPath), { recursive: true });
       await fs.writeFile(launcherPath, launcherSource, { mode: 0o700 });
       await fs.chmod(launcherPath, 0o700);
@@ -199,7 +269,7 @@ async function syncNodeReplBrowserTrust(sourceDir: string, version: string): Pro
       "shell_environment_policy.set.NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S": clientHash,
     });
     if (updated === config) continue;
-    if (checkOnly) throw new Error(`Node REPL browser trust settings are stale in ${configPath}`);
+    if (checkOnly) throw drift(`the Node REPL browser trust settings in ${configPath} are stale`);
     await writeConfig(configPath, config, updated);
   }
 }
@@ -225,7 +295,7 @@ async function ensureSymlink(
   const resolvedLink = await realpathOrNull(linkPath);
   const resolvedTarget = await fs.realpath(targetPath);
   if (resolvedLink === resolvedTarget) return;
-  if (checkOnly) throw new Error(`${linkPath} does not resolve to ${targetPath}`);
+  if (checkOnly) throw drift(`${linkPath} does not point at ${targetPath}`);
 
   if (await exists(linkPath)) {
     const stat = await fs.lstat(linkPath);
@@ -233,11 +303,7 @@ async function ensureSymlink(
       await fs.unlink(linkPath);
     } else {
       const rollbackPath = rollbackPathFor(linkPath, rollbackBase);
-      if (await exists(rollbackPath)) {
-        throw new Error(
-          `Refusing to replace ${linkPath}; rollback already exists at ${rollbackPath}`,
-        );
-      }
+      if (await exists(rollbackPath)) throw keptRollback(linkPath, rollbackPath);
       await fs.rename(linkPath, rollbackPath);
     }
   }
@@ -273,8 +339,7 @@ async function syncBrowserCompanionDirectory(sourceDir: string, targetDir: strin
       )
     ).every(Boolean);
   if (matches) return;
-  if (checkOnly)
-    throw new Error(`${targetDir} is not a verified local copy of the Browser companion`);
+  if (checkOnly) throw drift(`${targetDir} is not a verified copy of the Browser companion`);
 
   if (targetStat) {
     if (targetStat.isSymbolicLink()) {
@@ -285,8 +350,7 @@ async function syncBrowserCompanionDirectory(sourceDir: string, targetDir: strin
         browserRollbackRoot,
         `${path.basename(targetDir)}-${fingerprint}`,
       );
-      if (await exists(rollbackPath))
-        throw new Error(`Browser companion rollback already exists: ${rollbackPath}`);
+      if (await exists(rollbackPath)) throw keptRollback(targetDir, rollbackPath);
       await fs.rename(targetDir, rollbackPath);
     }
   }
@@ -301,7 +365,7 @@ async function syncBrowserCompanion(chromeSourceDir: string, version: string): P
   ];
   for (const requiredFile of requiredFiles) {
     if (!(await exists(requiredFile)))
-      throw new Error(`Bundled Browser companion is missing: ${requiredFile}`);
+      throw new Error(`the bundled Browser companion lacks ${requiredFile}`);
   }
 
   const roots = await browserCacheRoots();
@@ -309,7 +373,7 @@ async function syncBrowserCompanion(chromeSourceDir: string, version: string): P
   for (const root of roots) {
     if (!checkOnly) await fs.mkdir(root, { recursive: true });
     if (checkOnly && !(await exists(root)))
-      throw new Error(`Browser companion cache is missing: ${root}`);
+      throw drift(`the Browser companion cache ${root} is missing`);
     await syncBrowserCompanionDirectory(browserSourceDir, path.join(root, version));
     await ensureSymlink(path.join(root, "latest"), browserSourceDir, browserRollbackRoot);
   }
@@ -329,9 +393,7 @@ async function syncPinnedDirectory(sourceDir: string, targetDir: string): Promis
     (await sha256(sourceController)) === (await sha256(targetController));
 
   if (targetManifest?.version === sourceManifest.version && controllerMatches) return;
-  if (checkOnly) {
-    throw new Error(`${targetDir} is not synchronized with app plugin ${sourceManifest.version}`);
-  }
+  if (checkOnly) throw drift(`${targetDir} differs from the app bundle ${sourceManifest.version}`);
 
   // A pinned entry that is a link to another bundle has no content of its
   // own to back up or copy into; repoint it (fs.cp onto a link fails EISDIR).
@@ -352,13 +414,17 @@ async function verifyPlugin(pluginDir: string, sourceDir: string): Promise<void>
   const manifest = await readManifest(pluginDir);
   const sourceManifest = await readManifest(sourceDir);
   if (manifest.version !== sourceManifest.version) {
-    throw new Error(`${pluginDir} reports ${manifest.version}; expected ${sourceManifest.version}`);
+    throw new Error(
+      `${pluginDir} is at ${manifest.version} while the app bundle is at ${sourceManifest.version}`,
+    );
   }
 
   const controllerRelativePath = path.join("scripts", "browser-client.mjs");
   const sourceHash = await sha256(path.join(sourceDir, controllerRelativePath));
   const targetHash = await sha256(path.join(pluginDir, controllerRelativePath));
-  if (sourceHash !== targetHash) throw new Error(`Controller hash mismatch in ${pluginDir}`);
+  if (sourceHash !== targetHash) {
+    throw new Error(`the controller in ${pluginDir} differs from the app bundle's`);
+  }
 
   // The bundle ships one architecture directory under extension-host/macos
   // (arm64 today); require an executable native host in whichever it is.
@@ -373,7 +439,7 @@ async function verifyPlugin(pluginDir: string, sourceDir: string): Promise<void>
     ),
   );
   if (!hosts.some(Boolean)) {
-    throw new Error(`No executable "ChatGPT for Chrome" native host under ${hostRoot}`);
+    throw new Error(`no executable "ChatGPT for Chrome" host under ${hostRoot}`);
   }
 }
 
@@ -382,7 +448,7 @@ async function main(): Promise<void> {
   const sourceManifest = await readManifest(sourceDir);
   await syncNodeReplBrowserTrust(sourceDir, sourceManifest.version);
   if (checkOnly && !(await exists(cacheRoot))) {
-    throw new Error(`Chrome plugin cache is missing: ${cacheRoot}`);
+    throw drift(`the Chrome plugin cache ${cacheRoot} is missing`);
   }
   if (!checkOnly) await fs.mkdir(cacheRoot, { recursive: true });
   if (!checkOnly) await fs.mkdir(rollbackRoot, { recursive: true });
@@ -403,7 +469,7 @@ async function main(): Promise<void> {
   if (await exists(currentVersionPath)) {
     await syncPinnedDirectory(sourceDir, currentVersionPath);
   } else {
-    if (checkOnly) throw new Error(`Missing current-version link: ${currentVersionPath}`);
+    if (checkOnly) throw drift(`the current version entry ${currentVersionPath} is missing`);
     await fs.symlink(sourceDir, currentVersionPath, "dir");
   }
 
@@ -416,21 +482,26 @@ async function main(): Promise<void> {
   await verifyPlugin(currentVersionPath, sourceDir);
   await verifyPlugin(path.join(cacheRoot, "latest"), sourceDir);
 
-  console.log(
-    [
-      `Chrome plugin preflight ${checkOnly ? "verified" : "synchronized"}.`,
-      `App bundle: ${sourceManifest.version}`,
-      `Latest: ${await fs.realpath(path.join(cacheRoot, "latest"))}`,
-      `Pinned cache entries: ${pinnedNames.length ? pinnedNames.join(", ") : "none"}`,
-      `Browser companion caches: ${companionRoots.join(", ")}`,
-      "Browser auth: process-only OpenAI provider override installed; main provider unchanged.",
-    ].join("\n"),
-  );
+  const lines = [
+    stepLine("bundle", sourceManifest.version),
+    stepLine("latest", await fs.realpath(path.join(cacheRoot, "latest"))),
+    ...(pinnedNames.length ? pinnedNames : ["none"]).map((name) => stepLine("pinned", name)),
+    ...companionRoots.map((root) => stepLine("companion", root)),
+    stepLine("auth", "the launcher sets model_provider to openai for app-server alone"),
+    closing("ok", {
+      fact: checkOnly ? "Chrome plugin verified current" : "Chrome plugin synchronized",
+    }),
+  ];
+  console.log(lines.join("\n"));
 }
 
 main().catch((error: unknown) => {
-  console.error(
-    `Chrome plugin preflight failed: ${error instanceof Error ? error.message : String(error)}`,
-  );
+  if (error instanceof Failure) {
+    console.error(closing(error.word, error.verdict));
+  } else {
+    console.error(
+      closing("broken", { fact: error instanceof Error ? error.message : String(error) }),
+    );
+  }
   process.exit(1);
 });
