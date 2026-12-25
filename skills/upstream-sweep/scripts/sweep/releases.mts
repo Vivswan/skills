@@ -158,19 +158,30 @@ function readRelease(gh: Gh, target: MergeTarget, release: Release): Reading {
     : { kind: "pre-release contains" };
 }
 
-/** The ship state once no compared release contains the merge: a failed read first, then a pre-release alone, then the cap, then unreleased. */
+/** The ship state once no compared release contains the merge: a failed read first, then a stable page cut short, then a pre-release alone, then the cap, then unreleased. */
 function verdictOf(
   base: string,
   total: number,
-  compared: readonly string[],
-  unread: readonly string[],
+  state: Compared,
+  stableCut: boolean,
   firstPreRelease: Release | undefined,
 ): Ship {
+  const { compared, unread } = state;
   const beyond = total - COMPARES_CAP;
   if (unread.length > 0) {
     const cut =
       beyond > 0 ? `; ${beyond} more after the first ${COMPARES_CAP} were not compared` : "";
     return { kind: "blind", why: `not readable: ${unread.join(", ")}${cut}` };
+  }
+  if (stableCut) {
+    const read = `the stable release list was read in part: its ${RELEASES_READ} rows are all after the merge, so older ones were not read`;
+    const tried =
+      compared.length === 0 ? "" : `; the ${compared.length} compared do not contain it`;
+    const more =
+      firstPreRelease === undefined && beyond > 0 ? `, and ${beyond} more were not compared` : "";
+    const held =
+      firstPreRelease === undefined ? "" : `; ${firstPreRelease.tag}, a pre-release, contains it`;
+    return { kind: "blind", why: `${read}${tried}${more}${held}` };
   }
   if (firstPreRelease !== undefined) {
     const { tag, publishedAt } = firstPreRelease;
@@ -231,6 +242,10 @@ export function shipOf(
   const target: MergeTarget = { repo, merge, number, preRelease };
   const after = (release: Release): boolean => release.publishedAt >= merge.mergedAt;
   const stableAfter = stable.filter((release) => !release.prerelease && after(release));
+  // a full page whose oldest row is still after the merge may hold more after it beyond the page,
+  // a stable release among them: a run of nightlies GitHub does not flag fills it that way
+  const oldest = stable[0];
+  const stableCut = stable.length >= RELEASES_READ && oldest !== undefined && after(oldest);
   const state: Compared = { compared: [], unread: [], firstPreRelease: undefined };
   const byStable = compareRun(gh, target, stableAfter.slice(0, COMPARES_CAP), state);
   if (byStable !== null) return { ship: byStable, unread: state.unread };
@@ -244,7 +259,7 @@ export function shipOf(
     // the cap was passed on the stable list alone, so the verdict is blind whatever the whole list
     // holds; its failure undoes no stable read, and the pre-releases the stable page showed count
     const known = stableAfter.length + spelled.length;
-    const ship = verdictOf(merge.base, known, state.compared, state.unread, undefined);
+    const ship = verdictOf(merge.base, known, state, stableCut, undefined);
     return { ship, unread: state.unread };
   }
   if (stable.length === 0 && all.length === 0) {
@@ -260,6 +275,6 @@ export function shipOf(
   if (byPre !== null) return { ship: byPre, unread: state.unread };
 
   const total = stableAfter.length + preAfter.length;
-  const ship = verdictOf(merge.base, total, state.compared, state.unread, state.firstPreRelease);
+  const ship = verdictOf(merge.base, total, state, stableCut, state.firstPreRelease);
   return { ship, unread: state.unread };
 }

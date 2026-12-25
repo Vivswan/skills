@@ -90,12 +90,13 @@ export function arrayOf(reply: GhReply): unknown[] | undefined {
 }
 
 /**
- * A ref as a gh api path segment: `#`, `?`, and `%` encoded, since a raw `#` or `?` ends the path
- * and GitHub then compares the ref before it. A `/` stays, as GitHub reads it in a branch name,
- * and so does the `:` between an owner and a branch.
+ * A ref as a gh api path segment: `#`, `?`, `%`, `{`, and `}` encoded, since a raw `#` or `?` ends
+ * the path and GitHub then compares the ref before it, and gh fills a braced `{owner}`, `{repo}`,
+ * or `{branch}` with its own values. A `/` stays, as GitHub reads it in a branch name, and so does
+ * the `:` between an owner and a branch.
  */
 export function refPath(ref: string): string {
-  return ref.replace(/[%#?]/g, (char) => encodeURIComponent(char));
+  return ref.replace(/[%#?{}]/g, (char) => encodeURIComponent(char));
 }
 
 /** gh's own words for a failed call, one line. */

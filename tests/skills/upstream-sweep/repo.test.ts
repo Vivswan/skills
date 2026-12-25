@@ -923,6 +923,7 @@ describe("what the repo command says it could not read", () => {
         "FROM node:22-alpine",
         "FROM scratch",
         "FROM ghcr.io/octo-org/runtime:2.0.0@sha256:0123456789abcdef",
+        `FROM ghcr.io/octo-org/base:\${BASE_VERSION:-1.2.0}`,
         "",
       ].join("\n"),
     );
@@ -941,9 +942,11 @@ describe("what the repo command says it could not read", () => {
         nodeLine,
         nodeLine,
         "  Dockerfile: ghcr.io/octo-org/runtime is pinned by digest, which no tag names, so nothing compares",
+        `  Dockerfile: ghcr.io/octo-org/base:\${BASE_VERSION:-1.2.0} is filled in from a variable, so which tag runs is not known`,
         "",
       ].join("\n"),
     );
+    expect(text.match(/image octo-org\/base /g)).toHaveLength(1);
     symlinkSync(join(root, "Containerfile"), join(root, "Containerfile"));
     const looped = await run(["repo", "--root", root], plan);
     expect(looped.status).toBe(0);

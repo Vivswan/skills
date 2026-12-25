@@ -38,6 +38,9 @@ const CODE_SEARCH_LIMIT = 20;
 /** One page of an item's timeline; a full page is said to be read in part. */
 const TIMELINE_PAGE = 100;
 
+/** What a blind line says of an item the run could not judge: the next run reads it again from the waiting list. */
+const KEEP_WAITING = "; keep it in --waiting";
+
 /** What one `upstream` run is asked for. */
 export interface UpstreamOptions {
   /** The window's start, an ISO date. */
@@ -150,7 +153,7 @@ function carriedItems(
     const closedAt = stringField(record, "closed_at");
     if (record === undefined || url === null) {
       blind.push(
-        `${key}, carried from the watermark, could not be read (${failureOf(reply)}); keep it in --waiting`,
+        `${key}, carried from the watermark, could not be read (${failureOf(reply)})${KEEP_WAITING}`,
       );
       continue;
     }
@@ -193,15 +196,26 @@ function referencedUrl(event: Record<string, unknown>): string | null {
   return stringField(source, "html_url");
 }
 
-/** Who closed the item and what cites it, from its timeline; undefined when the timeline failed. */
-function timelineOf(gh: Gh, item: Item, login: string, blind: string[]): Timeline | undefined {
+/**
+ * Who closed the item and what cites it, from its timeline; undefined when the timeline failed. The
+ * blind line of a failure says to keep the item waiting when its reason is lost with the timeline,
+ * not when only its references are.
+ */
+function timelineOf(
+  gh: Gh,
+  item: Item,
+  login: string,
+  blind: string[],
+  lost: "reason" | "references",
+): Timeline | undefined {
   const reply = gh([
     "api",
     `repos/${item.repo}/issues/${item.number}/timeline?per_page=${TIMELINE_PAGE}`,
   ]);
   const events = arrayOf(reply);
   if (events === undefined) {
-    blind.push(`${keyOf(item)}: the timeline could not be read (${failureOf(reply)})`);
+    const kept = lost === "reason" ? KEEP_WAITING : "";
+    blind.push(`${keyOf(item)}: the timeline could not be read (${failureOf(reply)})${kept}`);
     return undefined;
   }
   if (events.length >= TIMELINE_PAGE) {
@@ -226,10 +240,10 @@ function closedReason(timeline: Timeline | undefined): CloseReason {
   return { kind: "closed", by: timeline.by, references: timeline.references };
 }
 
-/** The view failed: the reason is unreadable, and the failure is a blind line. */
+/** The view failed: the reason is unreadable, and the failure is a blind line that says to keep the item waiting. */
 function unreadableView(item: Item, reply: GhReply, blind: string[]): CloseReason {
   const why = failureOf(reply);
-  blind.push(`${keyOf(item)}: the view could not be read (${why})`);
+  blind.push(`${keyOf(item)}: the view could not be read (${why})${KEEP_WAITING}`);
   return { kind: "unreadable", why };
 }
 
@@ -241,7 +255,7 @@ function prReason(gh: Gh, item: Item, login: string, blind: string[]): CloseReas
 
   if (record.state === "MERGED") return { kind: "merged", merge: mergeOf(record) };
 
-  return closedReason(timelineOf(gh, item, login, blind));
+  return closedReason(timelineOf(gh, item, login, blind, "reason"));
 }
 
 /** A closing pull request's state from its view: merged (with its merge when GitHub names one), unmerged, or unreadable. */
@@ -304,8 +318,9 @@ function issueReason(gh: Gh, item: Item, login: string, blind: string[]): CloseR
     return { kind: "completed", closingPrs };
   }
 
-  const timeline = timelineOf(gh, item, login, blind);
-  if (record.stateReason === "NOT_PLANNED" || record.stateReason === "DUPLICATE") {
+  const declined = record.stateReason === "NOT_PLANNED" || record.stateReason === "DUPLICATE";
+  const timeline = timelineOf(gh, item, login, blind, declined ? "references" : "reason");
+  if (declined) {
     const kind = record.stateReason === "DUPLICATE" ? "duplicate" : "not planned";
     return { kind, references: timeline?.references ?? null };
   }

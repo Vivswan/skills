@@ -3,8 +3,16 @@
 // repository names so each can be checked for its state today. A lockfile and a changelog name
 // items as history, not as reasons, so neither is scanned.
 
-import { type Dirent, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  type Dirent,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  type Stats,
+  statSync,
+} from "node:fs";
 import { basename, join, relative, sep } from "node:path";
+import { BlindReading } from "./gh.mts";
 import type { Item, Trace } from "./records.mts";
 
 /** Directories no scan enters: dependencies, build output, git's own store, sibling worktrees. */
@@ -78,18 +86,58 @@ export function itemMatcher(item: Pick<Item, "repo" | "number">): (line: string)
   };
 }
 
+/** The system's name for a failed read, `EACCES` for one refused. */
+function codeOf(error: unknown): string {
+  return (error as NodeJS.ErrnoException).code ?? "unknown error";
+}
+
+/** A path that is not there to read, which the walk passes over: a dangling link, a loop, a file where a directory was named. */
+function notThere(error: unknown): boolean {
+  const code = codeOf(error);
+  return code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP";
+}
+
+/** The path as a report names it, under the root's own name. */
+function shown(root: string, path: string): string {
+  return join(basename(root), relative(root, path));
+}
+
+/** A read the system refused, as the scan's refusal naming the path: a tree that cannot be read is not a zero. */
+function refusal(root: string, path: string, what: string, error: unknown): BlindReading {
+  return new BlindReading(`${shown(root, path)}: cannot be ${what} (${codeOf(error)})`);
+}
+
+/** The path's stat, or the scan refused with the path named: `named` is the link when `path` is its target. */
+function statOf(root: string, path: string, named: string = path): Stats {
+  try {
+    return statSync(path);
+  } catch (error) {
+    throw refusal(root, named, "read", error);
+  }
+}
+
+/** The root's real path, or the scan refused with the root named. */
+function realRoot(root: string): string {
+  try {
+    return realpathSync(root);
+  } catch (error) {
+    throw refusal(root, root, "resolved", error);
+  }
+}
+
 /** Whether a regular file is one a scan reads: not a lockfile or changelog, and not too large. */
 function isScanned(root: string, path: string): boolean {
   if (SKIPPED_FILES.test(relative(root, path))) return false;
-  return statSync(path).size <= MAX_TEXT_BYTES;
+  return statOf(root, path).size <= MAX_TEXT_BYTES;
 }
 
-/** Where a path really is, or undefined when it dangles or loops. */
-function realOf(path: string): string | undefined {
+/** Where a path really is, or undefined when it dangles or loops; a read refused on the way stops the scan. */
+function realOf(root: string, path: string): string | undefined {
   try {
     return realpathSync(path);
-  } catch {
-    return undefined;
+  } catch (error) {
+    if (notThere(error)) return undefined;
+    throw refusal(root, path, "resolved", error);
   }
 }
 
@@ -102,17 +150,31 @@ function insideTree(rootReal: string, targetReal: string): boolean {
 }
 
 /** What a directory entry is, a symlink followed only inside the tree: a directory, a file, or nothing. */
-function entryKind(rootReal: string, path: string, entry: Dirent): "directory" | "file" | "none" {
+function entryKind(
+  root: string,
+  rootReal: string,
+  path: string,
+  entry: Dirent,
+): "directory" | "file" | "none" {
   if (!entry.isSymbolicLink()) {
     if (entry.isDirectory()) return "directory";
     return entry.isFile() ? "file" : "none";
   }
-  const real = realOf(path);
+  const real = realOf(root, path);
   if (real === undefined || !insideTree(rootReal, real)) return "none";
 
-  const target = statSync(real);
+  const target = statOf(root, real, path);
   if (target.isDirectory()) return "directory";
   return target.isFile() ? "file" : "none";
+}
+
+/** The directory's entries, or the scan refused with the directory named. */
+function entriesOf(root: string, dir: string): Dirent[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true });
+  } catch (error) {
+    throw refusal(root, dir, "listed", error);
+  }
 }
 
 /**
@@ -121,27 +183,25 @@ function entryKind(rootReal: string, path: string, entry: Dirent): "directory" |
  * file and directory is read once, at the first path that reaches it.
  */
 export function textFiles(root: string): string[] {
-  const rootReal = realpathSync(root);
+  const rootReal = realRoot(root);
   const found: string[] = [];
   const seen = new Set<string>();
   const admit = (path: string): void => {
-    const real = isScanned(root, path) ? realOf(path) : undefined;
+    const real = isScanned(root, path) ? realOf(root, path) : undefined;
     if (real === undefined || seen.has(real)) return;
     if (SKIPPED_FILES.test(relative(rootReal, real))) return;
     seen.add(real);
     found.push(relative(root, path));
   };
   const walk = (dir: string): void => {
-    const real = realOf(dir);
+    const real = realOf(root, dir);
     if (real === undefined || seen.has(real)) return;
     seen.add(real);
 
-    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-      a.name < b.name ? -1 : 1,
-    );
+    const entries = entriesOf(root, dir).sort((a, b) => (a.name < b.name ? -1 : 1));
     for (const entry of entries) {
       const path = join(dir, entry.name);
-      const kind = entryKind(rootReal, path, entry);
+      const kind = entryKind(root, rootReal, path, entry);
       if (kind === "directory" && !SKIPPED_DIRS.has(entry.name)) walk(path);
       else if (kind === "file") admit(path);
     }
@@ -150,9 +210,14 @@ export function textFiles(root: string): string[] {
   return found;
 }
 
-/** The lines of a text file, or undefined for a binary one (a NUL in its first eight kilobytes). */
+/** The lines of a text file, or undefined for a binary one (a NUL in its first eight kilobytes); one that cannot be read refuses the scan, named. */
 function linesOf(root: string, rel: string): string[] | undefined {
-  const buffer = readFileSync(join(root, rel));
+  let buffer: Buffer;
+  try {
+    buffer = readFileSync(join(root, rel));
+  } catch (error) {
+    throw refusal(root, join(root, rel), "read", error);
+  }
   if (buffer.subarray(0, 8192).includes(0)) return undefined;
   return buffer.toString("utf8").split(/\r?\n/);
 }

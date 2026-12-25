@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { BlindReading } from "../../../skills/upstream-sweep/scripts/sweep/gh.mts";
 import {
   itemMatcher,
   referencesOf,
@@ -140,5 +141,51 @@ describe("every item a repository names", () => {
     // the link out of the tree, the link into node_modules, the dangling link, and the link to the
     // changelog are not followed.
     expect(scanned).toBe(5);
+  });
+});
+
+describe("a tree the scan cannot read", () => {
+  // root reads anything, so under it the refusals never happen and the case has nothing to show
+  const asRoot = process.getuid?.() === 0;
+
+  test.skipIf(asRoot)("a directory the scan cannot list refuses the scan, named", () => {
+    const root = temps.dir("upstream-sweep-locked-");
+    mkdirSync(join(root, "locked"));
+    writeFileSync(join(root, "locked", "note.md"), "see octo-org/widgets#12\n");
+    chmodSync(join(root, "locked"), 0o000);
+    try {
+      expect(() => referencesOf(root)).toThrow(BlindReading);
+      expect(() => referencesOf(root)).toThrow(/locked: cannot be listed \(EACCES\)$/);
+    } finally {
+      chmodSync(join(root, "locked"), 0o755);
+    }
+  });
+
+  test.skipIf(asRoot)(
+    "a directory the scan can list but not search refuses the scan at its first file, named",
+    () => {
+      const root = temps.dir("upstream-sweep-unsearchable-");
+      mkdirSync(join(root, "shelf"));
+      writeFileSync(join(root, "shelf", "note.md"), "see octo-org/widgets#12\n");
+      chmodSync(join(root, "shelf"), 0o444);
+      try {
+        expect(() => referencesOf(root)).toThrow(BlindReading);
+        expect(() => referencesOf(root)).toThrow(/shelf\/note\.md: cannot be read \(EACCES\)$/);
+      } finally {
+        chmodSync(join(root, "shelf"), 0o755);
+      }
+    },
+  );
+
+  test.skipIf(asRoot)("a file the scan cannot read refuses the scan, named", () => {
+    const root = temps.dir("upstream-sweep-sealed-");
+    writeFileSync(join(root, "sealed.md"), "see octo-org/widgets#12\n");
+    chmodSync(join(root, "sealed.md"), 0o000);
+    try {
+      expect(() => referencesOf(root)).toThrow(BlindReading);
+      expect(() => referencesOf(root)).toThrow(/sealed\.md: cannot be read \(EACCES\)$/);
+    } finally {
+      chmodSync(join(root, "sealed.md"), 0o644);
+    }
   });
 });

@@ -37,9 +37,18 @@ export function isItemKey(key: string): boolean {
   return ITEM_KEY.test(key);
 }
 
+/** Whether the day `value` opens with is one its month has: `Date.parse` would move 02-30 to March. */
+function isCalendarDay(value: string): boolean {
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
 /** Whether `value` is an ISO date the search reads, by shape and by calendar. */
 export function isIsoDate(value: string): boolean {
-  return ISO_DATE.test(value) && !Number.isNaN(Date.parse(value));
+  return ISO_DATE.test(value) && isCalendarDay(value) && !Number.isNaN(Date.parse(value));
 }
 
 /** The saved watermark, or undefined when none was saved. A file of another shape throws. */

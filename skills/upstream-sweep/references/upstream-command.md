@@ -8,7 +8,7 @@ Our pull requests and issues closed since the window opened, in repositories the
 
 ## The Waiting List
 
-An item whose fix has not shipped when the owner accepts the report is marked waiting: `mark <start> --waiting owner/repo#N`, once per item.
+An item whose fix has not shipped when the owner accepts the report is marked waiting: `mark <start> --waiting owner/repo#N --waiting owner/repo#M`, every key in the one command, since `mark` writes the whole list and a second `mark` replaces it.
 
 - **The next run reads each one again** whatever its window, shows it as `carried`, and the owner marks again with the ones still waiting.
 - **One that is open again** is a blind line, not a row; one that could not be read is a blind line that says to keep its key.
@@ -25,7 +25,7 @@ An item whose fix has not shipped when the owner accepts the report is marked wa
 | `not planned` | the issue's state reason and cross-references      | upstream declined; a workaround we keep is permanent, and its comment should stop calling it temporary                                     |
 | `duplicate`   | the issue's state reason and cross-references      | the references name the original; follow that one; a timeline that failed leaves them `unread`, said under the row                         |
 | `reopened`    | a view whose state is open again                   | the item is back in play; nothing retires, and the next window reads it when it closes again                                               |
-| `unreadable`  | a view or timeline that failed                     | a blind row; the report names it                                                                                                           |
+| `unreadable`  | a view or timeline that failed                     | a blind row, and a blind line that says to keep its key in `--waiting`: the item was not judged, so the next run reads it again            |
 
 `by: me` is our own close. A pull request we closed ourselves is read like `not planned`: nothing upstream retires.
 
@@ -64,7 +64,7 @@ Every live fork of the account, branch by branch, against the upstream branch of
 - **At 0 ahead:** the branch holds nothing the upstream lacks. Delete it. The fork's own default branch stays whatever its reading, and the repository is never deleted. The table names the first twenty per fork; `--json` names them all.
 - **Ahead:** work of ours, or a copied upstream branch whose namesake moved on. The item it carried says which. Nothing is deleted; the report names the branch for the owner.
 - **Unread:** the compare failed (no common history, a deleted upstream branch); the note says why, and the fork gets a blind line naming the branches.
-- **A `#` or `?` in a branch name** goes to GitHub encoded, so the compare reads that branch and not the one before the character.
+- **A `#`, `?`, `{`, or `}` in a branch name** goes to GitHub encoded, so the compare reads that branch, not the one before the character and not one gh filled in.
 - **First 100:** a fork with more branches than one read lists; the report says so, and a second sweep reads the rest once the first hundred are pruned.
 
 The control runs per upstream before any branch: its last two default-branch commits must compare as ahead through the same endpoint. A failed control makes every branch of that fork unread.

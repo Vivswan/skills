@@ -744,6 +744,25 @@ describe("the forks", () => {
     expectConversation(result, plan);
   });
 
+  test("a branch named with gh's braces is compared as named, never filled in by gh", () => {
+    const plan = [
+      ...emptyWindow(),
+      FORK_LIST,
+      forkRecord("main"),
+      forkBranches(["main", "fix-{repo}"]),
+      ...forkControl(1),
+      forkCompare("main", "main", { stdout: '{"ahead_by":0}' }),
+      forkCompare("fix-%7Brepo%7D", "fix-%7Brepo%7D", NOT_FOUND),
+      forkCompare("main", "fix-%7Brepo%7D", { stdout: '{"ahead_by":2}' }),
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain(
+      "example-user/widgets octo-org/widgets 2 1 1 0 passed",
+    );
+    expectConversation(result, plan);
+  });
+
   test("an upstream default branch with a hash is read encoded in the control's query", () => {
     const plan = [
       ...emptyWindow(),
@@ -995,6 +1014,49 @@ describe("where a merge ships", () => {
     );
     expect(text).toContain(
       `blind:\n ${WIDGETS}#12: the pull request merged, but GitHub names no merge commit to compare against the releases`,
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a stable page filled by nightlies GitHub does not flag is read in part, never pre-release only", () => {
+    const nightlies: ReleaseRow[] = Array.from({ length: 30 }, (_, index) => ({
+      tag: `v1.1.0-nightly.${index + 1}`,
+      at: new Date(Date.UTC(2026, 11, 19, index)).toISOString(),
+    }));
+    const plan = [
+      ...mergedPr(LAMPS, 3, "main", SHA3),
+      releases(LAMPS, nightlies),
+      preReleases(LAMPS, nightlies),
+      compare(LAMPS, SHA3, "v1.1.0-nightly.1", "ahead"),
+      codeSearch(LAMPS, 3, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout).not.toContain("pre-release only");
+    expect(result.stdout).toContain(
+      `blind:\n  ${LAMPS}#3: the stable release list was read in part: its 30 rows are all after the merge, so older ones were not read; v1.1.0-nightly.1, a pre-release, contains it`,
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a stable page of thirty releases after the merge says what was compared and what was not", () => {
+    const stables: ReleaseRow[] = Array.from({ length: 30 }, (_, index) => ({
+      tag: `v2.0.${index + 1}`,
+      at: new Date(Date.UTC(2026, 11, 19, index)).toISOString(),
+    }));
+    const plan = [
+      ...mergedPr(LAMPS, 3, "main", SHA3),
+      releases(LAMPS, stables),
+      ...stables.slice(0, 10).map((row) => compare(LAMPS, SHA3, row.tag, "behind")),
+      preReleases(LAMPS, stables),
+      codeSearch(LAMPS, 3, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      `blind:\n  ${LAMPS}#3: the stable release list was read in part: its 30 rows are all after the merge, so older ones were not read; the 10 compared do not contain it, and 20 more were not compared`,
     );
     expectConversation(result, plan);
   });
@@ -1335,7 +1397,7 @@ describe("a read that failed", () => {
     const text = squeezed(result.stdout);
     expect(text).toContain("unreadable: gh: Internal Server Error (HTTP 500) - code 0, local -");
     expect(text).toContain(
-      `blind:\n ${WIDGETS}#12: the view could not be read (gh: Internal Server Error (HTTP 500))`,
+      `blind:\n ${WIDGETS}#12: the view could not be read (gh: Internal Server Error (HTTP 500)); keep it in --waiting`,
     );
     expectConversation(result, plan);
   });
@@ -1362,7 +1424,7 @@ describe("a read that failed", () => {
       `${TOOLS} #30 (issue) 2026-12-05 01:00 unreadable: gh: Internal Server Error (HTTP 500)`,
     );
     expect(result.stdout).toContain(
-      `blind:\n  ${TOOLS}#30: the view could not be read (gh: Internal Server Error (HTTP 500))\n\nrun started`,
+      `blind:\n  ${TOOLS}#30: the view could not be read (gh: Internal Server Error (HTTP 500)); keep it in --waiting\n\nrun started`,
     );
     expectConversation(result, plan);
   });
@@ -1461,7 +1523,7 @@ describe("a read that failed", () => {
       `${TOOLS} #9 (pr) 2026-12-10 20:18 unreadable: the timeline could not be read`,
     );
     expect(result.stdout).toContain(
-      `blind:\n  ${TOOLS}#9: the timeline could not be read (gh: Internal Server Error (HTTP 500))\n\nrun started`,
+      `blind:\n  ${TOOLS}#9: the timeline could not be read (gh: Internal Server Error (HTTP 500)); keep it in --waiting\n\nrun started`,
     );
     expectConversation(result, plan);
   });
@@ -1502,6 +1564,7 @@ describe("a read that failed", () => {
       expect(text).toContain(
         `blind:\n ${TOOLS}#30: the timeline could not be read (gh: Internal Server Error (HTTP 500))`,
       );
+      expect(text).not.toContain("keep it in --waiting");
       expectConversation(result, plan);
     },
   );
@@ -1639,6 +1702,9 @@ describe("usage", () => {
     [["mark"], "mark takes one ISO date"],
     [["mark", "soon"], "mark needs an ISO date, got 'soon'"],
     [["mark", "Dec 1 2026"], "mark needs an ISO date, got 'Dec 1 2026'"],
+    [["mark", "2026-02-30"], "mark needs an ISO date, got '2026-02-30'"],
+    [["mark", "2023-02-29"], "mark needs an ISO date, got '2023-02-29'"],
+    [["mark", "2026-13-01T00:00Z"], "mark needs an ISO date, got '2026-13-01T00:00Z'"],
     [["mark", SINCE, "--waiting", "widgets#3"], "--waiting needs owner/repo#N, got 'widgets#3'"],
     [["repo", "--since", "x"], "--since"],
     [["repo", "--root", "/nonexistent-dir"], "--root /nonexistent-dir: not a directory"],

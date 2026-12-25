@@ -108,6 +108,7 @@ Actions rank in this order, and the report lists them so:
 | a fork branch at 0 ahead of its upstream counterpart                                    | delete the branch, never the repository                   | 4      |
 | merged, shipped in a pre-release alone                                                  | hold a doc line for the stable release; `mark --waiting`  | carry  |
 | merged into a branch no release has reached                                             | nothing yet; `mark --waiting` reads it again next run     | carry  |
+| unreadable: a view or timeline that failed, so the item was not judged                  | nothing yet; `mark --waiting` reads it again next run     | carry  |
 | not planned, superseded, or closed by us                                                | check the code avoided the API; else only the fork branch | record |
 
 - **"What we run"** is the `repo` command's pin on the repository that wraps the upstream, or the installed version on the machine that runs it. `upstream` prints where the fix ships; the agent supplies what we run.

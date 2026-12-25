@@ -440,7 +440,13 @@ function flakePins(root: string, blind: string[]): Pin[] {
   return pins;
 }
 
-/** One `FROM` or `image:` line as a pin; an image off GitHub's registry, with no tag, or by digest, is a blind line. */
+/** The image reference as written when a variable fills in its name or its tag, else undefined. */
+function fromVariable(image: string, tag: string | undefined): string | undefined {
+  const ref = tag === undefined ? image : `${image}:${tag}`;
+  return ref.includes("$") ? ref : undefined;
+}
+
+/** One `FROM` or `image:` line as a pin; an image off GitHub's registry, with no tag, by digest, or from a variable, is a blind line. */
 function imagePin(
   file: string,
   line: string,
@@ -456,6 +462,12 @@ function imagePin(
   const named = bare && (base === NO_IMAGE_BASE || stages.has(base));
   if (stage !== undefined) stages.add(stage.toLowerCase());
   if (named) return undefined;
+
+  const variable = fromVariable(image, tag);
+  if (variable !== undefined) {
+    blind.push(`${file}: ${variable} is filled in from a variable, so which tag runs is not known`);
+    return undefined;
+  }
 
   const ghcr = GHCR_IMAGE.exec(image)?.[1];
   if (ghcr === undefined) {
