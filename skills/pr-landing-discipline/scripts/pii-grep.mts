@@ -16,7 +16,7 @@ const EXIT_HITS = 1;
 /** A flag or a file argument was wrong. */
 const EXIT_USAGE = 2;
 
-/** A read failed, so the question was never answered. */
+/** A read failed, so nothing was judged. */
 const EXIT_BROKEN = 3;
 
 /** The figures a real-data fixture carries: a ratio of three or more decimals, an integer of four or more digits. */
@@ -144,7 +144,7 @@ const USAGE = [
   "exits:  0  no hit",
   "        1  hits",
   "        2  usage: a flag, a needle or message file missing, no needle, or one past the pattern cap",
-  "        3  a read failed, so the question was never answered",
+  "        3  a read failed, nothing was judged",
 ].join("\n");
 
 type Form =
@@ -314,7 +314,7 @@ function usage(fact: string): never {
   process.exit(EXIT_USAGE);
 }
 
-/** Exit 3 as the help promises: the question was never answered, so neither verdict follows. */
+/** Exit 3 as the help promises: nothing was judged, so neither verdict follows. */
 function broken(fact: string, detail: readonly string[] = [], next?: string): never {
   console.error(closing("broken", { fact, detail, next }));
   process.exit(EXIT_BROKEN);
@@ -1482,7 +1482,7 @@ function verdict(
   return closing("refused", {
     fact: plural(hits.length, "hit"),
     detail,
-    next: "each hit is a finding unless one of the page's two readings dismisses it",
+    next: "judge each hit by the page's two dismissals",
   });
 }
 

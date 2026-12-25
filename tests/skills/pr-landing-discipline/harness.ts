@@ -161,8 +161,7 @@ export function hitLines(stdout: string): string[] {
 }
 
 /** The next step a refusal ends on. */
-export const NEXT =
-  "next: each hit is a finding unless one of the page's two readings dismisses it";
+export const NEXT = "next: judge each hit by the page's two dismissals";
 
 /** The endpoints the shim served, with the Accept header each call carried. */
 export function served(gh: Shim): string[] {

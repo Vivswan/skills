@@ -35,7 +35,7 @@ refused: 2 hits
   6 needles, 3 from 2 old fixtures
   no figure in tests/fixtures/plain.json
   binary file not read: 0a1b2c3d4e5f60718293a4b5c6d7e8f901234567:assets/logo.png
-next: each hit is a finding unless one of the page's two readings dismisses it
+next: judge each hit by the page's two dismissals
 ```
 
 - **`no figure in <path>`** names an old fixture that added no needle: the replacement is read by eye against it.
