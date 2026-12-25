@@ -338,7 +338,7 @@ describe("a new fork", () => {
       `  clone: ${dir} unfinished, fatal: unable to access the upstream remote\n${brokenBlock(
         `${FORK} hardened, clone unfinished`,
         [],
-        `run gh repo set-default ${UPSTREAM} inside ${dir}`,
+        `fix what the clone reports above, then run gh repo set-default ${UPSTREAM} inside ${dir}`,
       )}`,
     );
     expect(result.status).toBe(3);
@@ -473,7 +473,7 @@ describe("an existing fork", () => {
       `  clone: ${dir} unfinished, fatal: unable to access the upstream remote\n${brokenBlock(
         `${FORK} hardened, clone unfinished`,
         [],
-        `run gh repo set-default ${UPSTREAM} inside ${dir}`,
+        `fix what the clone reports above, then run gh repo set-default ${UPSTREAM} inside ${dir}`,
       )}`,
     );
     expect(result.status).toBe(3);
@@ -898,24 +898,31 @@ describe("what stops the run before any setting is touched", () => {
     expectConversation(result, plan);
   });
 
-  // A failed login read quotes gh's lines, or names the exit when gh said nothing.
-  test.each<[string, Partial<PlannedCall>, string]>([
+  // A failed login read quotes gh's lines, or names the exit when gh said nothing. The step is a
+  // login only when gh asked for one, a silent failure's is the command, any other's is gh's words.
+  test.each<[string, Partial<PlannedCall>, string, string]>([
     [
       "gh signed out under --all, exit 3",
       { status: 4, stderr: "To get started with GitHub CLI, please run:  gh auth login\n" },
       "To get started with GitHub CLI, please run:  gh auth login",
+      "gh auth login, then rerun",
     ],
     [
       "gh failing with nothing on stderr names its exit",
       { status: 1 },
       "exit 1, nothing on stderr",
+      "run gh api user --jq .login to see why, then rerun",
     ],
-  ])("%s", (_name, reply, detail) => {
+    [
+      "HTTP 503 is not a missing login",
+      { status: 1, stderr: "gh: Service Unavailable (HTTP 503)\n" },
+      "gh: Service Unavailable (HTTP 503)",
+      "fix what gh reports above, then rerun",
+    ],
+  ])("%s", (_name, reply, detail, next) => {
     const plan: PlannedCall[] = [{ args: LOGIN.args, ...reply }];
     const result = run(["--all"], plan);
-    expect(result.stderr).toBe(
-      brokenBlock("gh cannot name the signed-in account", [detail], "gh auth login, then rerun"),
-    );
+    expect(result.stderr).toBe(brokenBlock("gh cannot name the signed-in account", [detail], next));
     expect(result.status).toBe(3);
     expectConversation(result, plan);
   });

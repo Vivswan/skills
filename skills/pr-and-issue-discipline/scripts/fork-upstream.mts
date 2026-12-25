@@ -639,17 +639,19 @@ function cloneWithRetry(gh: Gh, fork: string, dir: string, created: boolean): Gh
 
 /**
  * The clone, then the read-back of gh's default repository there, which gh set to the parent as it
- * cloned the fork. gh clones the fork before it adds and fetches the upstream, so a `.git` that
- * appeared under `dir` during a failed call is an unfinished clone, which the set-default command
- * completes. git refuses a directory that already holds one, so a `.git` there before is not ours.
+ * cloned the fork. gh clones the fork before it adds the upstream and sets the default, so a `.git`
+ * that appeared under `dir` during a failed call is a clone gh did not finish: the step is whatever
+ * the failure reports, then the set-default command. git refuses a directory that already holds
+ * one, so a `.git` there before is not ours.
  */
 function cloneFork(gh: Gh, fork: string, upstream: string, dir: string, created: boolean): Clone {
   const setDefault = `run gh repo set-default ${upstream} inside ${dir}`;
+  const finishClone = `fix what the clone reports above, then ${setDefault}`;
   const gitDir = join(dir, ".git");
   const gitBefore = destination(gitDir) === "present";
   const clone = cloneWithRetry(gh, fork, dir, created);
   if (clone.status !== 0 && !gitBefore && destination(gitDir) === "present") {
-    const cause = { reason: "clone unfinished", next: setDefault };
+    const cause = { reason: "clone unfinished", next: finishClone };
     return { kind: "broken", dir, why: lastLineOf(clone), how: "unfinished", cause };
   }
 
@@ -848,16 +850,23 @@ function forksOf(gh: Gh, login: string): { fork: string; archived: boolean }[] {
   return forks;
 }
 
+/** The step after a login read gh refused: gh names a missing login itself, a silent failure leaves
+ * only the command to ask, and anything else is read from gh's own lines. */
+function loginNext(said: string[]): string {
+  if (said.some((line) => /auth login/i.test(line))) return "gh auth login, then rerun";
+  if (said.length === 0) return "run gh api user --jq .login to see why, then rerun";
+  return FIX_GH;
+}
+
 function loginOf(gh: Gh): string {
   const reply = gh(["api", "user", "--jq", ".login"]);
   const login = reply.stdout.trim();
-  if (reply.status !== 0 || login === "") {
+  if (reply.status !== 0 || login === "")
     broken(
       "gh cannot name the signed-in account",
       failureLines(reply),
-      "gh auth login, then rerun",
+      loginNext(linesOf(reply.stderr)),
     );
-  }
   return login;
 }
 
