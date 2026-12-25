@@ -23,15 +23,26 @@ import {
 } from "node:fs";
 import { isAbsolute, join, sep } from "node:path";
 
+const SYNOPSIS = [
+  "probe.mts count <file> <literal>",
+  "probe.mts json-keys <file> [<other-file>]",
+  "probe.mts set <repo-root> <base-ref>",
+  "probe.mts tokens <table.json> <tree-root>",
+];
 const USAGE = [
-  "usage: probe.mts <subcommand> ...",
-  "  probe count <file> <literal>        count whitespace-normalized matches, with evidence",
-  "  probe json-keys <file> [<file2>]    parsed key paths; with two files, the key-set diff",
-  "  probe set <repo-root> <base-ref>    changed files: committed (base..HEAD) + dirty union",
-  "  probe tokens <table.json> <root>    run a token table against a tree",
-  "prints: one JSON object; a match carries its start line's text and its line range (endLine);",
-  '  a tokens table maps tree-relative files to [{"text": ..., "expect": <n> | ">=1"}, ...]',
-  "exits: 0 ok (a measurement succeeded, or a check passed); 1 a failed check or a broken probe; 2 usage",
+  `usage: ${SYNOPSIS[0]}`,
+  ...SYNOPSIS.slice(1).map((form) => `       ${form}`),
+  "  count       count whitespace-normalized matches, with evidence",
+  "  json-keys   the parsed key paths, or with two files the key-set diff",
+  "  set         the changed files: committed since base-ref, plus the dirty ones",
+  "  tokens      run a token table against a tree",
+  '              the table maps tree-relative files to [{"text": ..., "expect": <n> | ">=1"}, ...]',
+  "  --help, -h  as the first argument",
+  "prints: one JSON object",
+  "        a match carries its start line's text and line, plus endLine when it spans lines",
+  "exits:  0  ok, a measurement succeeded or a check passed",
+  "        1  a failed check, or a broken probe",
+  "        2  usage",
 ].join("\n");
 
 const COMMAND_TIMEOUT_MS = 15_000;
@@ -48,8 +59,11 @@ function fail(error: string): never {
   emit({ ok: false, error }, 1);
 }
 
+/** A wrong invocation: the usage block on stderr, the fact as the JSON error on stdout, exit 2. */
 function usage(error: string): never {
-  emit({ ok: false, error: `${error}\n${USAGE}` }, 2);
+  const forms = SYNOPSIS.map((form) => `  ${form}`).join("\n");
+  writeFileSync(2, `usage: ${error}\n${forms}\nnext: rerun with --help\n`);
+  emit({ ok: false, error }, 2);
 }
 
 // Only a genuinely absent path may read as missing. Permission errors,
@@ -424,7 +438,9 @@ function cmdSet(root: string, baseRef: string): never {
   );
   const headAfter = git(root, ["rev-parse", "HEAD"]).stdout.trim();
   if (headBefore !== headAfter) {
-    fail(`${root}: HEAD moved during measurement (${headBefore} -> ${headAfter}); re-run`);
+    fail(
+      `${root}: HEAD moved during measurement from ${headBefore} to ${headAfter}, rerun the probe`,
+    );
   }
   const union = [...new Set([...committed, ...dirty])].sort();
   emit(

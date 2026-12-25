@@ -107,8 +107,20 @@ describe("init / state / show round-trip", () => {
     run(file, "init");
     const r = runJson(file, "state", "builder-a", "sleeping");
     expect(r.code).toBe(2);
-    expect(r.stderr).toContain("invalid state");
-    expect(r.json.ok).toBe(false);
+    expect(r.stderr).toBe(
+      [
+        "usage: invalid state sleeping",
+        "  expected one of active, dormant-by-design, landing-gate, landed-swept",
+        "  ledger.mts <file> <command> [args...]",
+        "next: rerun with --help",
+        "",
+      ].join("\n"),
+    );
+    expect(r.json).toEqual({
+      ok: false,
+      error:
+        "invalid state sleeping\nexpected one of active, dormant-by-design, landing-gate, landed-swept",
+    });
   });
 
   test("a missing ledger file is exit 1, not silently created", () => {
@@ -116,7 +128,9 @@ describe("init / state / show round-trip", () => {
     const r = runJson(file, "state", "builder-a", "active");
     expect(r.code).toBe(1);
     expect(r.json.ok).toBe(false);
-    expect(r.stderr).toContain("not found");
+    expect(r.stderr).toBe(
+      `broken: ledger file not found: ${file}\nnext: run ledger.mts ${file} init first\n`,
+    );
   });
 
   test("a missing command is a usage error (exit 2)", () => {
@@ -326,7 +340,15 @@ describe("corrupt ledger files", () => {
     writeFileSync(file, "[]");
     const r = runJson(file, "flag", "builder-a", "text");
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain("malformed");
+    expect(r.stderr).toBe(
+      [
+        `broken: ledger file ${file} is malformed`,
+        '  expected {"workers": {}, "flags": []}',
+        "  a malformed ledger is never read as empty",
+        `next: repair the file by hand, or move it aside and run ledger.mts ${file} init`,
+        "",
+      ].join("\n"),
+    );
     expect(readFileSync(file, "utf-8")).toBe("[]");
   });
 

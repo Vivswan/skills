@@ -25,22 +25,37 @@ function emit(value: unknown): void {
   console.log(JSON.stringify(value));
 }
 
+const SYNOPSIS = "sweep.mts <repo-root> [--base <ref>] [--transcripts <dir>]";
 const USAGE = [
-  "usage: sweep.mts <repo-root> [--base <ref>] [--transcripts <dir>]",
-  "  --base <ref>         aheadBehind against this committish (e.g. origin/develop) instead of origin's default branch",
+  `usage: ${SYNOPSIS}`,
+  "  --base <ref>         aheadBehind against this committish instead of origin's default branch",
   "  --transcripts <dir>  add one liveness line over the agent-*.jsonl transcripts in the directory",
+  "  --help, -h           as the first argument",
   "prints: one JSON line each, in this order, each only when its condition holds",
-  '  {"control":"FAILED","reason":...}          the sweep itself is broken',
-  '  {"lsof":{"ok":false,"error":...}}          process attribution is down: no lsof, a timeout or signal, exit 2 and above, or no records on exit 0 (rows carry processes:[])',
-  '  {"lsof":{"ok":true,"degraded":true,...}}   lsof exited 1 with no records, answering for no process (rows carry processes:[]); exit 1 with records is a complete reading, no line',
-  '  {"defaultRef":{"ok":false,"error":...}}    origin\'s default branch is unresolvable (rows carry aheadBehind:null)',
-  '  {"baseRef":{"ok":false,"error":...}}       the --base ref is unresolvable or ambiguous (same, never a fallback)',
-  '  {"worktree":...,"ok":true,...}             one per worktree: branch, headSha, aheadBehind {ahead, behind}, treeFileCount,',
-  "                                             dirtyCount, untrackedCount, newestDirtyMtime, statusHash, processes [{pid, command, state}]",
-  '  {"worktree":...,"ok":false,"error":...}    vanished dir, git failure, or readings that moved mid-row',
-  '  {"transcripts":{...}}                      only with --transcripts: mtime, sizeBytes, lastEventAgeSeconds,',
-  "                                             lastEventType per agent",
-  "exits: 0 the sweep ran (ok:false rows included); 1 control failure; 2 usage error",
+  '        {"control":"FAILED","reason":...}',
+  "          the sweep itself is broken",
+  '        {"lsof":{"ok":false,"error":...}}',
+  "          process attribution is down: no lsof, a timeout, a signal, an exit of 2 or more,",
+  "          or no records on exit 0, and the rows carry processes:[]",
+  '        {"lsof":{"ok":true,"degraded":true,...}}',
+  "          lsof exited 1 with no records, so it answers for no process and the rows carry",
+  "          processes:[], while exit 1 with records is a complete reading and prints no line",
+  '        {"defaultRef":{"ok":false,"error":...}}',
+  "          origin's default branch is unresolvable, and the rows carry aheadBehind:null",
+  '        {"baseRef":{"ok":false,"error":...}}',
+  "          the --base ref is unresolvable or ambiguous, and the rows carry aheadBehind:null,",
+  "          never a fallback",
+  '        {"worktree":...,"ok":true,...}',
+  "          one per worktree: branch, headSha, aheadBehind {ahead, behind}, treeFileCount,",
+  "          dirtyCount, untrackedCount, newestDirtyMtime, statusHash, and",
+  "          processes [{pid, command, state}]",
+  '        {"worktree":...,"ok":false,"error":...}',
+  "          a vanished dir, a git failure, or a mid-row move",
+  '        {"transcripts":{...}}',
+  "          only with --transcripts: mtime, sizeBytes, lastEventAgeSeconds, lastEventType per agent",
+  "exits:  0  the sweep ran, ok:false rows included",
+  "        1  a control failure",
+  "        2  usage",
 ].join("\n");
 
 interface Options {
@@ -49,13 +64,14 @@ interface Options {
   baseRefArg: string | null;
 }
 
-function usage(): number {
-  console.error(USAGE);
+/** A wrong invocation: the fact, the command form, and the next step on stderr, exit 2. */
+function usage(fact: string): number {
+  console.error(`usage: ${fact}\n  ${SYNOPSIS}\nnext: rerun with --help`);
   return 2;
 }
 
-/** The parsed command line, or null when it is malformed and the caller prints USAGE. */
-function parseArgs(args: string[]): Options | null {
+/** The parsed command line, or the fact of what is wrong with it, for the usage block. */
+function parseArgs(args: string[]): Options | { usage: string } {
   const positional: string[] = [];
   let transcriptsDir: string | null = null;
   let baseRefArg: string | null = null;
@@ -71,14 +87,17 @@ function parseArgs(args: string[]): Options | null {
     } else if (arg === "--transcripts" && value !== undefined) {
       transcriptsDir = resolve(value);
       i += 1;
+    } else if (arg === "--base" || arg === "--transcripts") {
+      return { usage: `${arg} needs a value` };
     } else if (arg.startsWith("-")) {
-      return null;
+      return { usage: `unknown option ${arg}` };
     } else {
       positional.push(arg);
     }
   }
   const [repoRoot, ...extra] = positional;
-  if (repoRoot === undefined || extra.length > 0) return null;
+  if (repoRoot === undefined) return { usage: "<repo-root> is required" };
+  if (extra.length > 0) return { usage: `unexpected argument ${extra[0]}` };
   return { repoRoot: resolve(repoRoot), transcriptsDir, baseRefArg };
 }
 
@@ -116,7 +135,7 @@ async function main(): Promise<number> {
     return 0;
   }
   const options = parseArgs(args);
-  if (options === null) return usage();
+  if ("usage" in options) return usage(options.usage);
 
   const worktrees = await discoverWorktrees(options.repoRoot);
   if (!worktrees.ok) {

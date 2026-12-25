@@ -786,8 +786,18 @@ describe("probe usage", () => {
   test("missing or unknown subcommand exits 2 with usage", () => {
     const none = probe();
     expect(none.code).toBe(2);
-    expect(none.out.ok).toBe(false);
-    expect(none.out.error).toContain("usage:");
+    expect(none.out).toEqual({ ok: false, error: "missing subcommand" });
+    expect(none.stderr).toBe(
+      [
+        "usage: missing subcommand",
+        "  probe.mts count <file> <literal>",
+        "  probe.mts json-keys <file> [<other-file>]",
+        "  probe.mts set <repo-root> <base-ref>",
+        "  probe.mts tokens <table.json> <tree-root>",
+        "next: rerun with --help",
+        "",
+      ].join("\n"),
+    );
     const unknown = probe("frobnicate");
     expect(unknown.code).toBe(2);
   });

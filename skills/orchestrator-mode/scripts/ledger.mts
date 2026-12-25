@@ -62,33 +62,49 @@ interface Ledger {
   flags: FlagEntry[];
 }
 
-const USAGE = `usage: ledger.mts <file> <command> [args...]
-commands:
-  init                                create an empty ledger (never clobbers an existing one)
-  state <worker> <state>              set standing state; states: ${WORKER_STATES.join(", ")}
-  flag <worker> <text>                record a standing flag (an identical standing flag is refused)
-  retract <flag-hash-prefix>          mark a flag retracted (unique prefix match)
-  grant <worker> <wording> <glob...>  record a territory grant with its exact wording
-  show [worker]                       print the whole ledger, or one worker
-prints: one JSON result per command; mutations (state, flag, retract, grant) hold the <file>.lock lockfile
-exits: 0 ok; 1 refused, not found, or a corrupt ledger; 2 usage
-`;
+const SYNOPSIS = "ledger.mts <file> <command> [args...]";
+const USAGE = [
+  `usage: ${SYNOPSIS}`,
+  "  init                                create an empty ledger, never over an existing one",
+  "  state <worker> <state>              set the standing state",
+  `                                      one of ${WORKER_STATES.join(", ")}`,
+  "  flag <worker> <text>                record a standing flag, an identical standing one refused",
+  "  retract <flag-hash-prefix>          mark a flag retracted, by a unique prefix",
+  "  grant <worker> <wording> <glob...>  record a territory grant with its exact wording",
+  "  show [worker]                       print the whole ledger, or one worker",
+  "  --help, -h                          as the first argument",
+  "prints: one JSON result per command",
+  "        state, flag, retract, and grant hold the <file>.lock lockfile meanwhile",
+  "exits:  0  ok",
+  "        1  refused, not found, or a corrupt ledger",
+  "        2  usage",
+  "",
+].join("\n");
 
 function emit(exitCode: number, result: unknown): never {
   console.log(JSON.stringify(result, null, 2));
   process.exit(exitCode);
 }
 
-function usageError(message: string): never {
-  process.stderr.write(`ledger: ${message}\n${USAGE}`);
-  console.log(JSON.stringify({ ok: false, error: message }, null, 2));
+/** A wrong invocation: the usage block on stderr, the same words as JSON on stdout, exit 2. */
+function usageError(message: string, detail: readonly string[] = []): never {
+  const lines = [
+    `usage: ${message}`,
+    ...detail.map((line) => `  ${line}`),
+    `  ${SYNOPSIS}`,
+    "next: rerun with --help",
+  ];
+  process.stderr.write(`${lines.join("\n")}\n`);
+  console.log(JSON.stringify({ ok: false, error: [message, ...detail].join("\n") }, null, 2));
   process.exit(2);
 }
 
-/** Corrupt-ledger and not-found errors: stderr line plus JSON on stdout, exit 1. */
-function loudError(message: string): never {
-  console.error(`ledger: ${message}`);
-  emit(1, { ok: false, error: message });
+/** Corrupt-ledger, not-found, and lock errors: a broken block on stderr, the same words as JSON on stdout, exit 1. */
+function loudError(message: string, block: { detail?: string[]; next: string }): never {
+  const detail = block.detail ?? [];
+  const lines = [`broken: ${message}`, ...detail.map((line) => `  ${line}`), `next: ${block.next}`];
+  console.error(lines.join("\n"));
+  emit(1, { ok: false, error: [message, ...detail].join("\n") });
 }
 
 function isString(value: unknown): value is string {
@@ -170,7 +186,7 @@ function loadLedger(file: string): Ledger {
     raw = readFileSync(file, "utf-8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      loudError(`ledger file not found: ${file} (run "ledger ${file} init" first)`);
+      loudError(`ledger file not found: ${file}`, { next: `run ledger.mts ${file} init first` });
     }
     throw error;
   }
@@ -178,14 +194,22 @@ function loadLedger(file: string): Ledger {
   try {
     parsed = JSON.parse(raw);
   } catch (error) {
-    loudError(
-      `ledger file is not valid JSON, refusing to treat it as empty: ${file} (${String(error)})`,
-    );
+    loudError(`ledger file ${file} is not valid JSON`, {
+      detail: [
+        error instanceof Error ? error.message : String(error),
+        "a ledger that does not parse is never read as empty",
+      ],
+      next: `repair the file by hand, or move it aside and run ledger.mts ${file} init`,
+    });
   }
   if (!isLedgerShape(parsed)) {
-    loudError(
-      `ledger file is malformed (expected {"workers": {}, "flags": []}), refusing to treat it as empty: ${file}`,
-    );
+    loudError(`ledger file ${file} is malformed`, {
+      detail: [
+        'expected {"workers": {}, "flags": []}',
+        "a malformed ledger is never read as empty",
+      ],
+      next: `repair the file by hand, or move it aside and run ledger.mts ${file} init`,
+    });
   }
   // A null-prototype workers map keeps names like "__proto__" or "constructor"
   // as plain data instead of colliding with Object.prototype.
@@ -195,10 +219,16 @@ function loadLedger(file: string): Ledger {
   const seen = new Set<string>();
   for (const flag of parsed.flags) {
     if (flag.hash !== flagHash(flag.worker, flag.text)) {
-      loudError(`ledger file is malformed (flag hash does not match its worker+text): ${file}`);
+      loudError(`ledger file ${file} is malformed`, {
+        detail: ["a flag hash does not match its worker and text"],
+        next: `repair the file by hand, or move it aside and run ledger.mts ${file} init`,
+      });
     }
     if (seen.has(flag.hash)) {
-      loudError(`ledger file is malformed (duplicate flag hash ${flag.hash}): ${file}`);
+      loudError(`ledger file ${file} is malformed`, {
+        detail: [`duplicate flag hash ${flag.hash}`],
+        next: `repair the file by hand, or move it aside and run ledger.mts ${file} init`,
+      });
     }
     seen.add(flag.hash);
   }
@@ -297,7 +327,9 @@ function lockMsFromEnv(name: string, fallback: number): number {
   }
   const value = Number(raw);
   if (!Number.isSafeInteger(value) || value <= 0) {
-    loudError(`${name} must be a positive integer (milliseconds), got "${raw}"`);
+    loudError(`${name} must be a positive integer of milliseconds, got "${raw}"`, {
+      next: `unset ${name}, or set it to a positive integer`,
+    });
   }
   return value;
 }
@@ -428,9 +460,10 @@ function acquireLedgerLock(file: string): void {
       return;
     }
     if (Date.now() >= deadline) {
-      loudError(
-        `could not acquire ledger lock within ${timeoutMs}ms: ${lockPath} (a lock is broken automatically only when older than ${staleMs}ms AND its recorded holder pid is dead; if this persists, also check for an orphaned ${gatePath})`,
-      );
+      loudError(`could not acquire ledger lock within ${timeoutMs} ms: ${lockPath}`, {
+        detail: [`a lock is broken only once older than ${staleMs} ms with its holder pid dead`],
+        next: `check for an orphaned ${gatePath}`,
+      });
     }
     sleepSync(LOCK_RETRY_MS);
   }
@@ -452,7 +485,9 @@ function assertLockStillHeld(): void {
   } catch {
     // Fall through to the loud error.
   }
-  loudError(`ledger lock was broken by another process; aborting without writing: ${heldLock}`);
+  loudError(`ledger lock was broken by another process, nothing was written: ${heldLock}`, {
+    next: "rerun the command",
+  });
 }
 
 // JSON-array encoding is injective, so ("a\nb", "c") and ("a", "b\nc") get
@@ -486,7 +521,7 @@ function cmdState(file: string, rest: string[]): never {
     usageError("state requires <worker> <state>");
   }
   if (!(WORKER_STATES as readonly string[]).includes(state)) {
-    usageError(`invalid state "${state}"; expected one of: ${WORKER_STATES.join(", ")}`);
+    usageError(`invalid state ${state}`, [`expected one of ${WORKER_STATES.join(", ")}`]);
   }
   acquireLedgerLock(file);
   const ledger = loadLedger(file);
@@ -629,7 +664,7 @@ function main(file: string, command: string, rest: string[]): never {
     case "show":
       return cmdShow(file, rest);
     default:
-      usageError(`unknown command "${command}"`);
+      usageError(`unknown command: ${command}`);
   }
 }
 
@@ -638,5 +673,7 @@ try {
 } catch (error) {
   // Unexpected filesystem or runtime failures still honor the JSON-on-stdout
   // contract instead of escaping as a bare stack trace.
-  loudError(`unexpected failure: ${String(error)}`);
+  loudError(`unexpected failure, ${error instanceof Error ? error.message : String(error)}`, {
+    next: "rerun it, then report the failure if it repeats",
+  });
 }
