@@ -993,6 +993,67 @@ describe("what the repo command says it could not read", () => {
     expect(result.stdout).toContain(`https://www.npmjs.com/package/${name}?activeTab=versions\n`);
   });
 
+  test("a closed pull request a comment names says whether it merged, since that decides the workaround", async () => {
+    const root = temps.dir("upstream-sweep-pr-comment-");
+    writeFileSync(
+      join(root, "notes.md"),
+      "until https://github.com/octo-org/tools/pull/9 lands; see https://github.com/octo-org/tools/pull/10 too; https://github.com/octo-org/tools/pull/11 is open\n",
+    );
+    const plan: PlannedCall[] = [
+      {
+        args: ["api", "repos/octo-org/tools/issues/9"],
+        stdout: JSON.stringify({
+          html_url: "https://github.com/octo-org/tools/pull/9",
+          state: "closed",
+          closed_at: "2026-12-10T20:18:12Z",
+          state_reason: null,
+          pull_request: { merged_at: null },
+        }),
+      },
+      {
+        args: ["api", "repos/octo-org/tools/issues/10"],
+        stdout: JSON.stringify({
+          html_url: "https://github.com/octo-org/tools/pull/10",
+          state: "closed",
+          closed_at: "2026-12-11T09:00:00Z",
+          state_reason: null,
+          pull_request: { merged_at: "2026-12-11T09:00:00Z" },
+        }),
+      },
+      {
+        args: ["api", "repos/octo-org/tools/issues/11"],
+        stdout: JSON.stringify({
+          html_url: "https://github.com/octo-org/tools/pull/11",
+          state: "open",
+          closed_at: null,
+          state_reason: null,
+          pull_request: { merged_at: null },
+        }),
+      },
+    ];
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.status).toBe(0);
+    const text = squeezed(result.stdout);
+    expect(text).toContain("octo-org/tools #9 closed 2026-12-10 20:18 (not merged) notes.md:1");
+    expect(text).toContain("octo-org/tools #10 closed 2026-12-11 09:00 (merged) notes.md:1");
+    expect(text).toContain("octo-org/tools #11 open notes.md:1");
+    expectConversation(result, plan);
+
+    // an open pull request carries no reason, in the document as in the table
+    const asJson = await run(["repo", "--root", root, "--json"], plan);
+    const reasons = JSON.parse(asJson.stdout).comments.map(
+      (comment: { number: number; stateReason: string | null }) => [
+        comment.number,
+        comment.stateReason,
+      ],
+    );
+    expect(reasons).toEqual([
+      [9, "not merged"],
+      [10, "merged"],
+      [11, null],
+    ]);
+  });
+
   test("an upstream item a comment names that cannot be read is an unreadable row and a blind line", async () => {
     const root = temps.dir("upstream-sweep-comment-");
     writeFileSync(join(root, "notes.md"), "waiting on octo-org/widgets#12\n");

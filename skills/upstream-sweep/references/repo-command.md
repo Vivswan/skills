@@ -64,4 +64,8 @@ A flake input reads `newer` only when GitHub's compare of the locked commit agai
 
 ## The Comment Scan
 
-Every text file of the repository, lockfiles and changelogs left out, for `owner/repo#12` or an issue or pull URL. Each distinct item is checked once: open, closed with its time and reason, or unreadable. A closed item is a candidate to delete the code its comment justifies, by rank 2 on [`SKILL.md`](../SKILL.md). The first two hundred items are checked; more is said as blind.
+Every text file of the repository, lockfiles and changelogs left out, for `owner/repo#12` or an issue or pull URL. The first two hundred items are checked; more is said as blind.
+
+- **Each distinct item is checked once:** open, closed with its time and reason, or unreadable.
+- **The reason** is an issue's own, or `merged` or `not merged` for a pull request, since only a merge retires a workaround.
+- **A merged pull request or a completed issue** is a candidate to delete the code its comment justifies, by rank 2 on [`SKILL.md`](../SKILL.md).

@@ -730,6 +730,15 @@ function commentState(record: Record<string, unknown> | undefined): CommentRepor
   return "unreadable";
 }
 
+/** Why a closed item closed: an issue's own reason, a pull request's merge or the lack of one; null while it is open. */
+function commentReason(record: Record<string, unknown> | undefined): string | null {
+  if (stringField(record, "state") !== "closed") return null;
+
+  const pullRequest = isRecord(record?.pull_request) ? record.pull_request : undefined;
+  if (pullRequest === undefined) return stringField(record, "state_reason");
+  return stringField(pullRequest, "merged_at") === null ? "not merged" : "merged";
+}
+
 function commentReports(
   gh: Gh,
   root: string,
@@ -760,7 +769,7 @@ function commentReports(
       where: reference.where,
       state,
       closedAt: stringField(record, "closed_at"),
-      stateReason: stringField(record, "state_reason"),
+      stateReason: commentReason(record),
     });
   }
   return { comments, scanned };

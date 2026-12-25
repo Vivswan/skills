@@ -188,7 +188,7 @@ export interface PinReport {
   readonly notes: string | null;
 }
 
-/** An upstream item a comment in the repository names, with the state the item has today. */
+/** An upstream item a comment in the repository names, with the state the item has today; a closed pull request says merged or not merged. */
 export interface CommentReport {
   readonly repo: string;
   readonly number: number;
