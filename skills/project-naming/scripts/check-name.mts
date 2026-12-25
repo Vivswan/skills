@@ -310,11 +310,11 @@ export function nonsenseName(random: () => number = Math.random): string {
   return out;
 }
 
+/** A control that answered wrongly: the column, the control's name, which control it was, what it had to read in the column's own words (`taken`, `free`, or something finer), and the cell it read. */
 export type ControlVerdict = {
   column: string;
   control: string;
   expected: "taken" | "free";
-  /** What the control had to read, in the column's own words: `taken`, `free`, or something finer. */
   requires: string;
   got: Cell;
 };
