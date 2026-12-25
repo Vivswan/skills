@@ -1,6 +1,6 @@
 # Watch GitHub
 
-`/watch-github` fires after a push or a PR open, and whenever a session waits on a PR's reviews, merge, or CI, or on a branch tip's CI. One daemon per Claude Code session polls GitHub for the pull requests and branch tips that session watches. The events arrive as messages, one per poll, and as lines in a log a non-Claude agent reads with `wait`.
+`/watch-github` fires after a push or a PR open, and whenever a session waits on a PR's reviews, merge, or CI, or on a branch tip's CI. One daemon per session polls GitHub for the pull requests and branch tips that session watches. The events arrive as messages, one per poll, and as lines in a log any other agent reads with `wait`.
 
 A PR merge reaches this skill through the `/pr-landing-discipline` skill, which owns the merge moment. The mainline's CI after a merge is the branch target's business: watch `owner/repo:main` once per session.
 
