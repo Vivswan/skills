@@ -30,6 +30,11 @@ export interface GhReply {
 /** A gh runner: the arguments after `gh` in, the reply out. */
 export type Gh = (args: readonly string[]) => GhReply;
 
+/** A read gh did not answer, with its own words for it on one line. */
+export interface Failed {
+  readonly failed: string;
+}
+
 /** A run that cannot go on: the fact it closes on, the reasons under it, and the one next step. */
 export abstract class Stop extends Error {
   /** The word the closing block opens with. */

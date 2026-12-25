@@ -47,7 +47,7 @@ For a merge (ours, or the first merged closing pull request of our issue, in whi
 | `no releases`                              | the repository publishes none                                                    | the fix ships from the base branch, or from tags cut without releases; what we run is a commit       |
 | `blind`                                    | the release list, a compare, or the notes failed, or the cap cut the read        | the report names it; a compare that failed on another release is a blind line beside the answer      |
 
-"Contains it" is read for that tag alone: a later release cut from another branch may not contain it.
+"Contains it" is read for that tag alone: a later release cut from another branch may not contain it. A list, compare, or notes read that failed is named with gh's words, and the compares and notes reads gh refused with the same words are named together.
 
 The compare is read for the first ten releases after the merge, stable ones first. The cap is a blind reading only when it stops a verdict: a pre-release that holds the merge within the first ten still answers. More than ten stable releases with none containing it is blind, since a fix that old shipped long ago or never will.
 
@@ -61,7 +61,7 @@ The compare is read for the first ten releases after the merge, stable ones firs
 
 ## The Forks
 
-Every live fork of the account, branch by branch, against the upstream branch of the same name where one exists, else against the upstream's default branch. A fork made with every branch carries the upstream's own branches, which read 0 ahead of their namesakes and are prunable. A fork list that could not be read is `unread`, never an empty list.
+Every live fork of the account, branch by branch, against the upstream branch of the same name where one exists, else against the upstream's default branch. A fork made with every branch carries the upstream's own branches, which read 0 ahead of their namesakes and are prunable. A fork list that could not be read is `unread`, never an empty list, and a fork whose record or branch list could not be read fails its control with gh's words.
 
 - **At 0 ahead:** the branch holds nothing the upstream lacks. Delete it. The fork's own default branch stays whatever its reading, and the repository is never deleted. The fork's `at 0 ahead` line names the first twenty; `--json` names them all.
 - **Ahead:** work of ours, or a copied upstream branch whose namesake moved on. The item it carried says which. Nothing is deleted; the report names the branch for the owner.

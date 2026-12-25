@@ -21,6 +21,7 @@ Where the latest comes from, and what refuses:
 - **The latest release** is the highest version among the newest thirty releases not flagged as pre-releases, less any spelled as one, not the last one published, so a maintenance release cut later does not hide a newer line.
 - **No stable release among them:** the newest versioned tag that is not a pre-release answers, by its spelling or by GitHub's release flag, from the first thirty tags.
 - **With `--pre-release`:** the newest thirty releases count whatever their flag or spelling, and so does every versioned tag in the first thirty.
+- **A release list, tag page, or branch head that could not be read:** a blind line with gh's words, and the pin reads `not compared`.
 - **No comparable pin and no comment naming an upstream item:** a refusal, exit 3.
 - **A manifest that does not parse:** exit 3 too, never an empty read.
 
@@ -61,7 +62,7 @@ A calendar version (`2025.1.0`) reads like any other: its year is the first segm
 - **A marker** is one of `alpha`, `beta`, `rc`, `a`, `b`, `c`, `dev`, `pre`, `nightly`, `preview`, `canary`, `snapshot`, `next`; a flavor such as `-alpine` is none.
 - **Two pre-releases on equal numbers** compare only when their markers are one word, by every number the markers carry: `rc.1` to `rc.2` is a patch, `alpha.2` against `beta.1` does not order.
 
-A flake input reads `newer` only when GitHub's compare of the locked commit against the branch head reads `ahead`. A branch reset behind the locked commit is a blind line, never `newer`.
+A flake input reads `newer` only when GitHub's compare of the locked commit against the branch head reads `ahead`. A branch reset behind the locked commit is a blind line, never `newer`, and so is a compare that could not be read, with gh's words.
 
 ## The Comment Scan
 

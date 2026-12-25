@@ -6,6 +6,7 @@
 
 import {
   arrayOf,
+  type Failed,
   failureOf,
   type Gh,
   isRecord,
@@ -33,7 +34,7 @@ interface ForkHead {
 }
 
 /** The account's forks, or gh's words for the list that could not be read. */
-function forkRows(gh: Gh, login: string): ForkRow[] | { readonly failed: string } {
+function forkRows(gh: Gh, login: string): ForkRow[] | Failed {
   const reply = gh([
     "repo",
     "list",
@@ -57,9 +58,10 @@ function forkRows(gh: Gh, login: string): ForkRow[] | { readonly failed: string 
   return forks;
 }
 
-function branchNames(gh: Gh, fork: string): string[] | undefined {
+/** The fork's branch names, or gh's words for the list that could not be read. */
+function branchNames(gh: Gh, fork: string): string[] | Failed {
   const reply = gh(["api", `repos/${fork}/branches?per_page=${BRANCHES_PAGE}`, "--jq", ".[].name"]);
-  if (reply.status !== 0) return undefined;
+  if (reply.status !== 0) return { failed: failureOf(reply) };
   return reply.stdout.split("\n").filter((name) => name !== "");
 }
 
@@ -132,8 +134,13 @@ function unread(fork: string, head: Partial<ForkHead>, control: string): ForkRep
 }
 
 function forkReport(gh: Gh, login: string, fork: string): ForkReport {
-  const repository = recordOf(gh(["api", `repos/${fork}`]));
-  const parent = isRecord(repository?.parent) ? repository.parent : undefined;
+  const reply = gh(["api", `repos/${fork}`]);
+  const repository = recordOf(reply);
+  if (repository === undefined) {
+    return unread(fork, {}, `failed, the fork could not be read, ${failureOf(reply)}`);
+  }
+
+  const parent = isRecord(repository.parent) ? repository.parent : undefined;
   const upstream = stringField(parent, "full_name");
   const upstreamDefault = stringField(parent, "default_branch");
   const forkDefault = stringField(repository, "default_branch");
@@ -152,7 +159,9 @@ function forkReport(gh: Gh, login: string, fork: string): ForkReport {
 
   const head: ForkHead = { upstream, upstreamDefault, forkDefault };
   const names = branchNames(gh, fork);
-  if (names === undefined) return unread(fork, head, "failed, the branches were not readable");
+  if ("failed" in names) {
+    return unread(fork, head, `failed, the branches were not readable, ${names.failed}`);
+  }
 
   const control = controlOf(gh, upstream, upstreamDefault);
   const branches: ForkBranch[] = names.map((name) => {

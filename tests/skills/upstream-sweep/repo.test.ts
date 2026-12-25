@@ -839,9 +839,60 @@ describe("what the repo command says it could not read", () => {
     const failed = await run(["repo", "--root", root], unread);
     expect(failed.status).toBe(0);
     expect(failed.stdout).toContain(
-      "  NixOS/nixpkgs: nixos-unstable at eeeeeee could not be compared with the locked abc123d\n",
+      [
+        "  NixOS/nixpkgs: nixos-unstable at eeeeeee could not be compared with the locked abc123d,",
+        "    gh: Internal Server Error (HTTP 500)",
+        "",
+      ].join("\n"),
     );
     expectConversation(failed, unread);
+  });
+
+  test("a release list that fails leaves the pin not compared, with gh's words on the blind line", async () => {
+    const root = temps.dir("upstream-sweep-list-failed-");
+    writeFileSync(join(root, "upstreams.yml"), "octo-org/console: 0.1.16\n");
+    const stable: PlannedCall = {
+      ...releases("octo-org/console", []),
+      status: 1,
+      stdout: "",
+      stderr: "gh: API rate limit exceeded (HTTP 403)\n",
+    };
+    const result = await run(["repo", "--root", root], [stable]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      "upstreams.yml: wrap octo-org/console pinned 0.1.16, latest not compared, gap unknown\n",
+    );
+    expect(result.stdout).toEndWith(
+      [
+        "ok: 1 pin and 0 upstream items checked, 1 blind line",
+        "  octo-org/console: gh release list --repo octo-org/console --exclude-pre-releases failed,",
+        "    gh: API rate limit exceeded (HTTP 403)",
+        "",
+      ].join("\n"),
+    );
+    expectConversation(result, [stable]);
+
+    // an empty stable list reads the whole list next, whose failure is said with its own words
+    const whole: PlannedCall[] = [
+      releases("octo-org/console", []),
+      {
+        ...allReleases("octo-org/console", []),
+        status: 1,
+        stdout: "",
+        stderr: "gh: Internal Server Error (HTTP 500)\n",
+      },
+    ];
+    const second = await run(["repo", "--root", root], whole);
+    expect(second.status).toBe(0);
+    expect(second.stdout).toEndWith(
+      [
+        "ok: 1 pin and 0 upstream items checked, 1 blind line",
+        "  octo-org/console: gh release list --repo octo-org/console failed,",
+        "    gh: Internal Server Error (HTTP 500)",
+        "",
+      ].join("\n"),
+    );
+    expectConversation(second, whole);
   });
 
   test("a failed tags read is named as a failure, and a pin with no digits is a blind line", async () => {
