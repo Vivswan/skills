@@ -289,7 +289,7 @@ async function githubSearchPage(io: Io, url: string): Promise<GithubSearch | Cel
   try {
     const response = await get(io, url, githubHeaders(io), io.timeoutMs, io.githubSearchGapMs);
     if (response.status === 403 || response.status === 429) {
-      return unknown("github search rate-limited; retry later");
+      return unknown("github search rate-limited, retry later");
     }
     if (response.status !== 200) return unknown(`github search HTTP ${response.status}`);
     body = await response.json();
@@ -514,7 +514,7 @@ async function arxivLookup(io: Io, name: string): Promise<Cell> {
       io.timeoutMs,
       io.arxivGapMs,
     );
-    if (response.status === 429) return unknown("arxiv rate-limited; retry later");
+    if (response.status === 429) return unknown("arxiv rate-limited, retry later");
     if (response.status !== 200) return unknown(`arxiv HTTP ${response.status}`);
     const match = /<opensearch:totalResults[^>]*>(\d+)</.exec(await response.text());
     if (!match) return unknown("arxiv reply had no totalResults");
