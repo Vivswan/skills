@@ -934,8 +934,15 @@ describe("what the repo command says it could not read", () => {
     expect(result.status).toBe(0);
     const text = squeezed(result.stdout);
     expect(text).toContain("image octo-org/base 1.2.0 1.3.0 minor Dockerfile");
+    const nodeLine = "  Dockerfile: no registry read for image node; its tags are not compared";
     expect(result.stdout).toContain(
-      "blind:\n  Dockerfile: no registry read for image node; its tags are not compared\n  Dockerfile: no registry read for image node; its tags are not compared\n  Dockerfile: ghcr.io/octo-org/runtime is pinned by digest, which no tag names, so nothing compares\n",
+      [
+        "blind:",
+        nodeLine,
+        nodeLine,
+        "  Dockerfile: ghcr.io/octo-org/runtime is pinned by digest, which no tag names, so nothing compares",
+        "",
+      ].join("\n"),
     );
     symlinkSync(join(root, "Containerfile"), join(root, "Containerfile"));
     const looped = await run(["repo", "--root", root], plan);
