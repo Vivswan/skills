@@ -9,9 +9,11 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   type Activity,
+  claudeConfigDir,
   displayName,
   initialTranscript,
   isStopped,
@@ -1191,14 +1193,23 @@ describe("the incremental reader", () => {
 
 describe("the files Claude Code writes", () => {
   test("sessionPaths maps the cwd to the project slug (every non-alphanumeric becomes a dash); displayName falls back name, description, agentId; a missing sidecar is null, a malformed one throws; locateSession finds a session by id", () => {
-    expect(sessionPaths("/home/user/repo", SESSION, "/home/user")).toEqual({
+    expect(sessionPaths("/home/user/repo", SESSION, "/home/user/.claude")).toEqual({
       sessionFile: `/home/user/.claude/projects/-home-user-repo/${SESSION}.jsonl`,
       subagentsDir: `/home/user/.claude/projects/-home-user-repo/${SESSION}/subagents`,
     });
-    expect(sessionPaths("/srv/my_app.v2", SESSION, "/root")).toEqual({
+    expect(sessionPaths("/srv/my_app.v2", SESSION, "/root/.claude")).toEqual({
       sessionFile: `/root/.claude/projects/-srv-my-app-v2/${SESSION}.jsonl`,
       subagentsDir: `/root/.claude/projects/-srv-my-app-v2/${SESSION}/subagents`,
     });
+    // The config dir is CLAUDE_CONFIG_DIR where set, else .claude under the home; an empty value is unset.
+    expect(claudeConfigDir({ CLAUDE_CONFIG_DIR: "/srv/claude-config", HOME: "/home/user" })).toBe(
+      "/srv/claude-config",
+    );
+    expect(claudeConfigDir({ CLAUDE_CONFIG_DIR: "", HOME: "/home/user" })).toBe(
+      "/home/user/.claude",
+    );
+    expect(claudeConfigDir({ HOME: "/home/user" })).toBe("/home/user/.claude");
+    expect(claudeConfigDir({})).toBe(join(homedir(), ".claude"));
 
     const dir = temp.dir("fleet-sidecars-");
     const named = join(dir, `agent-${CHILD_A}.meta.json`);
@@ -1244,28 +1255,29 @@ describe("the files Claude Code writes", () => {
 
     // A session's project directory is its launch cwd; the shell may have moved since, so the id finds it.
     const home = temp.dir("fleet-home-");
-    const project = join(home, ".claude", "projects", "-home-user-repo");
+    const configDir = join(home, ".claude");
+    const project = join(configDir, "projects", "-home-user-repo");
     mkdirSync(join(project, SESSION, "subagents"), { recursive: true });
     writeFileSync(join(project, `${SESSION}.jsonl`), "");
     const expected = {
       sessionFile: join(project, `${SESSION}.jsonl`),
       subagentsDir: join(project, SESSION, "subagents"),
     };
-    expect(locateSession(SESSION, home, "/home/user/repo")).toEqual(expected);
-    expect(locateSession(SESSION, home, "/home/user/repo/packages/app")).toEqual(expected);
+    expect(locateSession(SESSION, configDir, "/home/user/repo")).toEqual(expected);
+    expect(locateSession(SESSION, configDir, "/home/user/repo/packages/app")).toEqual(expected);
     expect(
-      locateSession("00000000-0000-4000-8000-000000000000", home, "/home/user/repo"),
+      locateSession("00000000-0000-4000-8000-000000000000", configDir, "/home/user/repo"),
     ).toBeNull();
     // A project directory that is a symlink is scanned too.
     const elsewhere = temp.dir("fleet-elsewhere-");
     const linked = "11111111-2222-4333-8444-555555555555";
     mkdirSync(join(elsewhere, linked, "subagents"), { recursive: true });
     writeFileSync(join(elsewhere, `${linked}.jsonl`), "");
-    symlinkSync(elsewhere, join(home, ".claude", "projects", "-home-user-linked"));
-    expect(locateSession(linked, home, "/home/user/repo")).toEqual({
-      sessionFile: join(home, ".claude", "projects", "-home-user-linked", `${linked}.jsonl`),
-      subagentsDir: join(home, ".claude", "projects", "-home-user-linked", linked, "subagents"),
+    symlinkSync(elsewhere, join(configDir, "projects", "-home-user-linked"));
+    expect(locateSession(linked, configDir, "/home/user/repo")).toEqual({
+      sessionFile: join(configDir, "projects", "-home-user-linked", `${linked}.jsonl`),
+      subagentsDir: join(configDir, "projects", "-home-user-linked", linked, "subagents"),
     });
-    expect(locateSession(SESSION, temp.dir("fleet-nohome-"), "/home/user/repo")).toBeNull();
+    expect(locateSession(SESSION, temp.dir("fleet-noconfig-"), "/home/user/repo")).toBeNull();
   });
 });

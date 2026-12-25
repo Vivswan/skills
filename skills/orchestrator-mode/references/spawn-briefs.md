@@ -6,7 +6,9 @@ This page owns the template and the checklist. The rules behind the checklist's 
 
 ## The Owner's Standing Rules
 
-Every brief to any builder or reviewer opens with the owner's standing rules, verbatim, before the task. The owner checks for them. The block below is the generic form: the lead pastes it as is, and no session path or identifier goes into it.
+Every brief to any builder or reviewer opens with the owner's standing rules, verbatim, before the task. The owner checks for them.
+
+The block below is the template. Once per session the lead fills each `<...>` from the repository (its AGENTS.md, CONTRIBUTING, and lint config) and the user's standing instructions, adds the user's own rules under it, and pastes the result as is into every brief. No session path or identifier goes into it.
 
 ```text
 OWNER'S STANDING RULES (verbatim at the top of every brief)
@@ -14,26 +16,31 @@ OWNER'S STANDING RULES (verbatim at the top of every brief)
   and body, page text, replies, your report) leads with a picture: a table, a before/after, a strip,
   a code block. Short sentences. One idea per paragraph. Explanations sit beside what they
   explain. Plain ASCII punctuation.
-- Commits carry the identity the repository's AGENTS.md states, never a work account. No
-  Co-Authored-By or "Generated with" trailers anywhere.
-- Conventional Commit subjects. PRs open as drafts and are squash-merged. Never flip ready, never
-  merge.
-- Rubber-duck review with codex before every commit (the /rubber-duck-review skill), two rounds cap.
-  Build only a finding with a concrete input and a wrong output inside the stated operating
-  envelope. Reply to and record everything else.
-- The pre-commit hook runs the reached tests. Never run the full check locally. Run the repository's
-  static gates (typecheck, lint, docs check, smoke, validate) before pushing.
-- Caps: 256 characters per code line, 3200 lines per test file.
-  Skill scripts are .mts run with bun. No node_modules, nothing generated in git.
-- No backwards compatibility outside the repository's own migrations folder: an old shape, key,
-  flag, or behavior is deleted outright, never kept beside the new one. The repository's
-  AGENTS.md owns the rule, and the /craft-skills-and-memories skill owns it for a skill.
+- Commits carry the identity the repository states (<its AGENTS.md or git config>), never another
+  account. No Co-Authored-By or "Generated with" trailer for an agent or a tool (the /code-standards
+  skill); human community credit stays where the repository allows it.
+- Commit subjects and the merge method follow the repository's convention (<Conventional Commits
+  and squash, or what its CONTRIBUTING says>). PRs open as drafts. Never flip ready, never merge.
+- A cross-model review before every commit (the /rubber-duck-review skill), re-run on the final
+  content until it converges. Its step 6 says what a finding must show to be built and what is
+  recorded instead; reply to and record everything else.
+- Local runs before a push are targeted (the /pr-landing-discipline skill): the typecheck where the
+  language has one, the tests the change touches, and the repository's own static gates (<lint,
+  docs check, ...>). The full check: <never locally, CI runs it | once before the push, CI minutes
+  are metered or scarce>.
+- The repository's caps and toolchain hold (<line length, test-file lines, the script language
+  and runtime, from its AGENTS.md and lint config>), and so does its rule on generated and
+  installed files (<which it tracks, which it never commits>).
+- Compatibility follows the repository's AGENTS.md. Where it keeps none, an old shape, key, flag,
+  or behavior is deleted outright, never kept beside the new one (the /craft-skills-and-memories
+  skill owns it for a skill).
 - The `/pr-landing-discipline` skill's PII script over the diff, the commit message, and the PR
   text with the session's needle file exits 0. Exit 1 is hits to read, each dismissed only as
   that page allows and named in the report. Exit 2 or 3 is a run that read nothing, and neither
   passes. A binary file its summary counts, or a replacement it lists under `none from`, is read
   by eye, the replacement against its old file, before the gate clears.
-- Never touch the owner's configs: no ~/.codex, no ~/.claude settings, no dotfile of theirs.
+- Never touch the owner's configs: no Codex config dir (~/.codex, or CODEX_HOME), no Claude Code
+  config dir (~/.claude, or CLAUDE_CONFIG_DIR), no dotfile of theirs.
 - No CI watcher of your own: the lead's daemon watches every PR. Read back every write (push, reply,
   resolve). A thread reply counts only when its review state is COMMENTED, not PENDING.
 - Read your inbox before every commit. One bundled brief per commit. When asked, confirm the list

@@ -97,7 +97,7 @@ Builders may never leave TODO or FIXME markers. The work either happens in the s
 ## Example Brief
 
 ```text
-OWNER'S STANDING RULES (verbatim at the top of every brief): the block under The Owner's Standing Rules in references/spawn-briefs.md, pasted as is.
+OWNER'S STANDING RULES (verbatim at the top of every brief): the block under The Owner's Standing Rules in references/spawn-briefs.md, its placeholders filled for this repository, pasted as is.
 
 Task: Add rate limiting to the API gateway (worktree branch: wt/rate-limit, worktree
   /repo/.worktrees/wt-rate-limit).

@@ -27,7 +27,6 @@ import {
   statSync,
   utimesSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { infer as Infer } from "zod/mini";
@@ -43,6 +42,7 @@ import { readTail } from "./fleet/transcript-tail.mts";
 import {
   type Activity,
   type Child,
+  claudeConfigDir,
   displayName,
   initialTranscript,
   isStopped,
@@ -571,8 +571,8 @@ function emptyReading(): Omit<Target, keyof typeof CONFIG.shape> {
   };
 }
 
-/** The `session` target's transcript paths, by the session id under the user's home. A session this
- * home has not written, and a lookup that could not read a candidate, are this target's usage error. */
+/** The `session` target's transcript paths, by the session id under Claude Code's config dir. A session
+ * that config dir has not written, and a lookup that could not read a candidate, are this target's usage error. */
 function sessionTargetPaths(): { sessionFile: string; subagentsDir: string } {
   const sessionId = process.env.CLAUDE_CODE_SESSION_ID;
   if (sessionId === undefined || sessionId === "") {
@@ -580,22 +580,22 @@ function sessionTargetPaths(): { sessionFile: string; subagentsDir: string } {
       "CLAUDE_CODE_SESSION_ID is unset: not a Claude Code session; pass the session directory instead",
     );
   }
-  const home = homedir();
+  const configDir = claudeConfigDir();
   let found: ReturnType<typeof locateSession>;
   try {
-    found = locateSession(sessionId, home, process.cwd());
+    found = locateSession(sessionId, configDir, process.cwd());
   } catch (error) {
     throw new UsageError(error instanceof Error ? error.message : String(error));
   }
   if (found === null) {
     throw new UsageError(
-      `no transcript ${sessionId}.jsonl under ${projectsRoot(home)}: CLAUDE_CODE_SESSION_ID names a session this home has not written`,
+      `no transcript ${sessionId}.jsonl under ${projectsRoot(configDir)}: CLAUDE_CODE_SESSION_ID names a session this config dir has not written`,
     );
   }
   return found;
 }
 
-/** `session` resolves here, in the CLI process, by the session id under the user's home; a path must be an existing absolute directory. */
+/** `session` resolves here, in the CLI process, by the session id under Claude Code's config dir; a path must be an existing absolute directory. */
 function parseTarget(args: string[]): Target {
   const [text, ...flags] = args;
   const options = parseFlags(flags);
@@ -1696,7 +1696,7 @@ runEvents<Target>({
   interval: 60,
   idleInterval: 300,
   usage: [
-    "targets: session (this session's transcript and subagents dir, found by CLAUDE_CODE_SESSION_ID under ~/.claude/projects), or an absolute path to a session directory",
+    "targets: session (this session's transcript and subagents dir, found by CLAUDE_CODE_SESSION_ID under projects/ in Claude Code's config dir: CLAUDE_CONFIG_DIR, else ~/.claude), or an absolute path to a session directory",
     "--repo <root>            add the worktree reading for every worktree of this repository that no agent claims (absolute path)",
     `--quiet-after <minutes>  an open turn with nothing pending is stuck after this long (default ${DEFAULT_QUIET_AFTER_MINUTES})`,
     "unwatch agent:<name>     takes off the watch the agent with that agentId, else every agent of that name in the event texts, until its transcript moves again; status lists it under removed:",

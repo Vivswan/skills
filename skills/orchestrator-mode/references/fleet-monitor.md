@@ -33,7 +33,7 @@ The daemon is per session: a new wave needs no new monitor, and it exits with th
 
 The arguments of `watch`:
 
-- **`session`:** this session's transcript and subagents directory, found by `CLAUDE_CODE_SESSION_ID` under `~/.claude/projects` (the cwd's project tried first).
+- **`session`:** this session's transcript and subagents directory, found by `CLAUDE_CODE_SESSION_ID` under `projects/` in Claude Code's config dir, `CLAUDE_CONFIG_DIR` or else `~/.claude` (the cwd's project tried first).
 - **`/abs/<sessionId>`:** an absolute session directory, for another session's fleet.
 - **`--repo <root>`:** adds the worktree reading of that repository for every worktree no agent claims, by sidecar or by its own commands.
   - Its rows are what `sweep.mts` prints for them, every poll (`references/reading-the-fleet.md`, The Sweep, names the two differences).
