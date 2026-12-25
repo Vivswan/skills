@@ -31,7 +31,7 @@ const USAGE = [
 ].join("\n");
 
 const SKIPPED_DIRS = new Set(["node_modules", "venv", "__pycache__"]);
-const NEXT_STEP = "reorder where it reads better, readability and beauty come first";
+const NEXT_STEP = "reorder, unless the current order reads better";
 
 const ANALYSIS = `
 """The analysis: file paths arrive one per line on stdin, findings leave as JSON lines.
@@ -336,9 +336,8 @@ function verdictOf(files: readonly string[], findings: readonly Finding[]): stri
     return closing("ok", { fact: `${plural(files.length, "file")} in order` });
 
   const count = findings.length;
-  const places = count === 1 ? "a place" : "places";
   return closing("ok", {
-    fact: `${plural(count, "finding")}, ${places} to look`,
+    fact: plural(count, "finding"),
     detail: rulesOf(findings),
     next: NEXT_STEP,
   });

@@ -71,10 +71,10 @@ bun "<skill-dir>/scripts/python-order.mts" src/
 $ bun "<skill-dir>/scripts/python-order.mts" tools/
 tools/transcribe.py:14: main uses transcribe, defined below
 tools/transcribe.py:88: SEGMENTS is assigned below the first def
-ok: 2 findings, places to look
+ok: 2 findings
   a function sits above its callers
   module constants sit in one block after the imports
-next: reorder where it reads better, readability and beauty come first
+next: reorder, unless the current order reads better
 ```
 
 A finding is a place to look, not a verdict, so the checker warns and never fails the run: exit 0, the findings on stdout for a tool to collect, the closing block on stderr. Under GitHub Actions each finding is also a `::warning` command, which the run shows as an annotation within GitHub's per-step limit.

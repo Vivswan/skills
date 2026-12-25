@@ -19,7 +19,7 @@ const LATE_RULE = "module constants sit in one block after the imports";
 const FORWARD_RULE = "a function sits above its callers";
 const LATE_ROW = `${LATE} [${LATE_RULE}]`;
 const FORWARD_ROW = `${FORWARD} [${FORWARD_RULE}]`;
-const NEXT = "next: reorder where it reads better, readability and beauty come first";
+const NEXT = "next: reorder, unless the current order reads better";
 const BROKEN =
   "broken: 1 file could not be read, so the run is incomplete\n  bad/broken.py:1: invalid syntax\nnext: fix what each line names, then rerun\n";
 
@@ -303,7 +303,7 @@ describe("the command", () => {
     expect(outcome(run)).toEqual([
       0,
       `pkg/a.py:1: f uses g, ${FORWARD}\n`,
-      ["ok: 1 finding, a place to look", `  ${FORWARD_RULE}`, NEXT, ""].join("\n"),
+      ["ok: 1 finding", `  ${FORWARD_RULE}`, NEXT, ""].join("\n"),
     ]);
   });
 
@@ -334,13 +334,7 @@ describe("the command", () => {
 
     // Three findings under two rules: the closing block, on stderr, names each rule once, in the
     // order met, while stdout stays the findings alone for a tool to collect.
-    const block = [
-      "ok: 3 findings, places to look",
-      `  ${FORWARD_RULE}`,
-      `  ${LATE_RULE}`,
-      NEXT,
-      "",
-    ].join("\n");
+    const block = ["ok: 3 findings", `  ${FORWARD_RULE}`, `  ${LATE_RULE}`, NEXT, ""].join("\n");
 
     const annotated = runCheck(root, ["src,v2"], true);
     expect(outcome(annotated)).toEqual([
