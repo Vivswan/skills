@@ -9,9 +9,7 @@ import type { ProcessRow } from "./processes.mts";
 
 const COMMAND_TIMEOUT_MS = 15_000;
 const MAX_BUFFER = 32 * 1024 * 1024;
-
-// git options that take the next argument as their value, so the subcommand is the first word after them.
-const GIT_VALUED_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree"]);
+const GIT_OPTIONS_WITH_SEPARATE_VALUE = new Set(["-C", "-c", "--git-dir", "--work-tree"]);
 
 export type RunResult =
   | { ok: true; stdout: Buffer; stderr: Buffer; code: number }
@@ -49,7 +47,7 @@ export function commandLabel(cmd: string, args: string[]): string {
   if (cmd !== "git") return cmd;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i] ?? "";
-    if (GIT_VALUED_OPTIONS.has(arg)) i += 1;
+    if (GIT_OPTIONS_WITH_SEPARATE_VALUE.has(arg)) i += 1;
     else if (!arg.startsWith("-")) return `${cmd} ${arg}`;
   }
   return cmd;
