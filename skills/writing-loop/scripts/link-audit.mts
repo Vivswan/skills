@@ -29,6 +29,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  type Stats,
   statSync,
   utimesSync,
 } from "node:fs";
@@ -40,14 +41,75 @@ import type { Position } from "unist";
 // The bundle <name>.<fingerprint>.js prints <name>.mts, and a vendored copy prints its own name.
 const SELF = basename(import.meta.path).replace(/\.[0-9a-f]{12}\.js$/, ".mts");
 
+// The command form, as the help and every usage block print it.
+const SYNOPSIS = `${SELF} --owners <map.md> [--root <dir>] <page.md | dir>...`;
+
 // The usage block `--help` prints.
 const USAGE = [
-  `usage: ${SELF} --owners <map.md> [--root <dir>] <page.md | dir>...`,
-  "  a directory names every .md under it, less hidden entries (a dot name, file or directory) and node_modules; the map is never a page",
-  "  --owners  the owner map: a Markdown table with Concept, Aliases, and Owner columns",
-  "  --root    the repository root that page labels, owner paths, and a leading-slash link resolve against (default: cwd)",
-  "exits: 0 no hits; 1 hits, one per line as page:line: kind: detail; 2 usage, an unreadable page, or a map with no owners",
+  `usage: ${SYNOPSIS}`,
+  "  a directory names every .md under it, less hidden entries, node_modules, and the map",
+  "  --owners <map.md>  the owner map: a table with Concept, Aliases, and Owner columns",
+  "  --root <dir>       the root for page labels, owner paths, and leading-slash links (default: cwd)",
+  "  --help, -h         as the first argument",
+  "prints: ok: <n> pages clean",
+  "        a hit per line as page:line: kind: fact, then refused: <n> hits",
+  "        a concept with no term to match, as map: fact",
+  "exits:  0  every page is clean",
+  "        1  hits",
+  "        2  usage, an unreadable page, or a map that names no owner",
 ].join("\n");
+
+/** How a run ends, as the closing block prints it. */
+interface Closing {
+  /** The verdict word that opens the block. */
+  readonly verdict: "ok" | "refused" | "broken" | "usage";
+
+  /** The one fact after the verdict. */
+  readonly fact: string;
+
+  /** The reasons, one per line, indented under the fact. */
+  readonly detail?: readonly string[];
+
+  /** The one next step, on the block's last line. */
+  readonly next?: string;
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** The parser's own words for a bad option, cut to the fact: its first line, without the positional-argument advice or the trailing period. */
+function firstSentence(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const first = message.split("\n")[0] ?? "";
+  return first
+    .replace(/\. To specify a positional argument starting with a '-'.*$/, "")
+    .replace(/\.$/, "");
+}
+
+/** The closing block: `<verdict>: <fact>`, the detail indented, `next:` last. */
+function closingText({ verdict, fact, detail = [], next }: Closing): string {
+  const lines = [`${verdict}: ${fact}`, ...detail.map((line) => `  ${line}`)];
+  if (next !== undefined) lines.push(`next: ${next}`);
+  return lines.join("\n");
+}
+
+/** A run that ends before the audit: the catch prints the message as it is and exits 2. */
+class ClosedError extends Error {
+  constructor(closing: Closing) {
+    super(closingText(closing));
+  }
+}
+
+/** A wrong invocation: the fact, any detail, the synopsis, and the way to the help. */
+function usageError(fact: string, detail: readonly string[] = []): ClosedError {
+  return new ClosedError({
+    verdict: "usage",
+    fact,
+    detail: [...detail, SYNOPSIS],
+    next: "rerun with --help",
+  });
+}
 
 // Above the self-build: a cold install with no network still answers --help.
 if (import.meta.main && (process.argv[2] === "--help" || process.argv[2] === "-h")) {
@@ -715,6 +777,16 @@ function realpath(path: string): string {
   }
 }
 
+/** The stat of a flag's path, or undefined when nothing is at it: ENOENT, or ENOTDIR for a path through a file. A page keeps the runtime's ENOTDIR, so `kv.md/` is never read as `kv.md`. */
+function statOrAbsent(path: string): Stats | undefined {
+  try {
+    return statSync(path);
+  } catch (error) {
+    if (isAbsence(error)) return undefined;
+    throw error;
+  }
+}
+
 /** An owner cell's destination, comparable to a body link's: a URL normalized, a page path resolved from the map's directory, then from the root, a leading slash naming the root itself. */
 function resolveOwner(target: string, mapDir: string, root: string): string {
   if (URL_OWNER.test(target)) return normalizeUrl(target);
@@ -949,6 +1021,11 @@ function label(target: string, root: string): string {
   return URL_OWNER.test(target) ? target : relative(root, target) || target;
 }
 
+/** How a hit says what was named: the canonical name is the concept, said once, and an alias says which concept it names. */
+function naming(term: string, concept: string): string {
+  return term === concept ? `"${term}" is named` : `"${term}" names ${concept}`;
+}
+
 /** The missing or late hit for an owner page's first mention outside its own links (a mention inside another link's text counts), or undefined when a body link to the owner comes first. */
 function ownerHit(
   page: Page,
@@ -959,12 +1036,14 @@ function ownerHit(
   root: string,
 ): Hit | undefined {
   const first = ownerLinks[0];
+  const owner = label(target, root);
+  const named = naming(mention.term, concept);
   if (first === undefined) {
     return {
       file: page.file,
       line: mention.line,
       kind: "missing",
-      detail: `"${mention.term}" names ${concept}, which ${label(target, root)} owns; no link on the page`,
+      detail: `${named} with no link on the page to its owner ${owner}`,
     };
   }
   if (mention.seq < first.seq) {
@@ -972,7 +1051,7 @@ function ownerHit(
       file: page.file,
       line: mention.line,
       kind: "late",
-      detail: `"${mention.term}" is named here before its owner link; ${label(target, root)} is linked at line ${first.line}`,
+      detail: `${named} before its owner ${owner} is linked at line ${first.line}`,
     };
   }
   return undefined;
@@ -994,7 +1073,7 @@ function lateSourceHits(
       file: page.file,
       line: named.line,
       kind: "late",
-      detail: `"${named.term}" is first named here; the source ${target} is linked at line ${link.line}`,
+      detail: `${naming(named.term, owner.concept)} before its source is linked at line ${link.line}, ${target}`,
     });
   }
   return hits;
@@ -1082,7 +1161,7 @@ function placementHits(page: Page, targets: readonly Targeted[], root: string): 
       file: page.file,
       line: link.line,
       kind: "duplicate",
-      detail: `second link to ${label(target, root)} (first at line ${first})`,
+      detail: `a second link to ${label(target, root)}, after the first at line ${first}`,
     });
   }
   return hits;
@@ -1141,10 +1220,18 @@ export function audit(pages: readonly Page[], owners: readonly Owner[], root: st
 
 function realDirectory(flag: string, path: string): string {
   const directory = realpath(path);
-  if (!statSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
-    throw new Error(`${flag} ${directory} is not a directory`);
+  if (!statOrAbsent(directory)?.isDirectory()) {
+    throw usageError(`${flag} ${directory} is not a directory`);
   }
   return directory;
+}
+
+function realFile(flag: string, path: string): string {
+  const file = realpath(path);
+  if (!statOrAbsent(file)?.isFile()) {
+    throw usageError(`${flag} ${file} is not a readable file`);
+  }
+  return file;
 }
 
 /** A page as named, or every `.md` file under a directory in path order, less hidden entries (a dot name at any level) and node_modules. */
@@ -1162,29 +1249,63 @@ function namedPages(positional: string): string[] {
 
 /** The command line as options: `--owners` and at least one page beyond it are required and named from the working directory, a directory naming every page under it, and `--root` defaults to it. */
 export function parseArgs(argv: readonly string[]): CliOptions {
-  const { values, positionals } = readArgv({
-    args: [...argv],
-    options: { owners: { type: "string" }, root: { type: "string" } },
-    allowPositionals: true,
-    strict: true,
-  });
-  if (values.owners === undefined || positionals.length === 0) throw new Error(USAGE);
+  const read = () =>
+    readArgv({
+      args: [...argv],
+      options: { owners: { type: "string" }, root: { type: "string" } },
+      allowPositionals: true,
+      strict: true,
+    });
+  let parsed: ReturnType<typeof read>;
+  try {
+    parsed = read();
+  } catch (error) {
+    throw usageError(firstSentence(error));
+  }
+  const { values, positionals } = parsed;
+  if (values.owners === undefined) throw usageError("--owners is required");
+  if (positionals.length === 0) throw usageError("a page is required");
 
   const root =
     values.root === undefined ? realpath(process.cwd()) : realDirectory("--root", values.root);
   // The map and the pages are named from the working directory, as a shell expands them; --root governs labels and owner paths.
-  const owners = realpath(values.owners);
+  const owners = realFile("--owners", values.owners);
   const pages = positionals.flatMap(namedPages).filter((page) => realpath(page) !== owners);
-  if (pages.length === 0)
-    throw new Error(`no page to audit: the owner map is never one of the pages\n${USAGE}`);
+  if (pages.length === 0) {
+    throw usageError("no page to audit", [
+      "a directory names every .md under it, less hidden entries, node_modules, and the map",
+    ]);
+  }
 
   return { root, owners, pages };
 }
 
+/** The owner map's rows. A file that names no owner ends the run before any page is read. */
+function readMap(options: CliOptions): Owner[] {
+  const text = readFileSync(options.owners, "utf8");
+  const owners = readOwners(text, dirname(options.owners), options.root);
+  if (owners.length > 0) return owners;
+
+  throw new ClosedError({
+    verdict: "broken",
+    fact: `${label(options.owners, options.root)} names no owner`,
+    detail: [
+      "an owner map is a table with Concept and Owner columns",
+      "a row whose Owner cell is blank or dashes names none",
+    ],
+    next: "point --owners at the owner map",
+  });
+}
+
 function readPage(path: string, root: string): Page {
   const absolute = realpath(path);
-  if (!statSync(absolute, { throwIfNoEntry: false })?.isFile())
-    throw new Error(`${path} is not a readable file`);
+  if (!statSync(absolute, { throwIfNoEntry: false })?.isFile()) {
+    throw new ClosedError({
+      verdict: "broken",
+      fact: `${path} is not a readable file`,
+      next: "name a page that exists, or a directory of pages",
+    });
+  }
   const file = relative(root, absolute) || path;
   return { file, path: absolute, scan: scanPage(readFileSync(absolute, "utf8")) };
 }
@@ -1195,39 +1316,38 @@ if (import.meta.main) {
   let pageCount = 0;
   try {
     options = parseArgs(process.argv.slice(2));
-    if (!statSync(options.owners, { throwIfNoEntry: false })?.isFile())
-      throw new Error(`--owners ${options.owners} is not a readable file`);
-
-    const owners = readOwners(
-      readFileSync(options.owners, "utf8"),
-      dirname(options.owners),
-      options.root,
-    );
-    if (owners.length === 0) {
-      throw new Error(
-        `${options.owners}: no table with Concept and Owner columns, or no row with an owner`,
-      );
-    }
+    const owners = readMap(options);
+    const map = label(options.owners, options.root);
     for (const owner of owners) {
       if (owner.terms.length > 0) continue;
-      console.error(
-        `link-audit: note: "${owner.concept}" has no term to match (a term is ${MIN_TERM} or more characters, or an acronym)`,
-      );
+      console.error(`${map}: "${owner.concept}" has no term long enough to match`);
     }
 
     const pages = options.pages.map((page) => readPage(page, options.root));
     pageCount = pages.length;
     hits = audit(pages, owners, options.root);
   } catch (error) {
-    console.error(`link-audit: ${error instanceof Error ? error.message : String(error)}`);
+    const message = error instanceof Error ? error.message : String(error);
+    const block: Closing = {
+      verdict: "broken",
+      fact: message,
+      next: "fix what the error names, then rerun",
+    };
+    console.error(error instanceof ClosedError ? message : closingText(block));
     process.exit(2);
   }
 
   if (hits.length === 0) {
-    console.log(`link-audit: ${pageCount} page(s) clean`);
+    console.log(closingText({ verdict: "ok", fact: `${plural(pageCount, "page")} clean` }));
     process.exit(0);
   }
-  console.error(`link-audit: ${hits.length} hit(s)`);
-  for (const hit of hits) console.error(`  ${hit.file}:${hit.line}: ${hit.kind}: ${hit.detail}`);
+  for (const hit of hits) console.error(`${hit.file}:${hit.line}: ${hit.kind}: ${hit.detail}`);
+  console.error(
+    closingText({
+      verdict: "refused",
+      fact: plural(hits.length, "hit"),
+      next: "fix each hit, or note why it stays",
+    }),
+  );
   process.exit(1);
 }

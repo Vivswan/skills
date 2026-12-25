@@ -55,9 +55,9 @@ The script bundles its dependencies (the mdast readers) into the skill's `.build
 
 ## Exit Codes
 
-- **0:** no hits
-- **1:** hits, one per line as `page:line: kind: detail`
-- **2:** usage, an unreadable page, or an owner map with no owners
+- **0:** every page is clean, `ok: <n> pages clean`
+- **1:** hits, one per line as `page:line: kind: fact`, then `refused: <n> hits`
+- **2:** usage, an unreadable page, or an owner map that names no owner
 
 ## Plugin-Ready Layout
 
