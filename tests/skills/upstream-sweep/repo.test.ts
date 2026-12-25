@@ -1,5 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
 import { fakeGh, type PlannedCall } from "../../helpers/fake-gh";
@@ -123,7 +130,16 @@ function releaseRows(rows: readonly ReleaseRow[]): string {
 
 /** The stable release list, which gh serves with `--exclude-pre-releases`: the rows not marked pre. */
 function releases(repo: string, rows: readonly ReleaseRow[]): PlannedCall {
-  const args = ["release", "list", "--repo", repo, "--exclude-pre-releases", "--limit", "30"];
+  const args = [
+    "release",
+    "list",
+    "--repo",
+    repo,
+    "--exclude-pre-releases",
+    "--exclude-drafts",
+    "--limit",
+    "30",
+  ];
   return {
     args: [...args, "--json", RELEASE_FIELDS],
     stdout: releaseRows(rows.filter((row) => row.pre !== true)),
@@ -133,7 +149,17 @@ function releases(repo: string, rows: readonly ReleaseRow[]): PlannedCall {
 /** The whole release list, read when the stable list is empty or `--pre-release` is given. */
 function allReleases(repo: string, rows: readonly ReleaseRow[]): PlannedCall {
   return {
-    args: ["release", "list", "--repo", repo, "--limit", "30", "--json", RELEASE_FIELDS],
+    args: [
+      "release",
+      "list",
+      "--repo",
+      repo,
+      "--exclude-drafts",
+      "--limit",
+      "30",
+      "--json",
+      RELEASE_FIELDS,
+    ],
     stdout: releaseRows(rows),
   };
 }
@@ -553,6 +579,7 @@ describe("what the repo command says it could not read", () => {
           "list",
           "--repo",
           "octo-org/console",
+          "--exclude-drafts",
           "--limit",
           "30",
           "--json",
@@ -880,6 +907,68 @@ describe("what the repo command says it could not read", () => {
     );
     expect(result.stdout).toContain(
       "  flake.lock: input pinned is pinned to a revision on purpose, so nothing compares",
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a Dockerfile's stages, scratch, and a digest pin are not images to compare, and a linked Dockerfile is read", async () => {
+    const root = temps.dir("upstream-sweep-stages-");
+    mkdirSync(join(root, "containers"));
+    writeFileSync(
+      join(root, "containers", "Dockerfile"),
+      [
+        "FROM ghcr.io/octo-org/base:1.2.0 AS build",
+        "FROM build AS test",
+        "FROM node:20 AS node",
+        "FROM node:22-alpine",
+        "FROM scratch",
+        "FROM ghcr.io/octo-org/runtime:2.0.0@sha256:0123456789abcdef",
+        "",
+      ].join("\n"),
+    );
+    symlinkSync(join(root, "containers", "Dockerfile"), join(root, "Dockerfile"));
+    const plan: PlannedCall[] = [
+      releases("octo-org/base", [{ tag: "1.3.0", at: "2026-12-15T00:00:00Z" }]),
+    ];
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.status).toBe(0);
+    const text = squeezed(result.stdout);
+    expect(text).toContain("image octo-org/base 1.2.0 1.3.0 minor Dockerfile");
+    expect(result.stdout).toContain(
+      "blind:\n  Dockerfile: no registry read for image node; its tags are not compared\n  Dockerfile: no registry read for image node; its tags are not compared\n  Dockerfile: ghcr.io/octo-org/runtime is pinned by digest, which no tag names, so nothing compares\n",
+    );
+    symlinkSync(join(root, "Containerfile"), join(root, "Containerfile"));
+    const looped = await run(["repo", "--root", root], plan);
+    expect(looped.status).toBe(0);
+    expect(result.stdout).not.toContain("image build");
+    expect(result.stdout).not.toContain("scratch");
+    expectConversation(result, plan);
+  });
+
+  test("a flake input of another kind is a blind line, never absent", async () => {
+    const root = temps.dir("upstream-sweep-git-input-");
+    writeFileSync(
+      join(root, "flake.lock"),
+      JSON.stringify({
+        nodes: {
+          widgets: {
+            locked: { rev: "8".repeat(40) },
+            original: { type: "git", url: "https://github.com/octo-org/widgets" },
+          },
+          root: { inputs: { widgets: "widgets" } },
+        },
+        root: "root",
+        version: 7,
+      }),
+    );
+    writeFileSync(join(root, "upstreams.yml"), "octo-org/console: 0.1.16\n");
+    const plan: PlannedCall[] = [
+      releases("octo-org/console", [{ tag: "v0.1.17", at: "2026-12-20T00:00:00Z" }]),
+    ];
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      "  flake.lock: input widgets is a git input; only github inputs compare",
     );
     expectConversation(result, plan);
   });

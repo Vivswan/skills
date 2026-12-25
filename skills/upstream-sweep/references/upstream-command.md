@@ -11,7 +11,7 @@ Our pull requests and issues closed since the window opened, in repositories the
 An item whose fix has not shipped when the owner accepts the report is marked waiting: `mark <start> --waiting owner/repo#N`, once per item.
 
 - **The next run reads each one again** whatever its window, shows it as `carried`, and the owner marks again with the ones still waiting.
-- **One that is open again** is a blind line, not a row.
+- **One that is open again** is a blind line, not a row; one that could not be read is a blind line that says to keep its key.
 - **Keys match the window without regard to case,** and a key given twice is kept once.
 - **The watermark is per state directory,** not per account: a second account runs with its own `XDG_STATE_HOME`.
 
@@ -40,7 +40,7 @@ For a merge (ours, or the first merged closing pull request of our issue, in whi
 | Reading                    | How the script read it                                                           | Means                                                                                                        |
 | -------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `released`, contains it    | GitHub's compare of the merge commit against the tag read `ahead` or `identical` | the fix is in that release                                                                                   |
-| `released`, named in notes | the compare read `diverged` and the release notes name the pull request          | a backport by cherry-pick; the fix is in that release                                                        |
+| `released`, named in notes | the compare read `diverged` and the release notes name the pull request          | a backport by cherry-pick, usually; read the linked notes, since a revert names the pull request too         |
 | `pre-release only`         | only a pre-release contains it, or a diverged pre-release names it in its notes  | carry it, unless the owner asks for `--pre-release`                                                          |
 | `unreleased`               | releases after the merge, none containing it, none naming it                     | the fix is on the base branch only; carry it                                                                 |
 | `no releases`              | the repository publishes none                                                    | the fix ships from the base branch, or from tags cut without releases; what we run is a commit               |
@@ -54,7 +54,7 @@ The compare is read for the first ten releases after the merge, stable ones firs
 
 - **Code search** over the account's own repositories for `owner/repo#12`, up to twenty files per item; a page at twenty is a blind line, since more may name it. Code search allows ten requests a minute; once it throttles, the remaining items are not searched and the report says from which item.
 - **Local trace** over each `--trace` directory, for `owner/repo#12`, the issue or pull URL, and `issue 12` beside the repository's name on one line. Lockfiles and changelogs are not read, nor is anything under `.git`, `node_modules`, `.build`, `.worktrees`, `dist`, `target`, or `.venv`.
-- **A symlink is followed only into the tree,** never into a skipped directory or file, and each file is read once. With no `--trace`, the column reads `local -`, never a zero.
+- **A symlink is followed only into the tree,** never into a skipped directory or file, and each file is read once. A file over a megabyte, or a line over two thousand characters, is generated text and is not read. With no `--trace`, the column reads `local -`, never a zero.
 - **What a trace means:** the line is the workaround, the doc line, or the pin that the item's reading now retires or holds. The action names the file and line.
 
 ## The Forks

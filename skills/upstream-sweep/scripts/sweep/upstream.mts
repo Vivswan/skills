@@ -149,7 +149,9 @@ function carriedItems(
     const url = stringField(record, "html_url");
     const closedAt = stringField(record, "closed_at");
     if (record === undefined || url === null) {
-      blind.push(`${key}, carried from the watermark, could not be read (${failureOf(reply)})`);
+      blind.push(
+        `${key}, carried from the watermark, could not be read (${failureOf(reply)}); keep it in --waiting`,
+      );
       continue;
     }
     if (record.state !== "closed" || closedAt === null) {

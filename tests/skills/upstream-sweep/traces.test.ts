@@ -71,6 +71,14 @@ describe("the forms one item is named in", () => {
     ["issue 12 of some other project", false],
     ["#12 alone names nothing", false],
     ["octo-org/gadgets#12 is another repository", false],
+    ["other-octo-org/widgets#12 is another owner's", false],
+    ["other-org/widgets issue 12 is another owner's", false],
+    ["https://github.com/other-octo-org/widgets/pull/12 too", false],
+    ["https://github.com/a/octo-org/widgets/issues/12 is a path, not the item", false],
+    ["https://enterprise.github.com/octo-org/widgets/issues/12 is another host", false],
+    ["octo-org/widgets issue 12 names it by its own slug", true],
+    ["fixed in widgets. issue 12 is the one", true],
+    ["src/widgets.ts handles issue 12 of ours", false],
   ])("%s -> %s", (line, expected) => {
     expect(matches(line)).toBe(expected);
   });

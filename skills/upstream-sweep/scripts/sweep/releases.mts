@@ -57,10 +57,10 @@ type Reading =
 type ReleaseScope = "stable" | "all";
 
 /**
- * The repository's recent releases in one scope, drafts dropped, oldest first; undefined when the
- * list failed. Stable releases are read on their own page, so a run of nightlies cannot push the
- * stable release that holds a fix off the end. A release whose tag spells a pre-release counts as
- * one whatever GitHub's flag says.
+ * The repository's recent releases in one scope, drafts left out before the page is cut, oldest
+ * first; undefined when the list failed. Stable releases are read on their own page, so a run of
+ * nightlies cannot push the stable release that holds a fix off the end. A release whose tag
+ * spells a pre-release counts as one whatever GitHub's flag says.
  */
 export function releasesOf(gh: Gh, repo: string, scope: ReleaseScope): Release[] | undefined {
   const reply = gh([
@@ -69,6 +69,7 @@ export function releasesOf(gh: Gh, repo: string, scope: ReleaseScope): Release[]
     "--repo",
     repo,
     ...(scope === "stable" ? ["--exclude-pre-releases"] : []),
+    "--exclude-drafts",
     "--limit",
     String(RELEASES_READ),
     "--json",

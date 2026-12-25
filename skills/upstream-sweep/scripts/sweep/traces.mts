@@ -33,9 +33,9 @@ const ITEM_HINT = /#\d|github\.com\//;
 /** An upstream as `owner/repo`, inside a larger pattern. */
 const SLUG = "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+";
 
-/** `owner/repo#12`, or `github.com/owner/repo/issues/12` or `/pull/12`. */
+/** `owner/repo#12`, or `github.com/owner/repo/issues/12` or `/pull/12`, on github.com itself and not a host that ends so. */
 const ANY_ITEM = new RegExp(
-  `(?<![\\w/])(${SLUG})#(\\d+)\\b|github\\.com/(${SLUG})/(?:issues|pull)/(\\d+)\\b`,
+  `(?<![\\w/.-])(${SLUG})#(\\d+)\\b|(?<![\\w.-])github\\.com/(${SLUG})/(?:issues|pull)/(\\d+)\\b`,
   "g",
 );
 
@@ -65,11 +65,12 @@ export function itemMatcher(item: Pick<Item, "repo" | "number">): (line: string)
   const number = String(item.number);
   const slug = escapeRegExp(item.repo);
   const slugForms = new RegExp(
-    `(?<![\\w/])${slug}#${number}\\b|(?<![\\w.])${slug}/(?:issues|pull)/${number}\\b`,
+    `(?<![\\w/.-])${slug}#${number}\\b|(?<![\\w.-])github\\.com/${slug}/(?:issues|pull)/${number}\\b`,
     "i",
   );
   const wordForm = new RegExp(`\\b(?:issue|pr|pull request)\\s*#?${number}\\b`, "i");
-  const name = new RegExp(`\\b${escapeRegExp(item.repo.split("/")[1] ?? item.repo)}\\b`, "i");
+  const repoName = escapeRegExp(item.repo.split("/")[1] ?? item.repo);
+  const name = new RegExp(`(?<![\\w/.-])(?:${slug}|${repoName})(?![\\w/-]|\\.\\w)`, "i");
   return (line) => {
     if (line.length > MAX_LINE_CHARS || !line.includes(number)) return false;
     if (slugForms.test(line)) return true;

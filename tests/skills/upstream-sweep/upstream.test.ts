@@ -141,7 +141,16 @@ function releaseRows(rows: readonly ReleaseRow[]): string {
 
 /** The stable release list, which gh serves with `--exclude-pre-releases`: the rows not marked pre. */
 function releases(repo: string, rows: readonly ReleaseRow[]): PlannedCall {
-  const args = ["release", "list", "--repo", repo, "--exclude-pre-releases", "--limit", "30"];
+  const args = [
+    "release",
+    "list",
+    "--repo",
+    repo,
+    "--exclude-pre-releases",
+    "--exclude-drafts",
+    "--limit",
+    "30",
+  ];
   return {
     args: [...args, "--json", RELEASE_FIELDS],
     stdout: releaseRows(rows.filter((row) => row.pre !== true)),
@@ -151,7 +160,17 @@ function releases(repo: string, rows: readonly ReleaseRow[]): PlannedCall {
 /** The whole release list, read only once no stable release answered. */
 function preReleases(repo: string, rows: readonly ReleaseRow[]): PlannedCall {
   return {
-    args: ["release", "list", "--repo", repo, "--limit", "30", "--json", RELEASE_FIELDS],
+    args: [
+      "release",
+      "list",
+      "--repo",
+      repo,
+      "--exclude-drafts",
+      "--limit",
+      "30",
+      "--json",
+      RELEASE_FIELDS,
+    ],
     stdout: releaseRows(rows),
   };
 }
@@ -1091,7 +1110,17 @@ describe("where a merge ships", () => {
         stderr: "gh: Internal Server Error (HTTP 500)\n",
       },
       {
-        args: ["release", "list", "--repo", WIDGETS, "--limit", "30", "--json", RELEASE_FIELDS],
+        args: [
+          "release",
+          "list",
+          "--repo",
+          WIDGETS,
+          "--exclude-drafts",
+          "--limit",
+          "30",
+          "--json",
+          RELEASE_FIELDS,
+        ],
         status: 1,
         stderr: "gh: Internal Server Error (HTTP 500)\n",
       },
@@ -1138,7 +1167,17 @@ describe("where a merge ships", () => {
       releases(WIDGETS, tags),
       ...tags.map((row) => compare(WIDGETS, SHA12, row.tag, "behind")),
       {
-        args: ["release", "list", "--repo", WIDGETS, "--limit", "30", "--json", RELEASE_FIELDS],
+        args: [
+          "release",
+          "list",
+          "--repo",
+          WIDGETS,
+          "--exclude-drafts",
+          "--limit",
+          "30",
+          "--json",
+          RELEASE_FIELDS,
+        ],
         status: 1,
         stderr: "gh: Internal Server Error (HTTP 500)\n",
       },
@@ -1164,7 +1203,17 @@ describe("where a merge ships", () => {
       releases(WIDGETS, [...tags, spelled]),
       ...tags.slice(0, 10).map((row) => compare(WIDGETS, SHA12, row.tag, "behind")),
       {
-        args: ["release", "list", "--repo", WIDGETS, "--limit", "30", "--json", RELEASE_FIELDS],
+        args: [
+          "release",
+          "list",
+          "--repo",
+          WIDGETS,
+          "--exclude-drafts",
+          "--limit",
+          "30",
+          "--json",
+          RELEASE_FIELDS,
+        ],
         status: 1,
         stderr: "gh: Internal Server Error (HTTP 500)\n",
       },
@@ -1541,7 +1590,7 @@ describe("the waiting list", () => {
     const result = run(["upstream"], plan, { XDG_STATE_HOME: state });
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
-      `blind:\n  ${LAMPS}#3, carried from the watermark, could not be read (gh: Not Found (HTTP 404))`,
+      `blind:\n  ${LAMPS}#3, carried from the watermark, could not be read (gh: Not Found (HTTP 404)); keep it in --waiting`,
     );
     expectConversation(result, plan);
   });

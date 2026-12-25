@@ -6,7 +6,7 @@
 // never an empty table.
 
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { type Dirent, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   arrayOf,
@@ -33,9 +33,12 @@ const ENGINES: Readonly<Record<string, string>> = {
 /** Files whose `FROM` or `image:` lines pin a container image. */
 const IMAGE_FILES = /^(Dockerfile|Containerfile)(\..*)?$|^(docker-)?compose.*\.ya?ml$|\.container$/;
 
-/** `FROM [--flag]... registry/owner/repo:tag` in a Dockerfile, `image: registry/owner/repo:tag` in a compose or quadlet file. */
+/** `FROM [--flag]... registry/owner/repo:tag[@digest] [AS stage]` in a Dockerfile, `image: ...` in a compose or quadlet file. */
 const IMAGE_LINE =
-  /^\s*(?:from(?:\s+--\S+)*\s+|image\s*[:=]\s*)["']?([^\s"'@:]+)(?::([^\s"'@]+))?/i;
+  /^\s*(?:from(?:\s+--\S+)*\s+|image\s*[:=]\s*)["']?([^\s"'@:]+)(?::([^\s"'@]+))?(@[^\s"']+)?(?:\s+as\s+(\S+))?/i;
+
+/** The Dockerfile base that names no image; a stage of the same file, named bare, is the other. */
+const NO_IMAGE_BASE = "scratch";
 
 /** An image on GitHub's registry at `owner/repo` exactly, whose repository publishes the releases to compare. */
 const GHCR_IMAGE = /^ghcr\.io\/([^/]+\/[^/]+)$/;
@@ -364,10 +367,14 @@ function pythonPins(root: string, blind: string[]): Pin[] {
   return [...pins, ...uvPins(declared, uvLockVersions(lock), blind)];
 }
 
-/** One flake.lock node as a pin: a GitHub input at its locked commit, with the branch it follows; one pinned to a revision is a blind line. */
+/** One flake.lock node as a pin: a GitHub input at its locked commit, with the branch it follows; another kind, or one pinned to a revision, is a blind line. */
 function flakePin(name: string, node: unknown, blind: string[]): Pin | undefined {
   const original = recordIn(node, "original");
-  if (original.type !== "github") return undefined;
+  if (original.type !== "github") {
+    const kind = typeof original.type === "string" ? original.type : "unknown";
+    blind.push(`flake.lock: input ${name} is a ${kind} input; only github inputs compare`);
+    return undefined;
+  }
 
   const owner = stringField(original, "owner");
   const repo = stringField(original, "repo");
@@ -433,18 +440,33 @@ function flakePins(root: string, blind: string[]): Pin[] {
   return pins;
 }
 
-/** One `FROM` or `image:` line as a pin; an image off GitHub's registry, or with no tag, is a blind line. */
-function imagePin(file: string, line: string, blind: string[]): Pin | undefined {
+/** One `FROM` or `image:` line as a pin; an image off GitHub's registry, with no tag, or by digest, is a blind line. */
+function imagePin(
+  file: string,
+  line: string,
+  stages: Set<string>,
+  blind: string[],
+): Pin | undefined {
   const match = IMAGE_LINE.exec(line);
   if (match === null) return undefined;
 
-  const [, image = "", tag] = match;
+  const [, image = "", tag, digest, stage] = match;
+  const base = image.toLowerCase();
+  const bare = tag === undefined && digest === undefined;
+  const named = bare && (base === NO_IMAGE_BASE || stages.has(base));
+  if (stage !== undefined) stages.add(stage.toLowerCase());
+  if (named) return undefined;
+
   const ghcr = GHCR_IMAGE.exec(image)?.[1];
   if (ghcr === undefined) {
     const why = image.startsWith("ghcr.io/")
       ? `${image} is deeper than ghcr.io/owner/repo, so which repository releases it is not known`
       : `no registry read for image ${image}; its tags are not compared`;
     blind.push(`${file}: ${why}`);
+    return undefined;
+  }
+  if (digest !== undefined) {
+    blind.push(`${file}: ${image} is pinned by digest, which no tag names, so nothing compares`);
     return undefined;
   }
   if (tag === undefined || tag === "latest") {
@@ -454,17 +476,29 @@ function imagePin(file: string, line: string, blind: string[]): Pin | undefined 
   return { kind: "image", upstream: ghcr, pinned: tag, where: file };
 }
 
-/** Container images pinned by tag in the Dockerfiles and compose files at the root. */
+/** What a root entry named like an image file is, a link followed: a file, or nothing (a directory, a dangling or looping link). */
+function imageFileKind(root: string, entry: Dirent): "file" | "none" {
+  if (!entry.isSymbolicLink()) return entry.isFile() ? "file" : "none";
+  try {
+    return statSync(join(root, entry.name)).isFile() ? "file" : "none";
+  } catch {
+    return "none";
+  }
+}
+
+/** Container images pinned by tag in the Dockerfiles and compose files at the root, a linked file followed. */
 function imagePins(root: string, blind: string[]): Pin[] {
   const pins: Pin[] = [];
   const entries = readdirSync(root, { withFileTypes: true }).sort((a, b) =>
     a.name.localeCompare(b.name),
   );
   for (const entry of entries) {
-    if (!entry.isFile() || !IMAGE_FILES.test(entry.name)) continue;
+    if (!IMAGE_FILES.test(entry.name)) continue;
+    if (imageFileKind(root, entry) !== "file") continue;
 
+    const stages = new Set<string>();
     for (const line of (readText(root, entry.name) ?? "").split("\n")) {
-      const pin = imagePin(entry.name, line, blind);
+      const pin = imagePin(entry.name, line, stages, blind);
       if (pin !== undefined) pins.push(pin);
     }
   }

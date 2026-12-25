@@ -9,6 +9,9 @@ import type { Gap } from "./records.mts";
 /** The first version-shaped token: digits and dots, then whatever marker follows up to a space or comma. */
 const VERSION_TOKEN = /(\d+(?:\.\d+)*)([^\s,|]*)/;
 
+/** A calendar tag with dashes, `2026-12-24`, whose day and month are segments, not a marker; read only where the version itself starts. */
+const DATE_TOKEN = /(\d{4}-\d{2}-\d{2})([^\s,|]*)/;
+
 /** A range's lower bound, `>=3.12` or `^1.104.0`, read before any other token whatever the clause order. */
 const LOWER_BOUND = /(?:>=|>|~=|\^|~)\s*(\d+(?:\.\d+)*)([^\s,|]*)/;
 
@@ -38,10 +41,13 @@ interface Marker {
 
 /** The numbers, pre-release flag, and marker of a version string, or undefined when it holds no digits. */
 export function versionOf(text: string): Version | undefined {
-  const match = LOWER_BOUND.exec(text) ?? VERSION_TOKEN.exec(text);
+  const plain = VERSION_TOKEN.exec(text);
+  const dated = DATE_TOKEN.exec(text);
+  const calendar = dated !== null && plain !== null && dated.index === plain.index ? dated : null;
+  const match = LOWER_BOUND.exec(text) ?? calendar ?? plain;
   if (match === null) return undefined;
 
-  const numbers = (match[1] ?? "").split(".").map(Number);
+  const numbers = (match[1] ?? "").split(/[.-]/).map(Number);
   const marker = (match[2] ?? "").toLowerCase();
   return { numbers, preRelease: PRE_RELEASE.test(marker), marker };
 }
