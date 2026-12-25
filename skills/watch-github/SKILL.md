@@ -32,7 +32,7 @@ The session goes back to work. Minutes later the gate finishes, and this arrives
 ```text
 <cross-session-message from="uds:/run/user/1000/session-events/4242.github-events.sock"
   from-name="github-events" from-mode="bypass">
-PR owner/repo#12: CI green on 1a2b3c4d5e6f: 3 workflows
+PR owner/repo#12: CI green on 1a2b3c4: 3 workflows
 https://github.com/owner/repo/pull/12/checks
 automated notice from github-events; no reply needed
 </cross-session-message>
@@ -61,12 +61,16 @@ bun "<skill-dir>/scripts/github-events.mts" watch owner/repo:main --expect-workf
 
 Issues and security alerts are future target forms of this source, never new commands or skills.
 
-`--expect-workflow <name>`, repeatable, names a gate: a workflow that registers a run of its own on the target's head. `watch` refuses a gate no recent head ran, and the refusal, one line wrapped here, lists the names to pick from:
+`--expect-workflow <name>`, repeatable, names a gate: a workflow that registers a run of its own on the target's head. `watch` refuses a gate no recent head ran, and the refusal lists the names to pick from, above the command forms:
 
 ```text
 $ bun "<skill-dir>/scripts/github-events.mts" watch owner/repo#12 --expect-workflow Checks
---expect-workflow Checks: no run on the head of owner/repo#12, nor on the heads of the
-repository's 10 most recently updated pull requests; workflows that ran there: CI, PR Title
+usage: no run of Checks on the head of owner/repo#12
+  nor on the heads of the repository's 10 most recently updated pull requests
+  workflows that ran there: CI, PR Title
+  github-events.mts <command> [options]
+  ...
+next: pass a workflow that ran there
 ```
 
 Spell a gate as the refusal lists it, case included. A workflow file's `name:` is not enough: a workflow that runs only when another calls it (`on: workflow_call`) has a name and never a run of its own.
@@ -89,7 +93,7 @@ A PR's first sighting:
 
 Each message holds one poll's events, each with a URL, and the closing line `automated notice from github-events; no reply needed`. Never reply to it.
 
-Every text is structure: who, where, how many, which state, which SHA. Nothing a comment, a review, or a build log said is in a message. The URL is where to read it.
+Every text is structure: who, where, how many, which state, which SHA. Nothing a comment, a review, or a build log said is in a message. The URL is where to read it. A text is one line, with a list under it indented: the failed jobs of a red, the bystanders of a green.
 
 The lines below are a pull request's. A branch target's lines open with `branch owner/repo:main:` instead.
 
@@ -107,7 +111,7 @@ PR owner/repo#12: 2 new comments by octocat at src/x.ts:41, src/y.ts:7
 **`review`**
 
 ```text
-PR owner/repo#12: review by octocat (CHANGES_REQUESTED), 3 comments
+PR owner/repo#12: review by octocat, changes requested, 3 comments
 ```
 
 - **URL:** the review's.
@@ -119,20 +123,22 @@ PR owner/repo#12: review by octocat (CHANGES_REQUESTED), 3 comments
 **`ci`**
 
 ```text
-PR owner/repo#12: CI green on 1a2b3c4d5e6f: 3 workflows
-PR owner/repo#12: CI green on 1a2b3c4d5e6f: 3 workflows; other checks red: nightly
-PR owner/repo#12: CI red on 1a2b3c4d5e6f: checks / check / Run tests
+PR owner/repo#12: CI green on 1a2b3c4: 3 workflows
+PR owner/repo#12: CI green on 1a2b3c4: 3 workflows
+  other checks red: nightly
+PR owner/repo#12: CI red on 1a2b3c4
+  checks / check / Run tests
 ```
 
 - **URL:** the checks page on green, the failed run's on red.
-- **Green:** carry on. The `; other checks red:` tail comes when a workflow outside the named gates failed.
-- **Red:** `gh run view <id> --log-failed` for the excerpt, fix, push, and the next verdict arrives on its own.
+- **Green:** carry on. The `other checks red:` line comes when a workflow outside the named gates failed.
+- **Red:** `gh run view <id> --log-failed` on the run URL's id for the excerpt, fix, push, and the next verdict arrives on its own. A red reading `a check outside Actions` links the checks page instead: open it.
 - **The verdict** follows The CI rules, below.
 
 **`head`**
 
 ```text
-PR owner/repo#12: head moved to 1a2b3c4d5e6f; last commit by octocat
+PR owner/repo#12: head moved to 1a2b3c4, last commit by octocat
 ```
 
 - **Said:** on every move, your own pushes included. The name is the commit's author, not who pushed.
@@ -144,11 +150,10 @@ PR owner/repo#12: head moved to 1a2b3c4d5e6f; last commit by octocat
 PR owner/repo#12: label added: merge-when-green
 PR owner/repo#12: labels added: approved, merge-when-green
 PR owner/repo#12: label removed: needs-rebase
-PR owner/repo#12: labels added: approved, merge-when-green; label removed: needs-rebase
 ```
 
 - **URL:** the PR's.
-- **Said:** several in one poll share the line, and an add and a remove in one poll share the line, `;` between.
+- **Said:** several moved the same way in one poll share the line. An add and a remove in one poll are two lines.
 - **Do:** a label that names you or a gate: act on it. Any other is information.
 
 **`draft`**
@@ -165,7 +170,7 @@ PR owner/repo#12: back to draft
 **`automerge`**
 
 ```text
-PR owner/repo#12: auto-merge enabled (squash) by octocat
+PR owner/repo#12: auto-merge enabled by octocat, method squash
 PR owner/repo#12: auto-merge disabled
 ```
 
@@ -178,7 +183,7 @@ PR owner/repo#12: auto-merge disabled
 **`conflict`**
 
 ```text
-PR owner/repo#12: conflicts with main; rebase needed
+PR owner/repo#12: conflicts with main, rebase needed
 PR owner/repo#12: conflicts resolved
 ```
 
@@ -218,10 +223,10 @@ PR owner/repo#12: closed without merging
   - **Red, with gates named:** any named gate's latest run failed or cancelled with no newer run.
   - **Red, with no gate:** the rollup `FAILURE` or `ERROR`.
 - **What the line carries:**
-  - **Bystanders:** with gates named, a failed run outside them is listed after `; other checks red:`. A bystander turning red later is a new `ci` event, since the `/pr-landing-discipline` skill's green counts every check.
-  - **The red line** names up to 50 failed jobs per suite, each as workflow, job, and first failed step, and any gate with no run after `; no run of`.
+  - **Bystanders:** with gates named, a failed run outside them is listed on the `other checks red:` line under the green. A bystander turning red later is a new `ci` event, since the `/pr-landing-discipline` skill's green counts every check.
+  - **The red** lists up to 50 failed jobs per suite, one line each as workflow, job, and first failed step, and any gate with no run as a `no run of` line.
 - **A gate with no run** is pending while the rollup is pending.
-  - **One `trouble` event** once the rollup settled without it, or after two polls on a head with no checks at all.
+  - **One `trouble` event** once the rollup settled without it, or after two polls on a head with no checks at all. When another named gate failed, it is a `no run of` line under that red instead.
   - **The cause** is a workflow that runs on other heads and not on this one, or a gate taken as given (Targets).
 - **No checks and no gate** is no CI, not pending.
   - **Nothing is said,** and the head idles until a rollup appears.
@@ -292,14 +297,15 @@ On a branch target's line, `branch` stands in place of `pr`.
 - **Means:** no daemon for this session.
 - **Do:** run the printed command as a background task, then `watch` again.
 
-**Every command exits 2 saying `install it beside this skill`**
+**Every command exits 2 saying the session-events skill is not installed**
 
 ```text
-the session-events skill is not installed beside this one; install it beside this skill: npx skills add Vivswan/skills -g --skill session-events
+broken: the session-events skill is not installed beside this one
+next: npx skills add Vivswan/skills -g --skill session-events
 ```
 
 - **Means:** the `/session-events` skill is not installed beside this one.
-- **Do:** run the install the line names, then the command again.
+- **Do:** run the install the `next:` line names, then the command again.
 
 **The daemon stops on its own about two hours in, the session still running**
 
@@ -314,8 +320,8 @@ the session-events skill is not installed beside this one; install it beside thi
 **A `trouble` event: CI settled with no run of a gate**
 
 ```text
-PR owner/repo#12: CI settled on 1a2b3c4d5e6f with no run of checks; check the workflow name
-PR owner/repo#12: no checks on 1a2b3c4d5e6f after 2 polls, so no run of checks; check the workflow name
+PR owner/repo#12: CI settled on 1a2b3c4 with no run of checks, check the workflow name
+PR owner/repo#12: no checks on 1a2b3c4 after 2 polls and no run of checks, check the workflow name
 ```
 
 - **Means:** the gate ran on other heads and not on this one, or was taken as given. The second line is a head with no checks at all after two polls.
@@ -324,7 +330,7 @@ PR owner/repo#12: no checks on 1a2b3c4d5e6f after 2 polls, so no run of checks; 
 **A `trouble` event: not readable**
 
 ```text
-PR owner/repo#12 is not readable; unwatch it or check access
+PR owner/repo#12 is not readable, check access or unwatch it
 ```
 
 - **Means:** the PR or branch answers null: deleted, renamed, or no access.
@@ -333,25 +339,25 @@ PR owner/repo#12 is not readable; unwatch it or check access
 **A `trouble` event: 3 reads failed**
 
 ```text
-PR owner/repo#12: 3 reads failed; read the daemon log
+PR owner/repo#12: 3 reads failed in a row, see the daemon log
 ```
 
 - **Means:** this one target's detail or paged suites read failed three polls in a row while the repository read kept answering.
 - **Do:** read the daemon log. The target is retried every poll, and the counter resets on a success.
 
-**A `trouble` event: more activity than one read follows**
+**A `trouble` event: more new activity than one read returns**
 
 ```text
-PR owner/repo#12: more activity than one read follows; open the PR
+PR owner/repo#12: more new activity than one read returns, open the PR
 ```
 
 - **Means:** one stream of the detail read, the issue comments, the reviews, or one thread, paged back ten pages without meeting an activity it had already seen, and stopped there.
   - **Older activity in that stream** is not reported, and the daemon log names the stream.
 - **Do:** open the PR and check that stream for activity the read may have missed.
 
-**A red line with workflow names only**
+**A red with workflow names only**
 
-- **Means:** the failed-jobs read failed. The verdict stands.
+- **Means:** the failed-jobs read failed, or returned no job row for that run. The verdict stands.
 - **Do:** `gh run view <id> --log-failed` on the run URL's id.
 
 **`gh` missing**

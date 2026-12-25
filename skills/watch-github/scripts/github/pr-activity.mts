@@ -128,7 +128,7 @@ function connectionOf(value: unknown, what: string): Connection {
 function pullRequestOf(body: unknown): unknown {
   const pr = get(get(get(body, "data"), "repository"), "pullRequest");
   if (pr === null || pr === undefined) {
-    throw new GhError("GraphQL response has no pullRequest (wrong repo or PR number?)");
+    throw new GhError("GraphQL response has no pullRequest, check the repo or PR number");
   }
   return pr;
 }
@@ -282,7 +282,7 @@ class DetailReader {
       if (!page.hasPreviousPage) return [...page.nodes, ...newer];
       if (pages === MAX_BACK_PAGES) {
         this.gaps.push(
-          `${what}: more than ${MAX_BACK_PAGES} pages since the last one reported; the older ones are not reported`,
+          `${what}: more than ${MAX_BACK_PAGES} pages since the last activity reported, the older ones are not reported`,
         );
         return [...page.nodes, ...newer];
       }

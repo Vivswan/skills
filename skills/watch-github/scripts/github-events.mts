@@ -35,23 +35,27 @@ try {
   base = await import("../../session-events/scripts/session-events.mts");
 } catch {
   console.error(
-    `the session-events skill is not installed beside this one; install it beside this skill: ${INSTALL}`,
+    `broken: the session-events skill is not installed beside this one\nnext: ${INSTALL}`,
   );
   process.exit(2);
 }
 const { runEvents, UsageError } = base;
 
-function recentWorkflows(target: Target): { ran: string[] | null; where: string } {
+// `where` completes "no run of <gate> on ..." in the usage block; a further line is its own detail.
+function recentWorkflows(target: Target): { ran: string[] | null; where: [string, ...string[]] } {
   if (target.form === "pr") {
     return {
       ran: readPrHeadWorkflows(target.repo, target.number),
-      where: `the head of ${target.repo}#${target.number}, nor on the heads of the repository's ${RECENT_HEADS} most recently updated pull requests`,
+      where: [
+        `the head of ${target.repo}#${target.number}`,
+        `nor on the heads of the repository's ${RECENT_HEADS} most recently updated pull requests`,
+      ],
     };
   }
 
   return {
     ran: readBranchWorkflows(target.repo, target.branch),
-    where: `the last ${RECENT_HEADS} commits of ${target.repo}:${target.branch}`,
+    where: [`the last ${RECENT_HEADS} commits of ${target.repo}:${target.branch}`],
   };
 }
 
@@ -68,8 +72,14 @@ function refuseUnrunGates(target: Target): void {
   const unrun = target.gates.filter((gate) => !ran.includes(gate));
   if (unrun.length === 0) return;
 
+  const [head, ...rest] = where;
   throw new UsageError(
-    `--expect-workflow ${unrun.join(", ")}: no run on ${where}; workflows that ran there: ${ran.join(", ")}`,
+    [
+      `no run of ${unrun.join(", ")} on ${head}`,
+      ...rest,
+      `workflows that ran there: ${ran.join(", ")}`,
+    ].join("\n"),
+    "pass a workflow that ran there",
   );
 }
 
@@ -124,7 +134,7 @@ function readAll(targets: Record<string, Target>): Map<string, RepoReply> {
 }
 
 function readFailuresEvent(target: Target): EventInput {
-  const why = `${READ_FAILURES} reads failed; read the daemon log`;
+  const why = `${READ_FAILURES} reads failed in a row, see the daemon log`;
   if (target.form === "pr") {
     return {
       repo: target.repo,
@@ -182,10 +192,12 @@ runEvents<Target>({
   interval: 60,
   idleInterval: 300,
   usage: [
-    "targets: <owner/repo>#<n> for a pull request, <owner/repo>:<branch> for a branch tip",
-    "--expect-workflow <name> names a workflow whose run must appear on the head before CI reads green; repeatable;",
-    "  watch refuses a name no recent head of the target ran, and lists the workflows that ran there",
-    `the session-events skill must be installed beside this one; without it every command exits 2 naming the install: ${INSTALL}`,
+    "  --expect-workflow <name>",
+    "                     watch: a workflow whose run must pass on the head for CI to read green",
+    "                     repeatable, refused if a complete, nonempty list of recent workflows lacks it",
+    "target: <owner/repo>#<n> for a pull request",
+    "        <owner/repo>:<branch> for a branch tip",
+    "needs:  the session-events skill beside this one, else every command exits 2 naming the install",
   ],
   parseTarget,
   poll,

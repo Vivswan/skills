@@ -90,7 +90,7 @@ export function processBranch(
       ...fields,
       sha: null,
       kind: "trouble",
-      text: `${label} is not readable; unwatch it or check access`,
+      text: `${label} is not readable, check access or unwatch it`,
       url: `https://github.com/${target.repo}/tree/${target.branch}`,
     });
   }
@@ -106,7 +106,7 @@ export function processBranch(
       ...fields,
       sha,
       kind: "head",
-      text: `${label}: head moved to ${sha.slice(0, 12)}; last commit by ${tip.author ?? "an unknown author"}`,
+      text: `${label}: head moved to ${sha.slice(0, 7)}, last commit by ${tip.author ?? "an unknown author"}`,
       url: commitUrl,
     });
   }

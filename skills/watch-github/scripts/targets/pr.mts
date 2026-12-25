@@ -87,9 +87,13 @@ export function describeActivities(label: string, activities: Activity[]): Event
     if (!review.hasBody && review.reviewState === "COMMENTED" && inline.length === 0) continue;
     for (const comment of inline) headlined.add(comment.id);
     const count = inline.length === 0 ? "" : `, ${plural(inline.length, "comment")}`;
+    const state =
+      review.reviewState === undefined
+        ? ""
+        : `, ${review.reviewState.toLowerCase().replaceAll("_", " ")}`;
     events.push({
       kind: "review",
-      text: `${label}: review by ${review.author} (${review.reviewState})${count}`,
+      text: `${label}: review by ${review.author}${state}${count}`,
       url: review.url,
     });
   }
@@ -107,20 +111,19 @@ export function describeActivities(label: string, activities: Activity[]): Event
   return events;
 }
 
-/** The label set's moves since the last poll on one line, `labels added: a, b; label removed: x`; null when it stands. */
-export function describeLabels(previous: string[], current: string[]): string | null {
+/** The label set's moves since the last poll, one line per direction, `labels added: a, b` and `label removed: x`; empty when it stands. */
+export function describeLabels(previous: string[], current: string[]): string[] {
   const before = new Set(previous);
   const after = new Set(current);
   const moves: [string[], string][] = [
     [current.filter((name) => !before.has(name)), "added"],
     [[...before].filter((name) => !after.has(name)), "removed"],
   ];
-  const parts = moves
+  return moves
     .filter(([names]) => names.length > 0)
     .map(
       ([names, verb]) => `${names.length === 1 ? "label" : "labels"} ${verb}: ${names.join(", ")}`,
     );
-  return parts.length === 0 ? null : parts.join("; ");
 }
 
 /** The draft state's move since the last poll; null when it stands. */
@@ -140,7 +143,7 @@ export function describeAutoMerge(
 ): string | null {
   if (current === null) return previous === null ? null : "auto-merge disabled";
   if (previous?.method === current.method && previous.by === current.by) return null;
-  return `auto-merge enabled (${current.method.toLowerCase()}) by ${current.by}`;
+  return `auto-merge enabled by ${current.by}, method ${current.method.toLowerCase()}`;
 }
 
 // A merged or closed row ends the watch before any other read: a detail read that keeps failing
@@ -189,7 +192,7 @@ function pollActivity(
     io.log(`${label}: ${gap}`);
     events.push({
       kind: "trouble",
-      text: `${label}: more activity than one read follows; open the PR`,
+      text: `${label}: more new activity than one read returns, open the PR`,
       url: row.url,
     });
   }
@@ -208,7 +211,7 @@ function judgeConflict(
   if (line === "told" && (headMoved || baseMoved)) line = "told-before-move";
 
   if (row.mergeable === "CONFLICTING" && line !== "told") {
-    return { line: "told", said: `conflicts with ${row.baseRefName}; rebase needed` };
+    return { line: "told", said: `conflicts with ${row.baseRefName}, rebase needed` };
   }
 
   if (row.mergeable === "MERGEABLE" && line !== null) {
@@ -230,7 +233,7 @@ export function processPr(
       pr: target.number,
       sha: null,
       kind: "trouble",
-      text: `${label} is not readable; unwatch it or check access`,
+      text: `${label} is not readable, check access or unwatch it`,
       url: `https://github.com/${target.repo}/pull/${target.number}`,
     });
   }
@@ -248,14 +251,14 @@ export function processPr(
     events.push({
       ...fields,
       kind: "head",
-      text: `${label}: head moved to ${row.headRefOid.slice(0, 12)}; last commit by ${row.headAuthor ?? "an unknown author"}`,
+      text: `${label}: head moved to ${row.headRefOid.slice(0, 7)}, last commit by ${row.headAuthor ?? "an unknown author"}`,
       url: `https://github.com/${target.repo}/pull/${target.number}/commits/${row.headRefOid}`,
     });
   }
   if (previous !== null) {
-    const labelMoves = describeLabels(previous.row.labels, row.labels);
-    if (labelMoves !== null)
-      events.push({ ...fields, kind: "label", text: `${label}: ${labelMoves}`, url: row.url });
+    for (const move of describeLabels(previous.row.labels, row.labels)) {
+      events.push({ ...fields, kind: "label", text: `${label}: ${move}`, url: row.url });
+    }
     const draft = describeDraft(previous.row.isDraft, row.isDraft);
     if (draft !== null)
       events.push({ ...fields, kind: "draft", text: `${label}: ${draft}`, url: row.url });

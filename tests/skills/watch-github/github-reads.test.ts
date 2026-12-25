@@ -583,7 +583,7 @@ describe("discoverRuns", () => {
     }
     const s = scenario(fixtures);
     expect(() => discoverRuns("octocat/repo", "deadbeef")).toThrow(
-      "kept changing across 5 multi-page reads; refusing to judge a partial snapshot",
+      "kept changing across 5 multi-page reads, a partial snapshot is not judged",
     );
     expect(s.calls()).toHaveLength(10);
     expect(s.violations()).toBe("");
@@ -596,7 +596,7 @@ describe("discoverRuns", () => {
     }
     const s = scenario(fixtures);
     expect(() => discoverRuns("octocat/repo", "deadbeef")).toThrow(
-      "span more than 10 pages of 100; refusing to judge a partial snapshot",
+      "span more than 10 pages of 100, a partial snapshot is not judged",
     );
     expect(s.calls()).toHaveLength(10);
     expect(s.violations()).toBe("");
@@ -850,7 +850,7 @@ describe("describeVerdict", () => {
     expect(said).toEqual({
       kind: "ci",
       state: "green",
-      text: "PR octocat/repo#7: CI green on deadbeefdead: 3 workflows; other checks red: claude-review",
+      text: "PR octocat/repo#7: CI green on deadbee: 3 workflows\n  other checks red: claude-review",
       url: "https://github.com/octocat/repo/pull/7/checks",
     });
   });
@@ -891,7 +891,7 @@ describe("describeVerdict", () => {
       () => {},
     );
     expect(said?.text).toBe(
-      "PR octocat/repo#7: CI red on deadbeefdead: checks / check / Run tests, cleanup",
+      "PR octocat/repo#7: CI red on deadbee\n  checks / check / Run tests\n  cleanup",
     );
     // Two workflow files named alike: the run with no job row is told from the other by suite.
     const twin = run({ id: 2, conclusion: "stale", name: "checks", wf: 102 });
@@ -907,8 +907,37 @@ describe("describeVerdict", () => {
       () => {},
     );
     expect(alike?.text).toBe(
-      "PR octocat/repo#7: CI red on deadbeefdead: checks / check / Run tests, checks",
+      "PR octocat/repo#7: CI red on deadbee\n  checks / check / Run tests\n  checks",
     );
+    expect(s.violations()).toBe("");
+  });
+
+  test("a red with no failed run names a check outside Actions and links the checks page; a gate with no run is the last line", () => {
+    const checksUrl = "https://github.com/octocat/repo/pull/7/checks";
+    const outside = describeVerdict(
+      "PR octocat/repo#7",
+      "deadbeef".repeat(5),
+      judgeHead("ERROR", [run({ id: 1, name: "build" })], []),
+      checksUrl,
+      () => {},
+    );
+    expect(outside).toEqual({
+      kind: "ci",
+      state: "red",
+      text: "PR octocat/repo#7: CI red on deadbee\n  a check outside Actions",
+      url: checksUrl,
+    });
+    const s = scenario({
+      "jobs-1.json": JSON.stringify({ data: { nodes: [{ id: "S1", checkRuns: { nodes: [] } }] } }),
+    });
+    const missing = describeVerdict(
+      "PR octocat/repo#7",
+      "deadbeef".repeat(5),
+      judgeHead("FAILURE", [run({ id: 1, conclusion: "failure", name: "Gate" })], ["Gate", "Lint"]),
+      checksUrl,
+      () => {},
+    );
+    expect(missing?.text).toBe("PR octocat/repo#7: CI red on deadbee\n  Gate\n  no run of Lint");
     expect(s.violations()).toBe("");
   });
 });
@@ -1533,7 +1562,7 @@ describe("readPrDetail", () => {
       "detail-1.json": JSON.stringify({ data: { repository: { pullRequest: null } } }),
     });
     expect(() => readPrDetail({ repo: "octocat/repo", number: 7 }, null)).toThrow(
-      new GhError("GraphQL response has no pullRequest (wrong repo or PR number?)"),
+      new GhError("GraphQL response has no pullRequest, check the repo or PR number"),
     );
     expect(s.violations()).toBe("");
   });
@@ -1634,7 +1663,7 @@ describe("readPrDetail", () => {
     const s = scenario(fixtures);
     const detail = readPrDetail(PR7, new Set(["comment:1"]));
     expect(detail.gaps).toEqual([
-      "issue comments: more than 10 pages since the last one reported; the older ones are not reported",
+      "issue comments: more than 10 pages since the last activity reported, the older ones are not reported",
     ]);
     expect(detail.activities.map((activity) => activity.id)).toEqual(
       Array.from({ length: 10 }, (_, i) => `comment:${291 + i}`),
