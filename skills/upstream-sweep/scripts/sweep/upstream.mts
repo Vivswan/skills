@@ -31,11 +31,7 @@ import { type ReleaseLists, type ShipReading, shipOf } from "./releases.mts";
 import { listed, plural } from "./text.mts";
 import { traceItems } from "./traces.mts";
 
-/**
- * The most items one search returns; GitHub's search stops here, so a full page is said to be cut.
- * The search sorts by best match, so which items a full page left out is unknown, and the run
- * offers no mark: a watermark moved past them would never read them.
- */
+// The most items one search returns: GitHub's search stops here, so a full page is said to be cut.
 const SEARCH_LIMIT = 1000;
 
 /** Code search allows ten requests a minute, so a throttled reply ends the code reads for the run. */
