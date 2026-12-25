@@ -1,9 +1,9 @@
-// One daemon per Claude Code session, started by that session as a background task, polls a
-// source for the targets the session watches, delivers each poll's alerts as one message, and
-// keeps its notes in the events log. A source script imports `runEvents` and calls it at top
-// level; this module is the whole CLI and the daemon for that source: the control socket, the
-// delivery, the events log, the saved state, and the schedule. What a target is, how it is read,
-// and what its events say is the source's.
+// One daemon per session, started by that session as a background task, polls a source for the
+// targets the session watches, delivers each poll's alerts as one message where the session has
+// an inbox, and keeps its notes in the events log. A source script imports `runEvents` and calls
+// it at top level; this module is the whole CLI and the daemon for that source: the control
+// socket, the delivery, the events log, the saved state, and the schedule. What a target is, how
+// it is read, and what its events say is the source's.
 //
 // A child of the session is rendered as plain text; a detached process is a cross-session sender
 // whose frames the session holds, which is why the CLI never starts the daemon.
@@ -226,7 +226,7 @@ function usageText(entry: string, source: Source<object>): string {
     "  wait [--since <id>] [--timeout <s>] [--id <name>]",
     "  poll | status | stop [--id <name>]",
     "the daemon serves the Claude Code session named by CLAUDE_CODE_MESSAGING_SOCKET and exits with it;",
-    "--id <name> names a file-sink daemon for a non-Claude agent instead, --pid <pid> ends it with that process;",
+    "--id <name> names a file-sink daemon for an agent without an inbox instead, --pid <pid> ends it with that process;",
     "--mode is the session's permission mode, carried in the envelope: bypass (the default) or prompting;",
     `--interval is ${source.interval} s by default, ${MIN_INTERVAL_SECONDS} to ${MAX_INTERVAL_SECONDS}`,
     ...(source.usage ?? []),

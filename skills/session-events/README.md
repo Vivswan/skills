@@ -1,6 +1,8 @@
 # Session Events
 
-`/session-events` is the daemon behind event delivery to a Claude Code session: one per session and source, started by the session as a background task, polling a system for the targets the session watches. Each poll's alerts arrive as one message in the peer envelope, and its notes stay in the log. Every event is a line there, which a non-Claude agent reads with `wait`.
+`/session-events` is the daemon behind event delivery to a session: one per session and source, started by the session as a background task, polling a system for the targets the session watches.
+
+Where the session has an inbox (Claude Code's), each poll's alerts arrive as one message in the peer envelope, and its notes stay in the log. Every event is a line there, which an agent without an inbox reads with `wait`.
 
 What is polled is a source: a script of a few lines that imports `runEvents` and says what a target is, how it is read, and what its events say. The `/watch-github` skill is the GitHub source, the `/orchestrator-mode` skill's `fleet-events` is the fleet source, and `scripts/examples/log-source.mts` is the file source. The [skill page](./SKILL.md) owns the three and works through the file source.
 
@@ -23,7 +25,7 @@ A skill that ships a source resolves this one as its sibling folder and exits 2 
 ## What It Does
 
 - **One daemon per session and source**, started once as a background task.
-  - It is the session's own child, so its messages render as plain text, and it exits when the session does.
+  - An inbox-backed daemon is the session's own child, so its messages render as plain text, and it exits when the session does. A file sink runs until `stop`, or until the process `--pid` names ends.
   - The skill page's [Lifecycle](./SKILL.md#lifecycle) owns the two-hour cap and the restart.
 - **The envelope, and no quoted text:**
   - Every message names its sender.

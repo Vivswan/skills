@@ -8,7 +8,9 @@ metadata:
 
 # Session Events
 
-One daemon per Claude Code session and source, started by the session as a background task, polls a system for the targets that session watches. Each poll's alerts arrive as one message, and every event is a log line any agent can read. What it polls is a source: a script of a few lines that says what a target is, how it is read, and what its events say.
+One daemon per session and source, started by the session as a background task, polls a system for the targets that session watches. Where the session has an inbox, each poll's alerts arrive as one message. Every event is a log line any agent can read, and an agent without an inbox reads it with `wait`.
+
+What it polls is a source: a script of a few lines that says what a target is, how it is read, and what its events say.
 
 Three sources ship in this catalog, and a session writes its own source for anything else that must be polled:
 
@@ -16,7 +18,7 @@ Three sources ship in this catalog, and a session writes its own source for anyt
 - **The `/orchestrator-mode` skill's `fleet-events`** polls a fleet's agent transcripts and worktrees.
 - **`scripts/examples/log-source.mts`** watches a file's size.
 
-Operating envelope: one Claude Code session, one user, the daemon started once by that session, the polled system reachable.
+Operating envelope: one session (a Claude Code inbox, or the file sink below for any other agent), one user, the daemon started once by that session, the polled system reachable.
 
 ## The Specimen
 
@@ -185,7 +187,7 @@ The files of a session's daemon (a file-sink daemon, below, names its files `<id
 
 ## Without a Claude Code Inbox
 
-Codex, the Copilot CLI, a shell, or a Claude Code session with no `CLAUDE_CODE_MESSAGING_SOCKET` names a file-sink daemon with `--id` and reads the log instead of receiving messages. The file sink is for non-Claude agents, and for a session whose inbox is gone (Gotchas). Start the daemon as that agent's own background job, then block on `wait`:
+Codex, the Copilot CLI, a shell, or a Claude Code session with no `CLAUDE_CODE_MESSAGING_SOCKET` names a file-sink daemon with `--id` and reads the log instead of receiving messages. The file sink is for any agent without an inbox, a session whose inbox is gone included (Gotchas). Start the daemon as that agent's own background job, then block on `wait`:
 
 ```bash
 bun "<source.mts>" daemon --id codex-12
