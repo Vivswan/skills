@@ -19,8 +19,8 @@ Two dev boxes, one Claude Code session on each. `ListAgents` on box A showed no 
 $ bun "<skill-dir>/scripts/bridge.mts" box-b
 session   session-b on box-b, pid 2002
 bridge    pid 4242
-SendMessage to: uds:/tmp/cc-socks-1000/2002.sock
-they reply to:  uds:/tmp/cc-socks-1000/1001.sock
+send      SendMessage to uds:/tmp/cc-socks-1000/2002.sock
+reply     they reply to uds:/tmp/cc-socks-1000/1001.sock
 ok: bridge up, both forwards confirmed
 next: kill 4242 when done
 ```
@@ -65,7 +65,7 @@ bun "<skill-dir>/scripts/bridge.mts" user@10.0.0.7 -- -p 2222 -i ~/.ssh/other_ke
      > /tmp/claude-remote-peers.log 2>&1 < /dev/null & disown
    ```
 
-2. **Wait for the `SendMessage to:` line** in the log. It is printed only after the script has confirmed both forwards, the remote one over ssh. A socket file that appears earlier is not yet known to work.
+2. **Wait for the `send` line** in the log, the one naming the `SendMessage` address. It is printed only after the script has confirmed both forwards, the remote one over ssh. A socket file that appears earlier is not yet known to work.
 
 3. **Send with the printed address as `to`.** The remote sees a normal `<cross-session-message>`. It replies to the `from` address and needs nothing from you.
 
