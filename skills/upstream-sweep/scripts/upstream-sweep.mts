@@ -1,17 +1,17 @@
 #!/usr/bin/env bun
 // What changed upstream since we last looked, as facts for the agent to judge. Two commands,
 // one run: `upstream` reads the account's pull requests and issues closed in repositories it does
-// not own since the watermark, with where each fix ships and where our code names it, and the
-// account's forks branch by branch; `repo` reads what the repository at --root pins, each against
-// the latest, and every upstream item a comment names. `mark` saves the watermark once the owner
-// accepts a report, with the items whose fix has not shipped, read again next run. The script
-// collects and prints; the skill page holds the judgment.
+// not own since the watermark, up to --until when one bounds the window, with where each fix ships
+// and where our code names it, and the account's forks branch by branch; `repo` reads what the
+// repository at --root pins, each against the latest, and every upstream item a comment names.
+// `mark` saves the watermark once the owner accepts a report, with the items whose fix has not
+// shipped, read again next run. The script collects and prints; the skill page holds the judgment.
 
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { ghRunner, loginOf, Stop, SystemFailure } from "./sweep/gh.mts";
-import { localIso, renderRepo, renderUpstream } from "./sweep/lines.mts";
+import { renderRepo, renderUpstream, shownIso } from "./sweep/lines.mts";
 import { sweepRepo } from "./sweep/repo.mts";
 import {
   isIsoDate,
@@ -25,24 +25,33 @@ import {
 import { type Closing, closing, listed, plural } from "./sweep/text.mts";
 import { sweepUpstream } from "./sweep/upstream.mts";
 
+/** The exit of a wrong invocation: a flag, value, path, or window, or no watermark and no --since. */
 const EXIT_USAGE = 2;
+
+/** The exit of a run that cannot go on: refused with no reading, or broken on gh or the system. */
 const EXIT_BLIND = 3;
 
+/** The command forms; upstream's breaks before its last flags, the rest aligned under the first. */
 const SYNOPSIS = {
-  upstream:
-    "upstream-sweep.mts upstream [--since <iso>] [--trace <dir>]... [--pre-release] [--json]",
+  upstream: [
+    "upstream-sweep.mts upstream [--since <iso>] [--until <iso>] [--trace <dir>]...",
+    "                            [--pre-release] [--json]",
+  ].join("\n"),
   repo: "upstream-sweep.mts repo [--root <dir>] [--pre-release] [--json]",
   mark: "upstream-sweep.mts mark <iso> [--waiting <owner/repo#N>]...",
 } as const;
 
+/** Every form under one `usage:`, each line after the first aligned under the first form. */
+const FORMS = Object.values(SYNOPSIS).join("\n").replaceAll("\n", "\n       ");
+
+/** The --help block: the forms, the flag table, then prints: and exits:, one item per line. */
 const USAGE = [
-  `usage: ${SYNOPSIS.upstream}`,
-  `       ${SYNOPSIS.repo}`,
-  `       ${SYNOPSIS.mark}`,
+  `usage: ${FORMS}`,
   "  upstream         our items closed upstream since the watermark, then our forks branch by branch",
   "  repo             what the repository pins against the latest, and every upstream item it names",
-  "  mark             save <iso>, the start an upstream run printed, as the next run's watermark",
+  "  mark             save <iso>, the time an upstream run's mark line named, as the next watermark",
   "  --since <iso>    the window's start (default: the saved watermark)",
+  "  --until <iso>    the window's end, which the mark then takes (default: the run's start)",
   "  --trace <dir>    a local tree to grep for each item, repeatable",
   "  --pre-release    a pre-release counts as shipping a fix, or as the latest",
   "  --root <dir>     the repository (default: the current directory)",
@@ -54,21 +63,24 @@ const USAGE = [
   "        repo: each pin listed with its latest, each upstream item checked, then the closing block",
   "        mark: the closing block, with the watermark's path",
   "        upstream's and repo's closing block: ok with the counts, then the blind lines",
-  "        upstream's closing block ends on the mark command, or keeps the watermark on a cut window",
+  "        upstream's closing block ends on the mark command, or on the two halves of a cut window",
   "exits:  0  ok, a reading taken or the watermark saved",
-  "        2  usage, a wrong flag, value, or path, or no watermark saved and no --since",
+  "        2  usage, a wrong flag, value, path, or window, or no watermark saved and no --since",
   "        3  refused, no reading can be taken from what was read",
   "        3  broken, gh could not run or answer a needed call, or the system refused a read or write",
 ].join("\n");
 
+/** The flags upstream takes, in parseArgs's shape. */
 const UPSTREAM_FLAGS = {
   since: { type: "string" },
+  until: { type: "string" },
   trace: { type: "string", multiple: true },
   "pre-release": { type: "boolean" },
   json: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
 
+/** The flags repo takes. */
 const REPO_FLAGS = {
   root: { type: "string" },
   "pre-release": { type: "boolean" },
@@ -76,6 +88,7 @@ const REPO_FLAGS = {
   help: { type: "boolean", short: "h" },
 } as const;
 
+/** The flags mark takes. */
 const MARK_FLAGS = {
   waiting: { type: "string", multiple: true },
   help: { type: "boolean", short: "h" },
@@ -209,10 +222,33 @@ function watermarkOf(flag: string | undefined): Watermark {
   if (saved === undefined) {
     usage(`no watermark saved at ${watermarkPath()}`, {
       form: "upstream",
-      next: "give --since <iso> for this run, then save the start it prints with mark",
+      next: "give --since <iso> for this run, then mark the time its mark line names",
     });
   }
   return saved;
+}
+
+/**
+ * The window's end: --until as an ISO date with its time, after the window's start and not in the
+ * future, or null for a window that runs to the run's start. GitHub reads a day alone as the whole
+ * day, so a day alone names no instant to split the window at and is refused.
+ */
+function untilOf(flag: string | undefined, since: string, start: string): string | null {
+  if (flag === undefined) return null;
+
+  if (!isIsoDate(flag) || !flag.includes("T")) {
+    usage(`--until needs an ISO date with a time, got '${flag}'`, { form: "upstream" });
+  }
+  if (Date.parse(flag) <= Date.parse(since)) {
+    usage(`--until ${flag} is not after the window's start`, {
+      form: "upstream",
+      detail: [`the window starts at ${since}`],
+    });
+  }
+  if (Date.parse(flag) > Date.parse(start)) {
+    usage(`--until ${flag} is in the future`, { form: "upstream" });
+  }
+  return flag;
 }
 
 function runUpstream(argv: string[]): number {
@@ -222,11 +258,13 @@ function runUpstream(argv: string[]): number {
 
   const { since, waiting } = watermarkOf(flags.since);
   const start = new Date().toISOString();
+  const until = untilOf(flags.until, since, start);
   const trace = (flags.trace ?? []).map((dir) => resolve(dir));
   for (const dir of trace) directoryOf("--trace", dir, "upstream");
   const gh = ghRunner();
   const document = sweepUpstream(gh, loginOf(gh), {
     since,
+    until,
     start,
     preRelease: flags["pre-release"] === true,
     trace,
@@ -254,7 +292,7 @@ function runMark(argv: string[]): number {
 
   const [iso, ...rest] = positionals;
   if (iso === undefined || rest.length > 0) {
-    usage("mark takes one ISO date, the start an upstream run printed", { form: "mark" });
+    usage("mark takes one ISO date, the time an upstream run's mark line named", { form: "mark" });
   }
 
   const since = isoOrUsage(iso, "mark", "mark");
@@ -273,8 +311,7 @@ function runMark(argv: string[]): number {
       next: "fix what the error names, then mark again",
     });
   }
-  // a day alone has no zone to show it in; a time is shown in the process's zone, as the pages say
-  const detail = [`since ${since.includes("T") ? localIso(since) : since}`];
+  const detail = [`since ${shownIso(since)}`];
   if (waiting.length > 0) detail.push(`waiting on ${listed(waiting)}`);
   console.log(closing({ verdict: "ok", fact: `watermark saved at ${watermarkPath()}`, detail }));
   return 0;

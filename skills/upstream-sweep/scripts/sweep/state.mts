@@ -1,7 +1,8 @@
-// The `upstream` command's watermark: the start of the last sweep the owner accepted, and the items whose
-// fix had not shipped by then, kept under the XDG state directory and never in a repository. The
-// file holds those two facts and nothing else, so no account name is ever written. A relative
-// XDG_STATE_HOME is ignored, as the specification says, so the file never lands inside a checkout.
+// The `upstream` command's watermark: where the last sweep the owner accepted ended, its start or its
+// --until, and the items whose fix had not shipped by then, kept under the XDG state directory and
+// never in a repository. The file holds those two facts and nothing else, so no account name is ever
+// written. A relative XDG_STATE_HOME is ignored, as the specification says, so the file never lands
+// inside a checkout.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -28,7 +29,7 @@ export class WatermarkShape extends Error {
 
 /** What the state file holds. */
 export interface Watermark {
-  /** The start of the last accepted run; the next window opens here. */
+  /** Where the last accepted run's window ended, its start or its --until; the next window opens here. */
   readonly since: string;
 
   /** Items read again next run whatever the window, as `owner/repo#12`. */

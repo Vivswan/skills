@@ -18,7 +18,7 @@ import type {
   Trace,
   UpstreamDocument,
 } from "./records.mts";
-import { closing, listed, oneLine, plural, shortSha, wrapped } from "./text.mts";
+import { closing, listed, oneLine, plural, shellWord, shortSha, wrapped } from "./text.mts";
 
 /** Branches named per fork, at 0 ahead or ahead; a fork with more says so, and --json names them all. */
 const BRANCHES_NAMED = 20;
@@ -26,9 +26,8 @@ const BRANCHES_NAMED = 20;
 /** Branches whose compare failed, named per fork with gh's words; the rest are counted. */
 const UNREAD_NAMED = 5;
 
-/** The step after a run whose search hit its cap: no mark, since the items the page left out would fall before the next window. */
-const KEEP_WATERMARK =
-  "leave the watermark where it is, since a mark would skip what the cap cut from the window";
+/** The step after a run whose search hit its cap: the window's two halves, since the rows the cap dropped cannot be named. */
+const SPLIT_WINDOW = "run each half of the window in order, split at its midpoint";
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
@@ -50,6 +49,16 @@ export function localIso(iso: string): string {
   const sign = offset < 0 ? "-" : "+";
   const zone = `${sign}${pad2(Math.floor(Math.abs(offset) / 60))}:${pad2(Math.abs(offset) % 60)}`;
   return `${localDate(iso).replace(" ", "T")}:${pad2(date.getSeconds())}${zone}`;
+}
+
+/** A window's edge as a line shows it: a time as `localDate`, a bare day as given, since a day alone has no zone to show it in. */
+function shownDate(iso: string): string {
+  return iso.includes("T") ? localDate(iso) : iso;
+}
+
+/** A window's edge as a command takes it: a time as `localIso`, a bare day as given, since a day alone has no zone to show it in. */
+export function shownIso(iso: string): string {
+  return iso.includes("T") ? localIso(iso) : iso;
 }
 
 /** The first names, then a count of the rest, which the document carries whole. */
@@ -239,12 +248,30 @@ function readFact(counts: readonly string[], verb: "read" | "checked", blind: nu
   return blind === 0 ? fact : `${fact}, ${plural(blind, "blind line")}`;
 }
 
-/** The `upstream` document as the lines the agent reads; a bare day in `since` has no zone, so it stays as given. */
+/** One half of a cut window as the command that reads it: the half's ends, then the run's own trace trees and pre-release flag. */
+function halfCommand(doc: UpstreamDocument, since: string, until: string): string {
+  const flags = [`--since ${shownIso(since)}`, `--until ${shownIso(until)}`];
+  for (const dir of doc.trace) flags.push(`--trace ${shellWord(dir)}`);
+  if (doc.preRelease) flags.push("--pre-release");
+  return `upstream-sweep.mts upstream ${flags.join(" ")}`;
+}
+
+/** The two halves of a cut window as commands, split at the midpoint between the start and the end the run had. */
+function splitStep(doc: UpstreamDocument): string {
+  const end = doc.until ?? doc.start;
+  const middle = new Date((Date.parse(doc.since) + Date.parse(end)) / 2).toISOString();
+  return [SPLIT_WINDOW, halfCommand(doc, doc.since, middle), halfCommand(doc, middle, end)].join(
+    "\n",
+  );
+}
+
+/** The `upstream` document as the lines the agent reads; a bare day in `since` or `until` has no zone, so it stays as given. */
 export function renderUpstream(doc: UpstreamDocument): string {
-  const lines = [
-    `window:  closed since ${doc.since.includes("T") ? localDate(doc.since) : doc.since}`,
-    ...wrapped(`control: ${doc.control}`, ""),
-  ];
+  const window =
+    doc.until === null
+      ? `closed since ${shownDate(doc.since)}`
+      : `closed since ${shownDate(doc.since)} until ${shownDate(doc.until)}, so the search stopped there`;
+  const lines = [`window:  ${window}`, ...wrapped(`control: ${doc.control}`, "")];
   if (doc.items.some((report) => report.local === null)) {
     lines.push("trace:   no --trace given, so no local line was read");
   }
@@ -255,13 +282,14 @@ export function renderUpstream(doc: UpstreamDocument): string {
 
   const counts = [plural(doc.items.length, "item")];
   if (doc.forks !== null) counts.push(plural(doc.forks.length, "fork"));
-  const mark = `once accepted, upstream-sweep.mts mark ${localIso(doc.start)} [--waiting <key>]...`;
+  const marked = shownIso(doc.until ?? doc.start);
+  const mark = `once accepted, upstream-sweep.mts mark ${marked} [--waiting <key>]...`;
   lines.push(
     closing({
       verdict: "ok",
       fact: readFact(counts, "read", doc.blind.length),
       detail: doc.blind,
-      next: doc.cut ? KEEP_WATERMARK : mark,
+      next: doc.cut ? splitStep(doc) : mark,
     }),
   );
   return lines.join("\n");

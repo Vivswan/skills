@@ -4,16 +4,22 @@ What the `upstream` command reads per item, and what each reading means for the 
 
 ## The Search
 
-Our pull requests and issues closed since the window opened, in repositories the account does not own: `gh search`, author `@me`, state closed, closed at or after the window, minus the account's own repositories. Each row carries the repository, the number, the title, the URL, and the close time. A search that returns its cap of a thousand rows is said to be cut, as a blind line, and the run's closing block leaves the watermark where it is instead of naming a mark. The search sorts by best match, so which rows the cap left out is unknown, and a watermark moved past them would never read them.
+Our pull requests and issues closed in the window, in repositories the account does not own: `gh search`, author `@me`, state closed, closed at or after the window's start, minus the account's own repositories. Each row carries the repository, the number, the title, the URL, and the close time.
+
+- **`--until <iso>` bounds the window:** the search reads `closed:<since>..<until>`, both ends included as GitHub reads a range. The `window:` line says the search stopped there, and the mark line names `--until`'s time rather than the run's start.
+- **A search that returns its cap of a thousand rows is cut,** as a blind line. The search sorts by best match, so which rows the cap left out is unknown, and a watermark moved past them would never read them.
+- **A cut run's closing block names the window's two halves** instead of a mark, split at its midpoint, each a command with `--since`, `--until`, and the run's `--trace` and `--pre-release`. A half is read whole and marked at its `--until`, or cut and split again.
+- **`--until` carries a time of day,** since GitHub reads a day alone as the whole day, which names no instant to split the window at. A day alone is a usage block, exit 2.
+- **`--until` falls after the window's start and not in the future,** since a mark at a time the run has not reached would skip what closes before it. A value at or before the start, or in the future, is a usage block, exit 2.
 
 ## The Waiting List
 
-An item whose fix has not shipped when the owner accepts the report is marked waiting: `mark <start> --waiting owner/repo#N --waiting owner/repo#M`, every key in the one command, since `mark` writes the whole list and a second `mark` replaces it.
+An item whose fix has not shipped when the owner accepts the report is marked waiting: `mark <iso> --waiting owner/repo#N --waiting owner/repo#M`, the time the run's mark line named and every key in the one command, since `mark` writes the whole list and a second `mark` replaces it.
 
 - **The next run reads each one again** whatever its window, says it is carried from the watermark when the window did not bring it back, and the owner marks again with the ones still waiting.
 - **One that is open again** is a blind line, not an item; one that could not be read is a blind line that says it was not judged, so its key stays in `--waiting`.
 - **Keys match the window without regard to case,** and a key given twice is kept once.
-- **A run whose search hit its cap is not marked,** waiting list included: its lines offer no mark, and its document says `cut` beside a `start` no mark takes.
+- **A run whose search hit its cap is not marked,** waiting list included: its lines name the window's two halves, and its document says `cut` beside the `start` and `until` no mark takes. The halves run in order, and a later half is run or marked only after every earlier half, and every split inside it, was accepted and marked at its own `--until`, with their waiting items carried too, since `mark` writes the whole list.
 - **The watermark is per state directory,** not per account: it lives at `$XDG_STATE_HOME/upstream-sweep/watermark.json`, else under `~/.local/state`, so a second account runs with its own `XDG_STATE_HOME`. `mark` prints the path, and `--help` lists every flag and exit code.
 
 ## Why It Closed

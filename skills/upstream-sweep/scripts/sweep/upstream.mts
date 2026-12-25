@@ -49,7 +49,10 @@ export interface UpstreamOptions {
   /** The window's start, an ISO date. */
   readonly since: string;
 
-  /** When the run started, the value the next mark takes once the window is read whole. */
+  /** The window's end, an ISO date the next mark then takes, or null for a window that runs to the start. */
+  readonly until: string | null;
+
+  /** When the run started, the value the next mark takes once a window with no end is read whole. */
   readonly start: string;
 
   /** Whether a pre-release counts as shipping a fix. */
@@ -102,11 +105,17 @@ function searchedItem(row: unknown, kind: Item["kind"]): Item | undefined {
   return { kind, repo, number, title, url, closedAt, carried: false };
 }
 
+/** The window as the search's `closed` qualifier reads it: at or after the start, or between both ends, both included. */
+function closedRange(options: UpstreamOptions): string {
+  return options.until === null ? `>=${options.since}` : `${options.since}..${options.until}`;
+}
+
+/** One search: the account's closed items of one kind, in the closed range given, or of all time for a control. */
 function searchItems(
   gh: Gh,
   login: string,
   kind: Item["kind"],
-  since: string | null,
+  closed: string | null,
   blind: string[],
   limit: number = SEARCH_LIMIT,
 ): Searched {
@@ -120,7 +129,7 @@ function searchItems(
     "--json",
     "repository,number,title,url,closedAt",
   ];
-  if (since !== null) args.push(`--closed=>=${since}`);
+  if (closed !== null) args.push(`--closed=${closed}`);
   args.push("--", `-user:${login}`);
 
   const reply = gh(args);
@@ -132,7 +141,7 @@ function searchItems(
       "fix what gh names, then run again",
     );
   }
-  const cut = rows.length >= limit && since !== null;
+  const cut = rows.length >= limit && closed !== null;
   if (cut) {
     const what = kind === "pr" ? "pull request" : "issue";
     blind.push(`the ${what} search hit its cap of ${limit} items, so the window may be cut`);
@@ -475,8 +484,9 @@ function itemReport(sweep: Sweep, item: Item, local: readonly Trace[] | null): I
 /** The whole `upstream` reading: the window's items with every reading, then the forks. */
 export function sweepUpstream(gh: Gh, login: string, options: UpstreamOptions): UpstreamDocument {
   const blind: string[] = [];
-  const prs = searchItems(gh, login, "pr", options.since, blind);
-  const issues = searchItems(gh, login, "issue", options.since, blind);
+  const closed = closedRange(options);
+  const prs = searchItems(gh, login, "pr", closed, blind);
+  const issues = searchItems(gh, login, "issue", closed, blind);
   const windowed = [...prs.items, ...issues.items];
   const control = controlOf(gh, login, windowed.length, blind);
   const found = new Set(windowed.map((item) => keyOf(item).toLowerCase()));
@@ -491,6 +501,9 @@ export function sweepUpstream(gh: Gh, login: string, options: UpstreamOptions): 
 
   return {
     since: options.since,
+    until: options.until,
+    trace: options.trace,
+    preRelease: options.preRelease,
     start: options.start,
     cut: prs.cut || issues.cut,
     control,
