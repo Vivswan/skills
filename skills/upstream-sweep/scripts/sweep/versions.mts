@@ -9,6 +9,9 @@ import type { Gap } from "./records.mts";
 /** The first version-shaped token: digits and dots, then whatever marker follows up to a space or comma. */
 const VERSION_TOKEN = /(\d+(?:\.\d+)*)([^\s,|]*)/;
 
+/** A range's lower bound, `>=3.12` or `^1.104.0`, read before any other token whatever the clause order. */
+const LOWER_BOUND = /(?:>=|>|~=|\^|~)\s*(\d+(?:\.\d+)*)([^\s,|]*)/;
+
 /** A marker that names a pre-release: `-beta2`, `a3`, `rc1`, `.dev4`, `-nightly`; a flavor such as `-alpine` is none. */
 const PRE_RELEASE =
   /^(?:[-.]|(?=[a-z]))(?:a|b|c|rc|alpha|beta|dev|pre|nightly|preview|canary|snapshot)\d*(?![a-z])/i;
@@ -35,7 +38,7 @@ interface Marker {
 
 /** The numbers, pre-release flag, and marker of a version string, or undefined when it holds no digits. */
 export function versionOf(text: string): Version | undefined {
-  const match = VERSION_TOKEN.exec(text);
+  const match = LOWER_BOUND.exec(text) ?? VERSION_TOKEN.exec(text);
   if (match === null) return undefined;
 
   const numbers = (match[1] ?? "").split(".").map(Number);

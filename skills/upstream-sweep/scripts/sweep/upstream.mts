@@ -235,6 +235,7 @@ function prReason(gh: Gh, item: Item, login: string, blind: string[]): CloseReas
   const reply = gh(["pr", "view", item.url, "--json", "state,mergedAt,mergeCommit,baseRefName"]);
   const record = recordOf(reply);
   if (record === undefined) return unreadableView(item, reply, blind);
+  if (record.state === "OPEN") return { kind: "reopened" };
 
   if (record.state === "MERGED") return { kind: "merged", merge: mergeOf(record) };
 
@@ -287,6 +288,7 @@ function issueReason(gh: Gh, item: Item, login: string, blind: string[]): CloseR
   ]);
   const record = recordOf(reply);
   if (record === undefined) return unreadableView(item, reply, blind);
+  if (record.state === "OPEN") return { kind: "reopened" };
 
   if (record.stateReason === "COMPLETED") {
     const closingPrs = closingPrsOf(gh, record);
@@ -399,7 +401,14 @@ function codeOf(sweep: Sweep, item: Item): CodeHit[] | null {
   if (sweep.codeSearch === "throttled") return null;
 
   const hits = codeHits(sweep.gh, sweep.login, item);
-  if (Array.isArray(hits)) return hits;
+  if (Array.isArray(hits)) {
+    if (hits.length >= CODE_SEARCH_LIMIT) {
+      sweep.blind.push(
+        `code search for ${keyOf(item)} returned its cap of ${CODE_SEARCH_LIMIT} files; more may name it`,
+      );
+    }
+    return hits;
+  }
   if ("throttled" in hits) {
     sweep.codeSearch = "throttled";
     sweep.blind.push(`code search throttled at ${keyOf(item)}; later items were not searched`);
@@ -424,7 +433,8 @@ function itemReport(sweep: Sweep, item: Item, local: readonly Trace[] | null): I
     blind.push(`${key}: not readable: ${shipping.unread.join(", ")}; a later release answered`);
   }
 
-  return { item, reason, ship, code: codeOf(sweep, item), local };
+  const code = reason.kind === "reopened" ? null : codeOf(sweep, item);
+  return { item, reason, ship, code, local };
 }
 
 /** The whole `upstream` reading: the window's items with every reading, then the forks. */

@@ -13,6 +13,7 @@ An item whose fix has not shipped when the owner accepts the report is marked wa
 - **The next run reads each one again** whatever its window, shows it as `carried`, and the owner marks again with the ones still waiting.
 - **One that is open again** is a blind line, not a row.
 - **Keys match the window without regard to case,** and a key given twice is kept once.
+- **The watermark is per state directory,** not per account: a second account runs with its own `XDG_STATE_HOME`.
 
 ## Why It Closed
 
@@ -23,13 +24,18 @@ An item whose fix has not shipped when the owner accepts the report is marked wa
 | `completed`   | the issue's closing pull requests                  | fixed by the pull requests named, each with its merge; one that could not be read is said so, never shown as unmerged                      |
 | `not planned` | the issue's state reason and cross-references      | upstream declined; a workaround we keep is permanent, and its comment should stop calling it temporary                                     |
 | `duplicate`   | the issue's state reason and cross-references      | the references name the original; follow that one; a timeline that failed leaves them `unread`, said under the row                         |
+| `reopened`    | a view whose state is open again                   | the item is back in play; nothing retires, and the next window reads it when it closes again                                               |
 | `unreadable`  | a view or timeline that failed                     | a blind row; the report names it                                                                                                           |
 
 `by: me` is our own close. A pull request we closed ourselves is read like `not planned`: nothing upstream retires.
 
 ## Where It Ships
 
-For a merge (ours, or the first merged closing pull request of our issue, in whichever repository that pull request lives), the releases published after it, stable ones first, then pre-releases, with or without `--pre-release`:
+For a merge (ours, or the first merged closing pull request of our issue, in whichever repository that pull request lives), the releases published after it:
+
+- **The stable releases first,** read on their own list, so a run of nightlies cannot hide the one that holds the fix.
+- **Then the pre-releases,** read only when no stable release answers.
+- **A tag that spells a pre-release** is one, whatever GitHub's flag says.
 
 | Reading                    | How the script read it                                                           | Means                                                                                                        |
 | -------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -37,7 +43,7 @@ For a merge (ours, or the first merged closing pull request of our issue, in whi
 | `released`, named in notes | the compare read `diverged` and the release notes name the pull request          | a backport by cherry-pick; the fix is in that release                                                        |
 | `pre-release only`         | only a pre-release contains it, or a diverged pre-release names it in its notes  | carry it, unless the owner asks for `--pre-release`                                                          |
 | `unreleased`               | releases after the merge, none containing it, none naming it                     | the fix is on the base branch only; carry it                                                                 |
-| `no releases`              | the repository publishes none                                                    | the fix ships from the base branch; what we run is a commit                                                  |
+| `no releases`              | the repository publishes none                                                    | the fix ships from the base branch, or from tags cut without releases; what we run is a commit               |
 | `blind`                    | the release list, a compare, or the notes failed, or the cap cut the read        | the report names it; a compare that failed before the release that answers is a blind line beside the answer |
 
 "Contains it" is read for that tag alone: a later release cut from another branch may not contain it.
@@ -46,8 +52,9 @@ The compare is read for the first ten releases after the merge, stable ones firs
 
 ## Where We Name It
 
-- **Code search** over the account's own repositories for `owner/repo#12`, up to twenty files per item. Code search allows ten requests a minute; once it throttles, the remaining items are not searched and the report says from which item.
-- **Local trace** over each `--trace` directory, for `owner/repo#12`, the issue or pull URL, and `issue 12` beside the repository's name on one line. Lockfiles and changelogs are not read, nor is anything under `.git`, `node_modules`, `.build`, `.worktrees`, `dist`, `target`, or `.venv`. With no `--trace`, the column reads `local -`, never a zero.
+- **Code search** over the account's own repositories for `owner/repo#12`, up to twenty files per item; a page at twenty is a blind line, since more may name it. Code search allows ten requests a minute; once it throttles, the remaining items are not searched and the report says from which item.
+- **Local trace** over each `--trace` directory, for `owner/repo#12`, the issue or pull URL, and `issue 12` beside the repository's name on one line. Lockfiles and changelogs are not read, nor is anything under `.git`, `node_modules`, `.build`, `.worktrees`, `dist`, `target`, or `.venv`.
+- **A symlink is followed only into the tree,** never into a skipped directory or file, and each file is read once. With no `--trace`, the column reads `local -`, never a zero.
 - **What a trace means:** the line is the workaround, the doc line, or the pin that the item's reading now retires or holds. The action names the file and line.
 
 ## The Forks

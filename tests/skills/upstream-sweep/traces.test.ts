@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   itemMatcher,
@@ -41,6 +41,20 @@ function tree(): string {
   writeFileSync(join(root, "CHANGELOG.md"), "- fixed octo-org/widgets#99\n");
   writeFileSync(join(root, "node_modules", "dep", "index.js"), "// octo-org/widgets#98\n");
   writeFileSync(join(root, "blob.bin"), Buffer.from([0, 1, 2, 3, 111, 99, 116, 111]));
+  // a dotfiles tree links files and directories in: the links sort before their targets, so a hit
+  // through a link proves the link was followed; a link back up must not loop the walk; a link out of
+  // the tree or into a skipped directory is not followed
+  mkdirSync(join(root, "zz-target"));
+  writeFileSync(join(root, "zz-target", "note.md"), "see octo-org/lamps#3 for the pairing retry\n");
+  symlinkSync(join(root, "zz-target", "note.md"), join(root, "linked.md"));
+  symlinkSync(join(root, "zz-target"), join(root, "src", "linked-dir"));
+  symlinkSync(root, join(root, "zz-target", "loop"));
+  const outside = temps.dir("upstream-sweep-outside-");
+  writeFileSync(join(outside, "elsewhere.md"), "octo-org/elsewhere#1 is not this tree's\n");
+  symlinkSync(join(outside, "elsewhere.md"), join(root, "outside.md"));
+  symlinkSync(join(root, "node_modules", "dep"), join(root, "vendor"));
+  symlinkSync(join(root, "missing.md"), join(root, "dangling.md"));
+  symlinkSync(join(root, "CHANGELOG.md"), join(root, "history.md"));
   return root;
 }
 
@@ -110,9 +124,13 @@ describe("every item a repository names", () => {
     expect(references).toEqual([
       { repo: "octo-org/gadgets", number: 7, where: "README.md:1" },
       { repo: "octo-org/tools", number: 30, where: "README.md:1" },
+      { repo: "octo-org/lamps", number: 3, where: "linked.md:1" },
       { repo: "octo-org/widgets", number: 12, where: "src/watch.ts:1" },
     ]);
-    // README.md, notes.txt, src/launch.sh, src/watch.ts: the lockfile, changelog, dependency, and binary are not read.
-    expect(scanned).toBe(4);
+    // README.md, linked.md, notes.txt, src/launch.sh, src/watch.ts: the lockfile, changelog, dependency, and
+    // binary are not read; the linked file and directory are read once, at the first path that reaches them;
+    // the link out of the tree, the link into node_modules, the dangling link, and the link to the
+    // changelog are not followed.
+    expect(scanned).toBe(5);
   });
 });

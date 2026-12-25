@@ -46,13 +46,15 @@ export interface ClosingPr {
 
 /**
  * Why an item is closed, read from the pull request or the issue and its timeline. A merge is null
- * when GitHub named none for a merged pull request; references are null when the timeline failed.
+ * when GitHub named none for a merged pull request; references are null when the timeline failed;
+ * `reopened` is an item open again since the search found it closed.
  */
 export type CloseReason =
   | { readonly kind: "merged"; readonly merge: Merge | null }
   | { readonly kind: "closed"; readonly by: string | null; readonly references: readonly string[] }
   | { readonly kind: "completed"; readonly closingPrs: readonly ClosingPr[] }
   | { readonly kind: "not planned" | "duplicate"; readonly references: readonly string[] | null }
+  | { readonly kind: "reopened" }
   | { readonly kind: "unreadable"; readonly why: string };
 
 /** Where a merge ships: a release that contains it, a pre-release alone, nothing yet, or no answer. */

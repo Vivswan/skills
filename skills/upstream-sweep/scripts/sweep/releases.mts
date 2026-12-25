@@ -7,6 +7,7 @@
 import { arrayOf, type Gh, isRecord, recordOf, refPath, stringField } from "./gh.mts";
 import type { Merge, Ship } from "./records.mts";
 import { escapeRegExp } from "./traces.mts";
+import { versionOf } from "./versions.mts";
 
 /** More releases than this after a merge means the fix shipped long ago or never will. */
 const RELEASES_READ = 30;
@@ -30,6 +31,21 @@ export interface ShipReading {
   readonly unread: readonly string[];
 }
 
+/** What comparing a run of releases against the merge left: the misses, the failed reads, and the first pre-release that holds it. */
+interface Compared {
+  readonly compared: string[];
+  readonly unread: string[];
+  firstPreRelease: Release | undefined;
+}
+
+/** The merge under comparison: where it lives, which pull request made it, and whether a pre-release counts. */
+interface MergeTarget {
+  readonly repo: string;
+  readonly merge: Merge;
+  readonly number: number;
+  readonly preRelease: boolean;
+}
+
 /** One release against the merge. */
 type Reading =
   | { readonly kind: "ships"; readonly ship: Ship }
@@ -37,13 +53,22 @@ type Reading =
   | { readonly kind: "does not"; readonly status: string }
   | { readonly kind: "unread"; readonly what: string };
 
-/** The repository's recent releases, drafts dropped, oldest first; undefined when the list failed. */
-export function releasesOf(gh: Gh, repo: string): Release[] | undefined {
+/** Which releases one list read holds: the stable ones alone, or every release. */
+type ReleaseScope = "stable" | "all";
+
+/**
+ * The repository's recent releases in one scope, drafts dropped, oldest first; undefined when the
+ * list failed. Stable releases are read on their own page, so a run of nightlies cannot push the
+ * stable release that holds a fix off the end. A release whose tag spells a pre-release counts as
+ * one whatever GitHub's flag says.
+ */
+export function releasesOf(gh: Gh, repo: string, scope: ReleaseScope): Release[] | undefined {
   const reply = gh([
     "release",
     "list",
     "--repo",
     repo,
+    ...(scope === "stable" ? ["--exclude-pre-releases"] : []),
     "--limit",
     String(RELEASES_READ),
     "--json",
@@ -60,15 +85,22 @@ export function releasesOf(gh: Gh, repo: string): Release[] | undefined {
     const publishedAt = stringField(row, "publishedAt");
     if (tag === null || publishedAt === null) continue;
 
-    releases.push({ tag, publishedAt, prerelease: row.isPrerelease === true });
+    const prerelease = row.isPrerelease === true || versionOf(tag)?.preRelease === true;
+    releases.push({ tag, publishedAt, prerelease });
   }
   return releases.sort((a, b) => (a.publishedAt < b.publishedAt ? -1 : 1));
 }
 
-/** The repository's release list, read once per sweep. */
-function releasesFor(gh: Gh, repo: string, lists: ReleaseLists): Release[] | undefined {
-  if (!lists.has(repo)) lists.set(repo, releasesOf(gh, repo));
-  return lists.get(repo);
+/** The repository's release list in one scope, read once per sweep. */
+export function releasesFor(
+  gh: Gh,
+  repo: string,
+  scope: ReleaseScope,
+  lists: ReleaseLists,
+): Release[] | undefined {
+  const key = `${repo} ${scope}`;
+  if (!lists.has(key)) lists.set(key, releasesOf(gh, repo, scope));
+  return lists.get(key);
 }
 
 /** GitHub's word for `head` against `base`: ahead, identical, behind, diverged; undefined when unreadable. */
@@ -104,14 +136,8 @@ function released(release: Release, how: "contains" | "notes"): Ship {
 }
 
 /** One release against the merge; a pre-release counts as shipping only with `preRelease`. */
-function readRelease(
-  gh: Gh,
-  repo: string,
-  merge: Merge,
-  number: number,
-  release: Release,
-  preRelease: boolean,
-): Reading {
+function readRelease(gh: Gh, target: MergeTarget, release: Release): Reading {
+  const { repo, merge, number, preRelease } = target;
   const status = compareStatus(gh, repo, merge.sha, release.tag);
   if (status === undefined) return { kind: "unread", what: `compare of ${release.tag}` };
 
@@ -156,12 +182,32 @@ function verdictOf(
   return { kind: "unreleased", base, compared };
 }
 
+/** Each release against the merge in order, until one ships it or a pre-release holds it; null when none did. */
+function compareRun(
+  gh: Gh,
+  target: MergeTarget,
+  releases: readonly Release[],
+  state: Compared,
+): Ship | null {
+  for (const release of releases) {
+    const reading = readRelease(gh, target, release);
+    if (reading.kind === "ships") return reading.ship;
+    if (reading.kind === "pre-release contains") {
+      state.firstPreRelease = release;
+      return null;
+    }
+    if (reading.kind === "does not") state.compared.push(`${release.tag}: ${reading.status}`);
+    if (reading.kind === "unread") state.unread.push(reading.what);
+  }
+  return null;
+}
+
 /**
- * Where the merge ships, by the releases published after it, stable ones first, then pre-releases:
- * the first that contains it, else a diverged one whose notes name the pull request, else a
- * pre-release alone, else nothing yet. Every stable release is compared before the first
- * pre-release, so the first pre-release that holds the merge ends the read. A read that failed is
- * blind before anything is called unreleased, and a list the cap cut is blind after that.
+ * Where the merge ships. The stable releases published after it are compared first, from their own
+ * list; only when none ships it are the pre-releases read and compared, up to the cap across both.
+ * The first that contains it answers, else a diverged one whose notes name the pull request, else
+ * a pre-release alone, else nothing yet. A read that failed is blind before anything is called
+ * unreleased, and a list the cap cut is blind after that.
  */
 export function shipOf(
   gh: Gh,
@@ -171,31 +217,48 @@ export function shipOf(
   preRelease: boolean,
   lists: ReleaseLists,
 ): ShipReading {
-  const releases = releasesFor(gh, repo, lists);
-  if (releases === undefined) {
-    return { ship: { kind: "blind", why: `gh release list --repo ${repo} failed` }, unread: [] };
+  const failed = (scope: ReleaseScope, unread: readonly string[]): ShipReading => {
+    const also = unread.length === 0 ? "" : `; also not readable: ${unread.join(", ")}`;
+    return {
+      ship: { kind: "blind", why: `gh release list --repo ${repo} (${scope}) failed${also}` },
+      unread,
+    };
+  };
+  const stable = releasesFor(gh, repo, "stable", lists);
+  if (stable === undefined) return failed("stable", []);
+
+  const target: MergeTarget = { repo, merge, number, preRelease };
+  const after = (release: Release): boolean => release.publishedAt >= merge.mergedAt;
+  const stableAfter = stable.filter((release) => !release.prerelease && after(release));
+  const state: Compared = { compared: [], unread: [], firstPreRelease: undefined };
+  const byStable = compareRun(gh, target, stableAfter.slice(0, COMPARES_CAP), state);
+  if (byStable !== null) return { ship: byStable, unread: state.unread };
+
+  const budget = COMPARES_CAP - stableAfter.length;
+  const spelled = stable.filter((release) => release.prerelease && after(release));
+  const all = releasesFor(gh, repo, "all", lists);
+  if (all === undefined) {
+    if (budget >= 0) return failed("all", state.unread);
+
+    // the cap was passed on the stable list alone, so the verdict is blind whatever the whole list
+    // holds; its failure undoes no stable read, and the pre-releases the stable page showed count
+    const known = stableAfter.length + spelled.length;
+    const ship = verdictOf(merge.base, known, state.compared, state.unread, undefined);
+    return { ship, unread: state.unread };
   }
-  if (releases.length === 0) return { ship: { kind: "no releases", base: merge.base }, unread: [] };
-
-  const after = releases.filter((release) => release.publishedAt >= merge.mergedAt);
-  const stable = after.filter((release) => !release.prerelease);
-  const pre = after.filter((release) => release.prerelease);
-  const ordered = [...stable, ...pre];
-
-  const compared: string[] = [];
-  const unread: string[] = [];
-  let firstPreRelease: Release | undefined;
-  for (const release of ordered.slice(0, COMPARES_CAP)) {
-    const reading = readRelease(gh, repo, merge, number, release, preRelease);
-    if (reading.kind === "ships") return { ship: reading.ship, unread };
-    if (reading.kind === "pre-release contains") {
-      firstPreRelease = release;
-      break;
-    }
-    if (reading.kind === "does not") compared.push(`${release.tag}: ${reading.status}`);
-    if (reading.kind === "unread") unread.push(reading.what);
+  if (stable.length === 0 && all.length === 0) {
+    return { ship: { kind: "no releases", base: merge.base }, unread: [] };
   }
 
-  const ship = verdictOf(merge.base, ordered.length, compared, unread, firstPreRelease);
-  return { ship, unread };
+  const preAfter = [...all.filter((release) => release.prerelease && after(release))];
+  for (const release of spelled) {
+    if (!preAfter.some((known) => known.tag === release.tag)) preAfter.push(release);
+  }
+  preAfter.sort((a, b) => (a.publishedAt < b.publishedAt ? -1 : 1));
+  const byPre = compareRun(gh, target, preAfter.slice(0, Math.max(0, budget)), state);
+  if (byPre !== null) return { ship: byPre, unread: state.unread };
+
+  const total = stableAfter.length + preAfter.length;
+  const ship = verdictOf(merge.base, total, state.compared, state.unread, state.firstPreRelease);
+  return { ship, unread: state.unread };
 }

@@ -4,26 +4,31 @@ What the `repo` command reads from a repository, where each pin's latest comes f
 
 ## The Readers
 
-| File                              | Pin kind      | Pinned                                                          | Latest from                                                                                        |
-| --------------------------------- | ------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `package.json` engines            | `engine`      | the range, `^1.104.0`                                           | the engine's repository releases (vscode, node, bun)                                               |
-| `package.json` + `bun.lock`       | `dependency`  | the version bun.lock resolved                                   | `bun info <name> version`; a pre-release latest is blind without `--pre-release`                   |
-| `pyproject.toml`                  | `engine`      | `requires-python`                                               | `python/cpython` releases, else its newest tag not a pre-release                                   |
-| `pyproject.toml` + `uv.lock`      | `dependency`  | each version uv.lock resolved, names per PEP 503                | PyPI's JSON API (`PYPI_URL` names a mirror); a pre-release latest is blind without `--pre-release` |
-| `flake.lock`                      | `flake input` | the locked commit, with the branch followed                     | the head of that branch                                                                            |
-| Dockerfile, compose, `.container` | `image`       | the tag of a `ghcr.io/owner/repo` image, two path parts exactly | that repository's releases                                                                         |
-| `hacs.json`                       | `platform`    | the Home Assistant floor                                        | `home-assistant/core` releases                                                                     |
-| `manifest.json`                   | `platform`    | the Cockpit floor, `requires.cockpit`                           | `cockpit-project/cockpit` releases                                                                 |
-| `upstreams.yml`                   | `wrap`        | the version we run, declared                                    | that repository's releases                                                                         |
+| File                              | Pin kind      | Pinned                                                          | Latest from                                                                                                                       |
+| --------------------------------- | ------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `package.json` engines            | `engine`      | the range, `^1.104.0`                                           | the engine's repository releases (vscode, node, bun)                                                                              |
+| `package.json` + `bun.lock`       | `dependency`  | the version bun.lock resolved                                   | `bun info <name> version`, run in the repository; a latest with any hyphen suffix is a pre-release, blind without `--pre-release` |
+| `pyproject.toml`                  | `engine`      | `requires-python`                                               | `python/cpython` releases, else its newest tag not a pre-release                                                                  |
+| `pyproject.toml` + `uv.lock`      | `dependency`  | each version uv.lock resolved, names per PEP 503                | PyPI's JSON API (`PYPI_URL` names a mirror); a pre-release latest is blind without `--pre-release`                                |
+| `flake.lock`                      | `flake input` | the locked commit of each of the flake's own inputs             | the head of the branch followed; an input pinned to a revision is a blind line                                                    |
+| Dockerfile, compose, `.container` | `image`       | the tag of a `ghcr.io/owner/repo` image, two path parts exactly | that repository's releases                                                                                                        |
+| `hacs.json`                       | `platform`    | the Home Assistant floor                                        | `home-assistant/core` releases                                                                                                    |
+| `manifest.json`                   | `platform`    | the Cockpit floor, `requires.cockpit`                           | `cockpit-project/cockpit` releases                                                                                                |
+| `upstreams.yml`                   | `wrap`        | the version we run, declared                                    | that repository's releases                                                                                                        |
 
-A repository that publishes no stable release answers with its newest tag that is not a pre-release, by its spelling or by GitHub's release flag, from the first thirty tags. A repository with none of these files and no comment naming an upstream item is a blind reading, exit 3. A manifest that does not parse is exit 3 too, never an empty read.
+Where the latest comes from, and what refuses:
+
+- **The latest release** is the highest version among the newest thirty stable releases, not the last one published, so a maintenance release cut later does not hide a newer line.
+- **No stable release:** the newest tag that is not a pre-release answers, by its spelling or by GitHub's release flag, from the first thirty tags.
+- **No file the readers know and no comment naming an upstream item:** a blind reading, exit 3.
+- **A manifest that does not parse:** exit 3 too, never an empty read.
 
 ## What Is Not Read
 
 - **Images off GitHub's registry** (`node:20`, `docker.io/...`), or deeper than `ghcr.io/owner/repo`: no registry read; each is a `blind` line.
-- **Transitive dependencies:** only what the manifest declares.
+- **Transitive dependencies:** only what the manifest declares, and only the flake's own inputs, not their inputs.
 - **Lockfiles with no manifest, or a manifest with no lockfile:** the dependencies are named as blind; the engines still read.
-- **A dependency the lockfile does not resolve,** or resolves outside a registry (`workspace:`, `github:`, `file:` in bun.lock; an `editable`, `git`, `directory`, or `path` source in uv.lock): a `blind` line, nothing compares.
+- **A dependency the lockfile does not resolve,** or resolves outside PyPI or npm (`workspace:`, `github:`, `file:` in bun.lock; an `editable`, `git`, `directory`, `path`, or other-index `registry` source in uv.lock): a `blind` line, nothing compares.
 - **Workflow `uses:` pins:** Dependabot's `github-actions` ecosystem owns them.
 
 ## `upstreams.yml`

@@ -13,6 +13,7 @@ import { parseArgs } from "node:util";
 import { BlindReading, GhFailure, ghRunner, loginOf } from "./sweep/gh.mts";
 import { sweepRepo } from "./sweep/repo.mts";
 import {
+  isIsoDate,
   isItemKey,
   readWatermark,
   type Watermark,
@@ -108,8 +109,9 @@ function parsed<T extends FlagTable>(
   }
 }
 
+/** The value as an ISO date GitHub's search reads, else a usage error; a parseable date in another shape is refused too. */
 function isoOrUsage(value: string, what: string): string {
-  if (Number.isNaN(Date.parse(value))) usage(`${what} needs an ISO date, got '${value}'`);
+  if (!isIsoDate(value)) usage(`${what} needs an ISO date, got '${value}'`);
   return value;
 }
 

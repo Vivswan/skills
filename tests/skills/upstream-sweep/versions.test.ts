@@ -45,6 +45,7 @@ describe("the gap from a pin to the latest", () => {
     [">=3.12,<3.14", "3.12.1", "patch"],
     ["3.14.0a3", "3.14.0", "patch"],
     [">=3.12", "v3.13.1", "minor"],
+    ["<3.14,>=3.12", "3.13.1", "minor"],
     ["335", "341", "major"],
     ["latest", "1.0.0", "unknown"],
     ["1.0.0", "nightly", "unknown"],

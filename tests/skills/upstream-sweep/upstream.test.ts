@@ -122,8 +122,14 @@ function merged(mergedAt: string, oid: string, baseRefName: string) {
   return { state: "MERGED", mergedAt, mergeCommit: { oid }, baseRefName };
 }
 
-function releases(repo: string, rows: { tag: string; at: string; pre?: boolean }[]): PlannedCall {
-  const stdout = JSON.stringify(
+interface ReleaseRow {
+  readonly tag: string;
+  readonly at: string;
+  readonly pre?: boolean;
+}
+
+function releaseRows(rows: readonly ReleaseRow[]): string {
+  return JSON.stringify(
     rows.map((row) => ({
       tagName: row.tag,
       publishedAt: row.at,
@@ -131,9 +137,22 @@ function releases(repo: string, rows: { tag: string; at: string; pre?: boolean }
       isDraft: false,
     })),
   );
+}
+
+/** The stable release list, which gh serves with `--exclude-pre-releases`: the rows not marked pre. */
+function releases(repo: string, rows: readonly ReleaseRow[]): PlannedCall {
+  const args = ["release", "list", "--repo", repo, "--exclude-pre-releases", "--limit", "30"];
+  return {
+    args: [...args, "--json", RELEASE_FIELDS],
+    stdout: releaseRows(rows.filter((row) => row.pre !== true)),
+  };
+}
+
+/** The whole release list, read only once no stable release answered. */
+function preReleases(repo: string, rows: readonly ReleaseRow[]): PlannedCall {
   return {
     args: ["release", "list", "--repo", repo, "--limit", "30", "--json", RELEASE_FIELDS],
-    stdout,
+    stdout: releaseRows(rows),
   };
 }
 
@@ -206,7 +225,8 @@ function specimens(): PlannedCall[] {
     codeSearch(GADGETS, 7, { stdout: "[]" }),
     // lamps#3: merged, only a pre-release contains it
     prView(`https://github.com/${LAMPS}/pull/3`, merged("2026-12-16T08:00:00Z", SHA3, "main")),
-    releases(LAMPS, [
+    releases(LAMPS, [{ tag: "v4.0.0", at: "2026-12-01T00:00:00Z" }]),
+    preReleases(LAMPS, [
       { tag: "v4.0.0", at: "2026-12-01T00:00:00Z" },
       { tag: "v4.0.1-beta2", at: "2026-12-17T00:00:00Z", pre: true },
     ]),
@@ -553,6 +573,15 @@ describe("the watermark", () => {
     const state = temps.dir("upstream-sweep-state-");
     mkdirSync(join(state, "upstream-sweep"));
     writeFileSync(join(state, "upstream-sweep", "watermark.json"), '{"since": 5}\n');
+    const shaped = temps.dir("upstream-sweep-state-");
+    mkdirSync(join(shaped, "upstream-sweep"));
+    writeFileSync(
+      join(shaped, "upstream-sweep", "watermark.json"),
+      '{"since": "Dec 1 2026", "waiting": []}\n',
+    );
+    const edited = run(["upstream"], [], { XDG_STATE_HOME: shaped });
+    expect(edited.status).toBe(2);
+    expect(edited.stderr).toContain('got {"since": "Dec 1 2026", "waiting": []}');
     const result = run(["upstream"], [], { XDG_STATE_HOME: state });
     expect(result.status).toBe(2);
     expect(result.stderr).toContain(
@@ -913,6 +942,7 @@ describe("where a merge ships", () => {
         stderr: "gh: Internal Server Error (HTTP 500)\n",
       },
       ...tags.slice(1, 10).map((row) => compare(WIDGETS, SHA12, row.tag, "behind")),
+      preReleases(WIDGETS, tags),
       codeSearch(WIDGETS, 12, { stdout: "[]" }),
       NO_FORKS,
     ];
@@ -954,6 +984,7 @@ describe("where a merge ships", () => {
     const plan = [
       ...mergedPr(LAMPS, 3, "dev", SHA3),
       releases(LAMPS, [{ tag: "v4.0.1-beta2", at: "2026-12-19T00:00:00Z", pre: true }]),
+      preReleases(LAMPS, [{ tag: "v4.0.1-beta2", at: "2026-12-19T00:00:00Z", pre: true }]),
       compare(LAMPS, SHA3, "v4.0.1-beta2", "diverged"),
       {
         args: ["release", "view", "v4.0.1-beta2", "--repo", LAMPS, "--json", "body"],
@@ -1009,6 +1040,7 @@ describe("where a merge ships", () => {
       ...mergedPr(WIDGETS, 12, "main", SHA12),
       releases(WIDGETS, [...stable, ...pre]),
       ...stable.map((row) => compare(WIDGETS, SHA12, row.tag, "behind")),
+      preReleases(WIDGETS, [...stable, ...pre]),
       compare(WIDGETS, SHA12, "v2.1.0-beta1", "ahead"),
       codeSearch(WIDGETS, 12, { stdout: "[]" }),
       NO_FORKS,
@@ -1017,6 +1049,155 @@ describe("where a merge ships", () => {
     expect(result.status).toBe(0);
     expect(squeezed(result.stdout)).toContain("merged into main pre-release only: v2.1.0-beta1");
     expect(result.stdout).not.toContain("blind:");
+    expectConversation(result, plan);
+  });
+
+  test("a stable release the whole list has lost to nightlies still answers from the stable list", () => {
+    const plan = [
+      ...mergedPr(WIDGETS, 12, "main", SHA12),
+      // thirty nightlies came after v2.0.0; the whole list would no longer hold it, and is never read
+      releases(WIDGETS, [{ tag: "v2.0.0", at: "2026-12-19T00:00:00Z" }]),
+      compare(WIDGETS, SHA12, "v2.0.0", "ahead"),
+      codeSearch(WIDGETS, 12, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain(
+      "merged into main v2.0.0 (contains it, 2026-12-19 00:00)",
+    );
+    expectConversation(result, plan);
+  });
+
+  test("no release on either list is 'no releases', and a whole list that fails keeps the stable findings", () => {
+    const none = [
+      ...mergedPr(WIDGETS, 12, "main", SHA12),
+      releases(WIDGETS, []),
+      preReleases(WIDGETS, []),
+      codeSearch(WIDGETS, 12, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const bare = run(["upstream", "--since", SINCE], none);
+    expect(bare.status).toBe(0);
+    expect(squeezed(bare.stdout)).toContain("merged into main no releases: ships from main");
+    expectConversation(bare, none);
+
+    const failing = [
+      ...mergedPr(WIDGETS, 12, "main", SHA12),
+      releases(WIDGETS, [{ tag: "v2.0.0", at: "2026-12-19T00:00:00Z" }]),
+      {
+        args: ["api", `repos/${WIDGETS}/compare/${SHA12}...v2.0.0`, "--jq", ".status"],
+        status: 1,
+        stderr: "gh: Internal Server Error (HTTP 500)\n",
+      },
+      {
+        args: ["release", "list", "--repo", WIDGETS, "--limit", "30", "--json", RELEASE_FIELDS],
+        status: 1,
+        stderr: "gh: Internal Server Error (HTTP 500)\n",
+      },
+      codeSearch(WIDGETS, 12, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], failing);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      `blind:\n  ${WIDGETS}#12: gh release list --repo ${WIDGETS} (all) failed; also not readable: compare of v2.0.0`,
+    );
+    expectConversation(result, failing);
+  });
+
+  test("exactly ten stable misses with a known pre-release left is blind, never unreleased", () => {
+    const stable = Array.from({ length: 10 }, (_, index) => ({
+      tag: `v1.${index}`,
+      at: `2026-12-${String(index + 19).padStart(2, "0")}T00:00:00Z`,
+    }));
+    const spelled = { tag: "v2.0-beta1", at: "2026-12-29T00:00:00Z" };
+    const plan = [
+      ...mergedPr(WIDGETS, 12, "main", SHA12),
+      releases(WIDGETS, [...stable, spelled]),
+      ...stable.map((row) => compare(WIDGETS, SHA12, row.tag, "behind")),
+      preReleases(WIDGETS, [...stable, spelled]),
+      codeSearch(WIDGETS, 12, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE, "--pre-release"], plan);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain(
+      "merged into main blind: 11 releases after the merge",
+    );
+    expectConversation(result, plan);
+  });
+
+  test("exactly ten stable misses and a whole list that fails is blind for the failed read, never unreleased", () => {
+    const tags = Array.from({ length: 10 }, (_, index) => ({
+      tag: `v2.0.${index + 1}`,
+      at: `2026-12-${String(index + 19).padStart(2, "0")}T00:00:00Z`,
+    }));
+    const plan = [
+      ...mergedPr(WIDGETS, 12, "main", SHA12),
+      releases(WIDGETS, tags),
+      ...tags.map((row) => compare(WIDGETS, SHA12, row.tag, "behind")),
+      {
+        args: ["release", "list", "--repo", WIDGETS, "--limit", "30", "--json", RELEASE_FIELDS],
+        status: 1,
+        stderr: "gh: Internal Server Error (HTTP 500)\n",
+      },
+      codeSearch(WIDGETS, 12, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain(
+      `merged into main blind: gh release list --repo ${WIDGETS} (all) failed`,
+    );
+    expectConversation(result, plan);
+  });
+
+  test("past the cap on the stable list alone, a whole list that fails leaves the blind verdict standing", () => {
+    const tags = Array.from({ length: 11 }, (_, index) => ({
+      tag: `v2.0.${index + 1}`,
+      at: `2026-12-${String(index + 19).padStart(2, "0")}T00:00:00Z`,
+    }));
+    const spelled = { tag: "v2.1-beta1", at: "2026-12-30T00:00:00Z" };
+    const plan = [
+      ...mergedPr(WIDGETS, 12, "main", SHA12),
+      releases(WIDGETS, [...tags, spelled]),
+      ...tags.slice(0, 10).map((row) => compare(WIDGETS, SHA12, row.tag, "behind")),
+      {
+        args: ["release", "list", "--repo", WIDGETS, "--limit", "30", "--json", RELEASE_FIELDS],
+        status: 1,
+        stderr: "gh: Internal Server Error (HTTP 500)\n",
+      },
+      codeSearch(WIDGETS, 12, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    // eleven stable releases and the spelled pre-release: twelve known, ten compared
+    expect(squeezed(result.stdout)).toContain(
+      "merged into main blind: 12 releases after the merge",
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a pre-release spelled so but unflagged is read with the pre-releases, even when the whole list has lost it", () => {
+    const nightlies = Array.from({ length: 30 }, (_, index) => ({
+      tag: `v2.1.0-nightly.${index + 1}`,
+      at: `2026-12-${String(19 + Math.floor(index / 4)).padStart(2, "0")}T${String(index % 4).padStart(2, "0")}:00:00Z`,
+      pre: true,
+    }));
+    const spelled = { tag: "v2.0-beta1", at: "2026-12-18T12:00:00Z" };
+    const plan = [
+      ...mergedPr(WIDGETS, 12, "main", SHA12),
+      releases(WIDGETS, [spelled]),
+      preReleases(WIDGETS, nightlies),
+      compare(WIDGETS, SHA12, "v2.0-beta1", "ahead"),
+      codeSearch(WIDGETS, 12, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain("merged into main pre-release only: v2.0-beta1");
     expectConversation(result, plan);
   });
 
@@ -1046,6 +1227,10 @@ describe("where a merge ships", () => {
         { tag: "v4.0.0", at: "2026-12-01T00:00:00Z" },
         { tag: "v4.0.1-beta2", at: "2026-12-19T00:00:00Z", pre: true },
       ]),
+      preReleases(LAMPS, [
+        { tag: "v4.0.0", at: "2026-12-01T00:00:00Z" },
+        { tag: "v4.0.1-beta2", at: "2026-12-19T00:00:00Z", pre: true },
+      ]),
       compare(LAMPS, SHA3, "v4.0.1-beta2", "ahead"),
       codeSearch(LAMPS, 3, { stdout: "[]" }),
       NO_FORKS,
@@ -1067,6 +1252,7 @@ describe("where a merge ships", () => {
       ...mergedPr(WIDGETS, 12, "main", SHA12),
       releases(WIDGETS, tags),
       ...tags.slice(0, 10).map((row) => compare(WIDGETS, SHA12, row.tag, "behind")),
+      preReleases(WIDGETS, tags),
       codeSearch(WIDGETS, 12, { stdout: "[]" }),
       NO_FORKS,
     ];
@@ -1128,6 +1314,73 @@ describe("a read that failed", () => {
     );
     expect(result.stdout).toContain(
       `blind:\n  ${TOOLS}#30: the view could not be read (gh: Internal Server Error (HTTP 500))\n\nrun started`,
+    );
+    expectConversation(result, plan);
+  });
+
+  test("an issue open again since the search is said so, with nothing else read", () => {
+    const plan = [
+      LOGIN,
+      search("prs", SINCE, 1000, []),
+      search("issues", SINCE, 1000, [
+        itemRow(TOOLS, 30, "telemetry on by default", "2026-12-05T01:00:00Z", "issue"),
+      ]),
+      {
+        args: ["issue", "view", `https://github.com/${TOOLS}/issues/30`, "--json", ISSUE_FIELDS],
+        stdout: JSON.stringify({
+          state: "OPEN",
+          stateReason: null,
+          closedByPullRequestsReferences: [],
+        }),
+      },
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain(
+      `${TOOLS} #30 (issue) 2026-12-05 01:00 reopened since the search - code ?, local -`,
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a pull request open again since the search is said so, with nothing else read", () => {
+    const plan = [
+      LOGIN,
+      search("prs", SINCE, 1000, [itemRow(WIDGETS, 12, "a fix", "2026-12-18T09:00:00Z", "pr")]),
+      search("issues", SINCE, 1000, []),
+      prView(`https://github.com/${WIDGETS}/pull/12`, {
+        state: "OPEN",
+        mergedAt: null,
+        mergeCommit: null,
+        baseRefName: "main",
+      }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain(
+      `${WIDGETS} #12 (pr) 2026-12-18 09:00 reopened since the search - code ?, local -`,
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a code search page at its cap is a blind line, with the hits kept", () => {
+    const hits = Array.from({ length: 20 }, (_, index) => ({
+      repository: { nameWithOwner: "example-user/dotfiles" },
+      path: `steps/${index}.sh`,
+    }));
+    const plan = [
+      ...mergedPr(WIDGETS, 12, "main", SHA12),
+      releases(WIDGETS, [{ tag: "v2.0.0", at: "2026-12-22T15:00:00Z" }]),
+      compare(WIDGETS, SHA12, "v2.0.0", "ahead"),
+      codeSearch(WIDGETS, 12, { stdout: JSON.stringify(hits) }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain("code 20, local -");
+    expect(result.stdout).toContain(
+      `blind:\n  code search for ${WIDGETS}#12 returned its cap of 20 files; more may name it`,
     );
     expectConversation(result, plan);
   });
@@ -1336,6 +1589,7 @@ describe("usage", () => {
     [["upstream", "--bogus"], "--bogus"],
     [["mark"], "mark takes one ISO date"],
     [["mark", "soon"], "mark needs an ISO date, got 'soon'"],
+    [["mark", "Dec 1 2026"], "mark needs an ISO date, got 'Dec 1 2026'"],
     [["mark", SINCE, "--waiting", "widgets#3"], "--waiting needs owner/repo#N, got 'widgets#3'"],
     [["repo", "--since", "x"], "--since"],
     [["repo", "--root", "/nonexistent-dir"], "--root /nonexistent-dir: not a directory"],

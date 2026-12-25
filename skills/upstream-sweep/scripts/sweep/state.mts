@@ -10,6 +10,9 @@ import { dirname, isAbsolute, join } from "node:path";
 /** An item key as the waiting list holds it: `owner/repo#12`. */
 const ITEM_KEY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]*$/;
 
+/** A date in the ISO shape GitHub's search reads: a day, or a day and time with a zone. */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+
 /** What the state file holds. */
 export interface Watermark {
   /** The start of the last accepted run; the next window opens here. */
@@ -32,6 +35,11 @@ export function watermarkPath(env: NodeJS.ProcessEnv = process.env): string {
 /** Whether `key` is an item key the waiting list may hold. */
 export function isItemKey(key: string): boolean {
   return ITEM_KEY.test(key);
+}
+
+/** Whether `value` is an ISO date the search reads, by shape and by calendar. */
+export function isIsoDate(value: string): boolean {
+  return ISO_DATE.test(value) && !Number.isNaN(Date.parse(value));
 }
 
 /** The saved watermark, or undefined when none was saved. A file of another shape throws. */
@@ -57,7 +65,7 @@ export function readWatermark(path: string = watermarkPath()): Watermark | undef
   const waiting = record.waiting;
   const shaped =
     typeof since === "string" &&
-    !Number.isNaN(Date.parse(since)) &&
+    isIsoDate(since) &&
     Array.isArray(waiting) &&
     waiting.every((key) => typeof key === "string" && isItemKey(key));
   if (!shaped) {

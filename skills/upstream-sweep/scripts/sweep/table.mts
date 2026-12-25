@@ -13,7 +13,7 @@ import type {
   UpstreamDocument,
 } from "./records.mts";
 
-/** Wider cells are cut, since a table past this is read sideways. */
+/** Wider cells are cut, except in the last column, since a table past this is read sideways. */
 const CELL_CAP = 60;
 
 /** A commit is shown by its first characters, as git shows it. */
@@ -29,10 +29,13 @@ export function localDate(iso: string): string {
   return date.toLocaleString("sv-SE", { hour12: false }).slice(0, 16);
 }
 
-/** Aligned columns, a header row, and a rule under it. */
+/** Aligned columns, a header row, and a rule under it; the last column is never cut, since nothing aligns after it. */
 export function table(headers: readonly string[], rows: readonly (readonly string[])[]): string {
+  const last = headers.length - 1;
   const cells = (row: readonly string[]): string[] =>
-    row.map((cell) => (cell.length > CELL_CAP ? `${cell.slice(0, CELL_CAP - 1)}~` : cell));
+    row.map((cell, column) =>
+      column < last && cell.length > CELL_CAP ? `${cell.slice(0, CELL_CAP - 1)}~` : cell,
+    );
   const all = [cells(headers), ...rows.map(cells)];
   const widths = headers.map((_, column) =>
     Math.max(...all.map((row) => (row[column] ?? "").length)),
@@ -69,6 +72,8 @@ function reasonText(reason: CloseReason, itemRepo: string): string {
     case "not planned":
     case "duplicate":
       return reason.kind;
+    case "reopened":
+      return "reopened since the search";
     case "unreadable":
       return `unreadable: ${reason.why}`;
   }

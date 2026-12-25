@@ -19,7 +19,7 @@ import {
   stringField,
 } from "./gh.mts";
 import type { CommentReport, Gap, Pin, PinReport, RepoDocument } from "./records.mts";
-import { compareStatus, releasesOf } from "./releases.mts";
+import { compareStatus, type Release, releasesOf } from "./releases.mts";
 import { referencesOf } from "./traces.mts";
 import { gapOf, versionOf } from "./versions.mts";
 
@@ -52,8 +52,14 @@ const REFERENCES_CAP = 200;
 /** PyPI's JSON API, where `PYPI_URL` names no mirror. */
 const PYPI_DEFAULT = "https://pypi.org/pypi";
 
+/** PyPI's own simple index, whose versions the default JSON API answers for; a mirror named by `PYPI_URL` answers for its own origin. */
+const PYPI_INDEX = /^https:\/\/pypi\.org\/simple\/?$/i;
+
 /** Tags read when a repository publishes no release; the first that is not a pre-release is the latest. */
 const TAGS_PAGE = 30;
+
+/** Nested `follows` paths deeper than this form a cycle, which a lock never writes on purpose. */
+const FOLLOWS_DEPTH = 32;
 
 /** A commit in a blind line, by its first characters, as git shows it. */
 const SHORT_SHA = 12;
@@ -80,7 +86,7 @@ type TagReading =
   | { readonly kind: "none" }
   | { readonly kind: "failed"; readonly why: string };
 
-/** Where uv.lock resolved one version of a package from: null for a registry, else the source as `editable ../pkg`, `git <url>`, `directory <path>`. */
+/** Where uv.lock resolved one version of a package from: null for PyPI (or the mirror `PYPI_URL` names), else the source as `editable ../pkg`, `git <url>`, `registry <url>`. */
 type UvSource = string | null;
 
 /** One version uv.lock resolved for a package, with where it came from. */
@@ -130,6 +136,19 @@ function recordOf0(value: unknown): Record<string, unknown> {
 /** A distribution name as PEP 503 normalizes it: lowercase, runs of `-`, `_`, `.` as one `-`. */
 function normalizedName(name: string): string {
   return name.toLowerCase().replace(/[-_.]+/g, "-");
+}
+
+/** Whether a uv.lock registry URL is PyPI's own index, or shares its origin with the mirror `PYPI_URL` names. */
+function isPypiIndex(url: string): boolean {
+  if (PYPI_INDEX.test(url)) return true;
+
+  const mirror = process.env.PYPI_URL;
+  if (mirror === undefined) return false;
+  try {
+    return new URL(url).origin === new URL(mirror).origin;
+  } catch {
+    return false;
+  }
 }
 
 function blindUnreadable(name: string, why: string): Latest {
@@ -242,7 +261,8 @@ function uvResolution(entry: unknown): { key: string; resolution: UvResolution }
 
   const source = isRecord(entry.source) ? entry.source : {};
   const [kind, place] = Object.entries(source)[0] ?? [];
-  const origin = kind === undefined || kind === "registry" ? null : `${kind} ${String(place)}`;
+  const pypi = kind === "registry" && isPypiIndex(String(place));
+  const origin = kind === undefined || pypi ? null : `${kind} ${String(place)}`;
   return { key: normalizedName(name), resolution: { version, source: origin } };
 }
 
@@ -291,7 +311,7 @@ function uvPins(
     for (const { version, source } of ordered) {
       if (source !== null) {
         blind.push(
-          `pyproject.toml names ${name}, which uv.lock resolves from ${source} at ${version}, not a registry; nothing compares`,
+          `pyproject.toml names ${name}, which uv.lock resolves from ${source} at ${version}, not PyPI; nothing compares`,
         );
         continue;
       }
@@ -344,8 +364,8 @@ function pythonPins(root: string, blind: string[]): Pin[] {
   return [...pins, ...uvPins(declared, uvLockVersions(lock), blind)];
 }
 
-/** One flake.lock node as a pin: a GitHub input at its locked commit, with the branch it follows. */
-function flakePin(node: unknown): Pin | undefined {
+/** One flake.lock node as a pin: a GitHub input at its locked commit, with the branch it follows; one pinned to a revision is a blind line. */
+function flakePin(name: string, node: unknown, blind: string[]): Pin | undefined {
   const original = recordIn(node, "original");
   if (original.type !== "github") return undefined;
 
@@ -354,6 +374,10 @@ function flakePin(node: unknown): Pin | undefined {
   const rev = stringField(recordIn(node, "locked"), "rev");
   if (owner === null || repo === null || rev === null) return undefined;
 
+  if (stringField(original, "rev") !== null) {
+    blind.push(`flake.lock: input ${name} is pinned to a revision on purpose, so nothing compares`);
+    return undefined;
+  }
   const ref = stringField(original, "ref") ?? undefined;
   return {
     kind: "flake input",
@@ -364,18 +388,46 @@ function flakePin(node: unknown): Pin | undefined {
   };
 }
 
-function flakePins(root: string): Pin[] {
+/** The node an input names: a node key, or a `follows` path, which the lock always writes from its root; a cycle resolves to nothing. */
+function flakeNodeOf(
+  nodes: Record<string, unknown>,
+  root: string,
+  input: unknown,
+  depth = 0,
+): string | undefined {
+  if (typeof input === "string") return input;
+  if (!Array.isArray(input) || depth > FOLLOWS_DEPTH) return undefined;
+
+  let at = root;
+  for (const step of input) {
+    const next = recordIn(nodes[at], "inputs")[String(step)];
+    const key = flakeNodeOf(nodes, root, next, depth + 1);
+    if (key === undefined) return undefined;
+    at = key;
+  }
+  return at;
+}
+
+/** The flake's own inputs, not their inputs, each at its locked commit. */
+function flakePins(root: string, blind: string[]): Pin[] {
   const text = readText(root, "flake.lock");
   if (text === undefined) return [];
 
+  const lock = parsed("flake.lock", () => JSON.parse(text));
+  const nodes = recordIn(lock, "nodes");
+  const rootName = (isRecord(lock) ? stringField(lock, "root") : null) ?? "root";
   const pins: Pin[] = [];
-  for (const node of Object.values(
-    recordIn(
-      parsed("flake.lock", () => JSON.parse(text)),
-      "nodes",
-    ),
-  )) {
-    const pin = flakePin(node);
+  const seen = new Set<string>();
+  for (const [name, input] of Object.entries(recordIn(nodes[rootName], "inputs"))) {
+    const key = flakeNodeOf(nodes, rootName, input);
+    if (key === undefined) {
+      blind.push(`flake.lock: input ${name} does not resolve to a node, so nothing compares`);
+      continue;
+    }
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const pin = flakePin(name, nodes[key], blind);
     if (pin !== undefined) pins.push(pin);
   }
   return pins;
@@ -447,9 +499,10 @@ function platformPins(root: string): Pin[] {
   return pins;
 }
 
-/** A registry's latest as the reading, unless it is a pre-release and none was asked for. */
+/** A registry's latest as the reading, unless it is a pre-release and none was asked for; on npm any hyphen suffix is one. */
 function registryLatest(name: string, version: string, notes: string, preRelease: boolean): Latest {
-  if (!preRelease && versionOf(version)?.preRelease === true) {
+  const semverPre = name.startsWith("npm:") && version.includes("-");
+  if (!preRelease && (semverPre || versionOf(version)?.preRelease === true)) {
     return blindUnreadable(
       name,
       `latest ${version} is a pre-release; --pre-release to compare against it`,
@@ -458,8 +511,9 @@ function registryLatest(name: string, version: string, notes: string, preRelease
   return { version, publishedAt: null, notes, blind: null };
 }
 
-function npmLatest(name: string, preRelease: boolean): Latest {
-  const run = spawnSync("bun", ["info", name, "version"], { encoding: "utf8" });
+/** npm's latest through `bun info`, run in the repository so its own registry settings apply. */
+function npmLatest(name: string, preRelease: boolean, root: string): Latest {
+  const run = spawnSync("bun", ["info", name, "version"], { encoding: "utf8", cwd: root });
   const version = run.status === 0 ? (run.stdout.trim().split("\n").at(-1) ?? "") : "";
   if (version === "") return blindUnreadable(`npm:${name}`, `bun info ${name} version failed`);
 
@@ -506,22 +560,41 @@ function latestTag(
   return { kind: "none" };
 }
 
+/** The highest version among releases, a tag with digits before one without; publication order decides between versions that do not order. */
+function highestRelease(releases: readonly Release[]): Release | undefined {
+  const versioned = releases.filter((release) => versionOf(release.tag) !== undefined);
+  let best: Release | undefined;
+  for (const release of versioned.length > 0 ? versioned : releases) {
+    if (best === undefined) {
+      best = release;
+      continue;
+    }
+    const gap = gapOf(best.tag, release.tag);
+    if (gap !== "ahead") best = release;
+  }
+  return best;
+}
+
 /** A GitHub repository's latest release, else its latest tag. */
 function githubLatest(gh: Gh, repo: string, preRelease: boolean): Latest {
-  const releases = releasesOf(gh, repo);
   const notes = `https://github.com/${repo}/releases`;
+  const releases = releasesOf(gh, repo, preRelease ? "all" : "stable");
   if (releases === undefined) {
     return blindUnreadable(repo, `gh release list --repo ${repo} failed`);
   }
 
   const candidates = preRelease ? releases : releases.filter((release) => !release.prerelease);
-  const latest = candidates.at(-1);
+  const latest = highestRelease(candidates);
   if (latest !== undefined) {
     return { version: latest.tag, publishedAt: latest.publishedAt, notes, blind: null };
   }
 
+  const every = preRelease ? releases : releasesOf(gh, repo, "all");
+  if (every === undefined) {
+    return blindUnreadable(repo, `gh release list --repo ${repo} (all) failed`);
+  }
   const flagged = new Set(
-    releases.filter((release) => release.prerelease).map((release) => release.tag),
+    every.filter((release) => release.prerelease).map((release) => release.tag),
   );
   const tag = latestTag(gh, repo, preRelease, flagged);
   if (tag.kind === "failed")
@@ -551,9 +624,9 @@ function branchHead(gh: Gh, repo: string, ref: string | undefined): Latest {
   return { version: sha, publishedAt: stringField(committer, "date"), notes, blind: null };
 }
 
-async function latestOf(gh: Gh, pin: Pin, preRelease: boolean): Promise<Latest> {
+async function latestOf(gh: Gh, pin: Pin, preRelease: boolean, root: string): Promise<Latest> {
   if (pin.kind === "flake input") return branchHead(gh, pin.upstream, pin.ref);
-  if (pin.upstream.startsWith("npm:")) return npmLatest(pin.upstream.slice(4), preRelease);
+  if (pin.upstream.startsWith("npm:")) return npmLatest(pin.upstream.slice(4), preRelease, root);
   if (pin.upstream.startsWith("pypi:")) return pypiLatest(pin.upstream.slice(5), preRelease);
   return githubLatest(gh, pin.upstream, preRelease);
 }
@@ -594,6 +667,7 @@ async function pinReports(
   gh: Gh,
   pins: readonly Pin[],
   preRelease: boolean,
+  root: string,
   blind: string[],
 ): Promise<PinReport[]> {
   const cache = new Map<string, Promise<Latest>>();
@@ -602,7 +676,7 @@ async function pinReports(
     const key = `${pin.kind === "flake input" ? "head:" : ""}${pin.upstream}@${pin.ref ?? ""}`;
     let lookup = cache.get(key);
     if (lookup === undefined) {
-      lookup = latestOf(gh, pin, preRelease);
+      lookup = latestOf(gh, pin, preRelease, root);
       cache.set(key, lookup);
     }
     const latest = await lookup;
@@ -666,7 +740,7 @@ export async function sweepRepo(gh: Gh, options: RepoOptions): Promise<RepoDocum
     ...declaredWraps(root),
     ...packagePins(root, blind),
     ...pythonPins(root, blind),
-    ...flakePins(root),
+    ...flakePins(root, blind),
     ...imagePins(root, blind),
     ...platformPins(root),
   ];
@@ -678,7 +752,7 @@ export async function sweepRepo(gh: Gh, options: RepoOptions): Promise<RepoDocum
     );
   }
 
-  const reports = await pinReports(gh, pins, options.preRelease, blind);
+  const reports = await pinReports(gh, pins, options.preRelease, root, blind);
   const shown = reports.filter(
     (report) => !(report.pin.kind === "dependency" && report.gap === "patch"),
   );

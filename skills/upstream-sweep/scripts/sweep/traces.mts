@@ -3,8 +3,8 @@
 // repository names so each can be checked for its state today. A lockfile and a changelog name
 // items as history, not as reasons, so neither is scanned.
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { type Dirent, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, join, relative, sep } from "node:path";
 import type { Item, Trace } from "./records.mts";
 
 /** Directories no scan enters: dependencies, build output, git's own store, sibling worktrees. */
@@ -83,17 +83,66 @@ function isScanned(root: string, path: string): boolean {
   return statSync(path).size <= MAX_TEXT_BYTES;
 }
 
-/** Every text file under `root`, as paths relative to it, in a stable order. */
+/** Where a path really is, or undefined when it dangles or loops. */
+function realOf(path: string): string | undefined {
+  try {
+    return realpathSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a link's target lies inside the tree and outside every skipped directory; a link elsewhere is not followed. */
+function insideTree(rootReal: string, targetReal: string): boolean {
+  if (targetReal !== rootReal && !targetReal.startsWith(rootReal + sep)) return false;
+  return !relative(rootReal, targetReal)
+    .split(sep)
+    .some((segment) => SKIPPED_DIRS.has(segment));
+}
+
+/** What a directory entry is, a symlink followed only inside the tree: a directory, a file, or nothing. */
+function entryKind(rootReal: string, path: string, entry: Dirent): "directory" | "file" | "none" {
+  if (!entry.isSymbolicLink()) {
+    if (entry.isDirectory()) return "directory";
+    return entry.isFile() ? "file" : "none";
+  }
+  const real = realOf(path);
+  if (real === undefined || !insideTree(rootReal, real)) return "none";
+
+  const target = statSync(real);
+  if (target.isDirectory()) return "directory";
+  return target.isFile() ? "file" : "none";
+}
+
+/**
+ * Every text file under `root`, as paths relative to it, in a stable order. A symlink is followed
+ * when its target lies inside the tree and outside the skipped directories and files, and each
+ * file and directory is read once, at the first path that reaches it.
+ */
 export function textFiles(root: string): string[] {
+  const rootReal = realpathSync(root);
   const found: string[] = [];
+  const seen = new Set<string>();
+  const admit = (path: string): void => {
+    const real = isScanned(root, path) ? realOf(path) : undefined;
+    if (real === undefined || seen.has(real)) return;
+    if (SKIPPED_FILES.test(relative(rootReal, real))) return;
+    seen.add(real);
+    found.push(relative(root, path));
+  };
   const walk = (dir: string): void => {
+    const real = realOf(dir);
+    if (real === undefined || seen.has(real)) return;
+    seen.add(real);
+
     const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
       a.name < b.name ? -1 : 1,
     );
     for (const entry of entries) {
       const path = join(dir, entry.name);
-      if (entry.isDirectory() && !SKIPPED_DIRS.has(entry.name)) walk(path);
-      else if (entry.isFile() && isScanned(root, path)) found.push(relative(root, path));
+      const kind = entryKind(rootReal, path, entry);
+      if (kind === "directory" && !SKIPPED_DIRS.has(entry.name)) walk(path);
+      else if (kind === "file") admit(path);
     }
   };
   walk(root);

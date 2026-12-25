@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
 import { fakeGh, type PlannedCall } from "../../helpers/fake-gh";
@@ -48,10 +48,13 @@ function fakeBun(dir: string): string {
   const script = [
     "#!/usr/bin/env bash",
     'if [ "$1" = "info" ] && [ "$3" = "version" ]; then',
+    '  if [ -n "$BUN_INFO_CWD_LOG" ]; then pwd >> "$BUN_INFO_CWD_LOG"; fi',
     '  case "$2" in',
     "    zod) echo 4.2.0 ;;",
     "    yaml) echo 2.9.2 ;;",
     "    next-thing) echo 2.0.0-beta.1 ;;",
+    "    edge-thing) echo 2.0.0-next.1 ;;",
+    "    @scope/very-long-package-name-for-the-table) echo 1.1.0 ;;",
     '    *) echo "no such package: $2" >&2; exit 1 ;;',
     "  esac",
     "  exit 0",
@@ -63,7 +66,11 @@ function fakeBun(dir: string): string {
   return bin;
 }
 
-async function run(args: string[], plan: PlannedCall[]): Promise<Run> {
+async function run(
+  args: string[],
+  plan: PlannedCall[],
+  env: Record<string, string> = {},
+): Promise<Run> {
   const dir = temps.dir("upstream-sweep-repo-");
   const gh = fakeGh(dir, plan);
   const bun = fakeBun(join(dir, "fake-bun"));
@@ -75,6 +82,7 @@ async function run(args: string[], plan: PlannedCall[]): Promise<Run> {
       REAL_BUN: process.execPath,
       PYPI_URL: `http://127.0.0.1:${pypi.port}/pypi`,
       TZ: "UTC",
+      ...env,
     },
     stdin: "ignore",
     stdout: "pipe",
@@ -96,18 +104,37 @@ function squeezed(text: string): string {
   return text.replace(/ {2,}/g, " ");
 }
 
-function releases(repo: string, rows: { tag: string; at: string }[]): PlannedCall {
-  const stdout = JSON.stringify(
+interface ReleaseRow {
+  readonly tag: string;
+  readonly at: string;
+  readonly pre?: boolean;
+}
+
+function releaseRows(rows: readonly ReleaseRow[]): string {
+  return JSON.stringify(
     rows.map((row) => ({
       tagName: row.tag,
       publishedAt: row.at,
-      isPrerelease: false,
+      isPrerelease: row.pre === true,
       isDraft: false,
     })),
   );
+}
+
+/** The stable release list, which gh serves with `--exclude-pre-releases`: the rows not marked pre. */
+function releases(repo: string, rows: readonly ReleaseRow[]): PlannedCall {
+  const args = ["release", "list", "--repo", repo, "--exclude-pre-releases", "--limit", "30"];
+  return {
+    args: [...args, "--json", RELEASE_FIELDS],
+    stdout: releaseRows(rows.filter((row) => row.pre !== true)),
+  };
+}
+
+/** The whole release list, read when the stable list is empty or `--pre-release` is given. */
+function allReleases(repo: string, rows: readonly ReleaseRow[]): PlannedCall {
   return {
     args: ["release", "list", "--repo", repo, "--limit", "30", "--json", RELEASE_FIELDS],
-    stdout,
+    stdout: releaseRows(rows),
   };
 }
 
@@ -211,6 +238,7 @@ function fixturePlan(): PlannedCall[] {
     ]),
     releases("microsoft/vscode", [{ tag: "1.106.0", at: "2026-12-11T00:00:00Z" }]),
     releases("python/cpython", []),
+    allReleases("python/cpython", []),
     // no release: the newest tag that is not a pre-release answers
     {
       args: ["api", "repos/python/cpython/tags?per_page=30"],
@@ -378,7 +406,7 @@ describe("what the repo command refuses", () => {
         "uv.lock":
           'version = 1\n\n[[package]]\nname = "requests"\nversion = "2.32.3"\nsource = { editable = "../requests" }\n',
       },
-      "pyproject.toml names requests, which uv.lock resolves from editable ../requests at 2.32.3, not a registry; nothing compares",
+      "pyproject.toml names requests, which uv.lock resolves from editable ../requests at 2.32.3, not PyPI; nothing compares",
     ],
     [
       "a lockfile with no manifest beside it",
@@ -463,7 +491,7 @@ describe("what the repo command says it could not read", () => {
     );
   });
 
-  test("an npm alias is compared as the package bun.lock resolved it to", async () => {
+  test("an npm alias is compared as the package bun.lock resolved it to, from the repository", async () => {
     const root = temps.dir("upstream-sweep-alias-");
     writeFileSync(
       join(root, "package.json"),
@@ -473,10 +501,13 @@ describe("what the repo command says it could not read", () => {
       join(root, "bun.lock"),
       '{ "lockfileVersion": 1, "packages": { "legacy": ["zod@4.1.0", "", {}, "sha512-x"] } }\n',
     );
-    const result = await run(["repo", "--root", root], []);
+    const log = join(temps.dir("upstream-sweep-cwd-"), "cwd.log");
+    const result = await run(["repo", "--root", root], [], { BUN_INFO_CWD_LOG: log });
     expect(result.status).toBe(0);
     expect(squeezed(result.stdout)).toContain("dependency npm:zod 4.1.0 4.2.0 minor bun.lock");
     expect(result.stdout).not.toContain("legacy");
+    // bun info ran in the repository, so its own registry settings would apply
+    expect(readFileSync(log, "utf8").trim()).toBe(realpathSync(root));
   });
 
   test("one version from two uv sources keeps the registry pin and names the other as blind", async () => {
@@ -508,7 +539,7 @@ describe("what the repo command says it could not read", () => {
       "dependency pypi:requests 2.32.3 2.33.0 minor uv.lock",
     );
     expect(result.stdout).toContain(
-      "blind:\n  pyproject.toml names requests, which uv.lock resolves from editable ../requests at 2.32.3, not a registry; nothing compares",
+      "blind:\n  pyproject.toml names requests, which uv.lock resolves from editable ../requests at 2.32.3, not PyPI; nothing compares",
     );
   });
 
@@ -599,6 +630,7 @@ describe("what the repo command says it could not read", () => {
     const plan: PlannedCall[] = [
       releases("octo-org/console", [{ tag: "v0.1.17", at: "2026-12-20T00:00:00Z" }]),
       releases("python/cpython", []),
+      allReleases("python/cpython", []),
       {
         args: ["api", "repos/python/cpython/tags?per_page=30"],
         status: 1,
@@ -626,26 +658,8 @@ describe("what the repo command says it could not read", () => {
       '[project]\nname = "demo"\nrequires-python = ">=3.12"\n',
     );
     const plan: PlannedCall[] = [
-      {
-        args: [
-          "release",
-          "list",
-          "--repo",
-          "python/cpython",
-          "--limit",
-          "30",
-          "--json",
-          RELEASE_FIELDS,
-        ],
-        stdout: JSON.stringify([
-          {
-            tagName: "v3.14.0",
-            publishedAt: "2026-12-20T00:00:00Z",
-            isPrerelease: true,
-            isDraft: false,
-          },
-        ]),
-      },
+      releases("python/cpython", []),
+      allReleases("python/cpython", [{ tag: "v3.14.0", at: "2026-12-20T00:00:00Z", pre: true }]),
       {
         args: ["api", "repos/python/cpython/tags?per_page=30"],
         stdout: JSON.stringify([{ name: "v3.14.0" }, { name: "v3.13.1" }]),
@@ -657,6 +671,230 @@ describe("what the repo command says it could not read", () => {
       "engine python/cpython >=3.12 v3.13.1 minor pyproject.toml https://github.com/python/cpython/tags",
     );
     expectConversation(result, plan);
+  });
+
+  test("the latest release is the highest version, not the last published", async () => {
+    const root = temps.dir("upstream-sweep-highest-");
+    writeFileSync(join(root, "upstreams.yml"), "octo-org/console: 3.0.0\n");
+    const plan: PlannedCall[] = [
+      releases("octo-org/console", [
+        { tag: "v3.1.0", at: "2026-12-10T00:00:00Z" },
+        { tag: "v2.8.1", at: "2026-12-20T00:00:00Z" },
+      ]),
+    ];
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain(
+      "wrap octo-org/console 3.0.0 v3.1.0 minor upstreams.yml",
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a release tag with no digits never beats a versioned one, however late it was published", async () => {
+    const root = temps.dir("upstream-sweep-continuous-");
+    writeFileSync(join(root, "upstreams.yml"), "octo-org/console: 3.0.0\n");
+    const plan: PlannedCall[] = [
+      releases("octo-org/console", [
+        { tag: "v3.1.0", at: "2026-12-10T00:00:00Z" },
+        { tag: "continuous", at: "2026-12-20T00:00:00Z" },
+      ]),
+    ];
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain(
+      "wrap octo-org/console 3.0.0 v3.1.0 minor upstreams.yml",
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a uv.lock package from the mirror PYPI_URL names compares like one from PyPI", async () => {
+    const root = temps.dir("upstream-sweep-mirror-");
+    writeFileSync(
+      join(root, "pyproject.toml"),
+      '[project]\nname = "demo"\ndependencies = ["requests"]\n',
+    );
+    writeFileSync(
+      join(root, "uv.lock"),
+      `version = 1\n\n[[package]]\nname = "requests"\nversion = "2.32.3"\nsource = { registry = "http://127.0.0.1:${pypi.port}/simple" }\n`,
+    );
+    const result = await run(["repo", "--root", root], []);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain(
+      "dependency pypi:requests 2.32.3 2.33.0 minor uv.lock",
+    );
+    expect(result.stdout).not.toContain("blind:");
+  });
+
+  test("a release whose tag spells a pre-release is one, whatever GitHub's flag", async () => {
+    const root = temps.dir("upstream-sweep-spelled-");
+    writeFileSync(join(root, "upstreams.yml"), "octo-org/console: 4.0.0\n");
+    const plan: PlannedCall[] = [
+      releases("octo-org/console", [
+        { tag: "v4.0.0", at: "2026-12-10T00:00:00Z" },
+        { tag: "v4.0.1-beta2", at: "2026-12-20T00:00:00Z" },
+      ]),
+    ];
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.status).toBe(0);
+    expect(squeezed(result.stdout)).toContain(
+      "wrap octo-org/console 4.0.0 v4.0.0 same upstreams.yml",
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a Python dependency from an index other than PyPI is a blind line, and an npm latest with any hyphen suffix is a pre-release", async () => {
+    const root = temps.dir("upstream-sweep-index-");
+    writeFileSync(
+      join(root, "pyproject.toml"),
+      '[project]\nname = "demo"\ndependencies = ["widgets"]\n',
+    );
+    writeFileSync(
+      join(root, "uv.lock"),
+      'version = 1\n\n[[package]]\nname = "widgets"\nversion = "1.0.0"\nsource = { registry = "https://example.com/simple" }\n',
+    );
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { "edge-thing": "^1" } }),
+    );
+    writeFileSync(
+      join(root, "bun.lock"),
+      '{ "lockfileVersion": 1, "packages": { "edge-thing": ["edge-thing@1.0.0", "", {}, "sha512-x"] } }\n',
+    );
+    const result = await run(["repo", "--root", root], []);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      "  pyproject.toml names widgets, which uv.lock resolves from registry https://example.com/simple at 1.0.0, not PyPI; nothing compares",
+    );
+    expect(result.stdout).toContain(
+      "  npm:edge-thing: latest 2.0.0-next.1 is a pre-release; --pre-release to compare against it",
+    );
+  });
+
+  test("only the flake's own inputs are pins, a follows path restarts at the root, and a pinned revision is a blind line", async () => {
+    const root = temps.dir("upstream-sweep-flake-inputs-");
+    writeFileSync(
+      join(root, "flake.lock"),
+      JSON.stringify({
+        nodes: {
+          "flake-utils": {
+            inputs: { systems: "systems" },
+            locked: { rev: "1".repeat(40) },
+            original: { type: "github", owner: "octo-org", repo: "flake-utils" },
+          },
+          systems: {
+            locked: { rev: "2".repeat(40) },
+            original: { type: "github", owner: "octo-org", repo: "systems" },
+          },
+          pinned: {
+            locked: { rev: "3".repeat(40) },
+            original: { type: "github", owner: "octo-org", repo: "pinned", rev: "3".repeat(40) },
+          },
+          tool: {
+            inputs: { pkgs: ["tool", "deep"], deep: "deep_2" },
+            locked: { rev: "4".repeat(40) },
+            original: { type: "github", owner: "octo-org", repo: "tool" },
+          },
+          deep_2: {
+            locked: { rev: "5".repeat(40) },
+            original: { type: "github", owner: "octo-org", repo: "deep" },
+          },
+          orphan: {
+            locked: { rev: "6".repeat(40) },
+            original: { type: "github", owner: "octo-org", repo: "orphan" },
+          },
+          ring: {
+            inputs: { back: ["ring", "back"] },
+            locked: { rev: "7".repeat(40) },
+            original: { type: "github", owner: "octo-org", repo: "ring" },
+          },
+          root: {
+            inputs: {
+              "flake-utils": "flake-utils",
+              pinned: "pinned",
+              also: ["flake-utils", "systems"],
+              tool: "tool",
+              alias: ["tool", "pkgs"],
+              ring: "ring",
+              cycle: ["ring", "back"],
+            },
+          },
+        },
+        root: "root",
+        version: 7,
+      }),
+    );
+    const plan: PlannedCall[] = [
+      {
+        args: ["api", "repos/octo-org/flake-utils/commits/HEAD"],
+        stdout: JSON.stringify({
+          sha: "1".repeat(40),
+          commit: { committer: { date: "2026-12-23T00:00:00Z" } },
+        }),
+      },
+      {
+        args: ["api", "repos/octo-org/systems/commits/HEAD"],
+        stdout: JSON.stringify({
+          sha: "2".repeat(40),
+          commit: { committer: { date: "2026-12-23T00:00:00Z" } },
+        }),
+      },
+      {
+        args: ["api", "repos/octo-org/tool/commits/HEAD"],
+        stdout: JSON.stringify({
+          sha: "4".repeat(40),
+          commit: { committer: { date: "2026-12-23T00:00:00Z" } },
+        }),
+      },
+      {
+        args: ["api", "repos/octo-org/deep/commits/HEAD"],
+        stdout: JSON.stringify({
+          sha: "5".repeat(40),
+          commit: { committer: { date: "2026-12-23T00:00:00Z" } },
+        }),
+      },
+      {
+        args: ["api", "repos/octo-org/ring/commits/HEAD"],
+        stdout: JSON.stringify({
+          sha: "7".repeat(40),
+          commit: { committer: { date: "2026-12-23T00:00:00Z" } },
+        }),
+      },
+    ];
+    const result = await run(["repo", "--root", root], plan);
+    expect(result.status).toBe(0);
+    const text = squeezed(result.stdout);
+    expect(text).toContain(
+      "flake input octo-org/flake-utils 111111111111 111111111111 same flake.lock",
+    );
+    expect(text).toContain(
+      "flake input octo-org/systems 222222222222 222222222222 same flake.lock",
+    );
+    // `alias` follows root.tool.pkgs, which follows root.tool.deep, a node that is otherwise transitive
+    expect(text).toContain("flake input octo-org/tool 444444444444 444444444444 same flake.lock");
+    expect(text).toContain("flake input octo-org/deep 555555555555 555555555555 same flake.lock");
+    expect(text).not.toContain("octo-org/pinned 333333333333");
+    expect(text).not.toContain("octo-org/orphan");
+    // `cycle` follows root.ring.back, which follows itself: no node, said so, no crash
+    expect(result.stdout).toContain(
+      "  flake.lock: input cycle does not resolve to a node, so nothing compares",
+    );
+    expect(result.stdout).toContain(
+      "  flake.lock: input pinned is pinned to a revision on purpose, so nothing compares",
+    );
+    expectConversation(result, plan);
+  });
+
+  test("the last column is never cut, so a long notes link stays whole", async () => {
+    const root = temps.dir("upstream-sweep-notes-");
+    const name = "@scope/very-long-package-name-for-the-table";
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { [name]: "^1" } }));
+    writeFileSync(
+      join(root, "bun.lock"),
+      `{ "lockfileVersion": 1, "packages": { "${name}": ["${name}@1.0.0", "", {}, "sha512-x"] } }\n`,
+    );
+    const result = await run(["repo", "--root", root], []);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(`https://www.npmjs.com/package/${name}?activeTab=versions\n`);
   });
 
   test("an upstream item a comment names that cannot be read is an unreadable row and a blind line", async () => {
