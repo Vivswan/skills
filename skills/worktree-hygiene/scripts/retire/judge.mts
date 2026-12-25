@@ -1,6 +1,7 @@
 // The judgments retire-branch.mts prints: landed by ancestry or by three-way
-// merge, which worktree holds the branch and whether it may go, and the
-// re-checks before the destructive phase. Every reading comes from read.mts.
+// merge, or pushed to the branch's remote ref; which worktree holds the
+// branch and whether it may go; and the re-checks before the destructive phase.
+// Every reading comes from read.mts.
 
 import { sep } from "node:path";
 import {
@@ -11,7 +12,7 @@ import {
   type Exit,
   emit,
   exitWith,
-  fetchMainline,
+  fetchRemoteBranch,
   git,
   gitOrBroken,
   holdsBranch,
@@ -19,13 +20,13 @@ import {
   listRefs,
   listWorktrees,
   liveWriters,
-  type Mainline,
   mergeInto,
   NAME_ONLY_DIFF,
   operationFiles,
   type PrivateRef,
   physicalPath,
   type RefListing,
+  type RemoteBranch,
   refsContaining,
   resolveRef,
   STATUS,
@@ -43,14 +44,18 @@ const EXIT_REFUSED = 1;
 export const refuse: Exit = (message) => exitWith(EXIT_REFUSED, `REFUSED: ${message}`);
 export const step = (label: string, message: string): void => emit(1, `[${label}] ${message}`);
 
-// --- the landing gate ----------------------------------------------------------
+// --- the preservation gates ----------------------------------------------------
 
-interface Landing {
+interface Proving {
   readonly root: string;
   readonly shallow: boolean;
   readonly label: string;
   readonly subject: string;
   readonly reference: string;
+}
+
+interface Pushing extends Proving {
+  readonly at: RemoteBranch;
 }
 
 const showPaths = (paths: Buffer[]): string =>
@@ -59,18 +64,23 @@ const showPaths = (paths: Buffer[]): string =>
     .map((path) => path.toString("utf-8"))
     .join(", ");
 
-// ONE place where a containment answer becomes a verdict. Squash and rebase
-// merges never put the branch's shas on the mainline, so a three-way merge
-// settles them: merging the branch into the mainline tip must give back that
+// Named arguments: the swapped order exits 0 on exactly the unlanded work the gates protect.
+function contained(root: string, args: { subject: string; reference: string }): boolean {
+  const status = isContainedIn(root, args);
+  if (status === 0) return true;
+  if (status !== 1) broken(`merge-base --is-ancestor exited ${status}: unanswered question`);
+  return false;
+}
+
+// Squash and rebase merges never put the branch's shas on the mainline, so a
+// three-way merge settles them: merging the branch into the mainline tip must give back that
 // tip's own tree, which means the branch carries nothing the mainline lacks.
 // A two-endpoint diff against the tip is the wrong question: a later mainline
 // edit of a file the branch touched differs there while the branch is landed.
-export function requireLanded(check: Landing): string {
+export function requireLanded(check: Proving): string {
   const { root, label, subject, reference } = check;
-  const containment = isContainedIn(root, { subject, reference });
-  if (containment === 0) return `by ancestry: ${label} is contained in ${short(reference)}`;
-  if (containment !== 1)
-    broken(`merge-base --is-ancestor exited ${containment}: unanswered question`);
+  if (contained(root, { subject, reference }))
+    return `by ancestry: ${label} is contained in ${short(reference)}`;
   // A shallow clone treats its grafted boundary as a root: this negative is not evidence.
   if (check.shallow)
     broken(`${label} looks unlanded, but this is a SHALLOW repository: fetch --unshallow first`);
@@ -112,6 +122,25 @@ export function requireLanded(check: Landing): string {
   return `by three-way merge: ${label} merges into ${short(reference)} without changing its tree`;
 }
 
+// Ancestry alone. The remote branch mirrors this one, so a tip it does not contain is
+// unpushed work, counted here. The three-way merge is the mainline's question: a
+// rebased, unpushed tip would merge into the remote's old tip and be refused over the
+// files the mainline changed, not the ones this branch did.
+export function requirePushed(check: Pushing): string {
+  const { root, label, subject, at, reference } = check;
+  const name = `${at.remote}/${at.branch}`;
+  if (contained(root, { subject, reference }))
+    return `${name} holds ${short(subject)}; the remote ref stays`;
+  if (check.shallow)
+    broken(`${label} looks unpushed, but this is a SHALLOW repository: fetch --unshallow first`);
+  const count = unterminated(
+    gitOrBroken(root, ["rev-list", "--count", "--end-of-options", `${reference}..${subject}`]),
+  );
+  return refuse(
+    `${label} (${short(subject)}) is NOT held by ${name} (${short(reference)}): ${count} commit(s) are not pushed there. Push them first.`,
+  );
+}
+
 // --- the worktree gate ---------------------------------------------------------
 
 export type Containment =
@@ -136,15 +165,25 @@ export function cleanVerdict(path: string, wantWriterCheck: boolean): string {
   return `${path} is clean; idle is unproven (live-writer probe skipped)`;
 }
 
-export interface Gates {
+// The branch under retirement, as the proofs receive it.
+export interface Retiring {
   readonly root: string;
   readonly branch: string;
-  readonly mainline: Mainline;
   readonly shallow: boolean;
   readonly branchRef: string;
+}
+
+// What a proof established, re-proven before the destructive phase.
+export type Proven =
+  | { readonly kind: "landed"; readonly originalTip: string | null }
+  | { readonly kind: "pushed" };
+
+// `at` is the remote branch the proof was judged against, `reference` its fetched tip.
+export interface Gates extends Retiring {
   readonly branchTip: string;
-  readonly originalTip: string | null;
+  readonly at: RemoteBranch;
   readonly reference: string;
+  readonly proven: Proven;
 }
 
 interface BranchPin {
@@ -171,12 +210,12 @@ export interface Removal {
 
 type Phase = "first" | "final";
 
-// Re-fetched as late as it usefully can be: a mainline rewritten while the gates
-// ran recreates the stale-reference false-allow.
-export function reverifyLanding(gates: Gates): void {
-  const { root, branch, mainline, shallow, branchTip, originalTip, reference } = gates;
-  const currentTip = fetchMainline(root, mainline);
-  const name = `${mainline.remote}/${mainline.branch}`;
+// Re-fetched as late as it usefully can be: a mainline rewritten, or a remote branch
+// force-pushed, while the gates ran recreates the stale-reference false-allow.
+export function reverify(gates: Gates): void {
+  const { root, branch, shallow, branchTip, at, reference, proven } = gates;
+  const currentTip = fetchRemoteBranch(root, at);
+  const name = `${at.remote}/${at.branch}`;
   if (currentTip === reference) {
     step("recheck", `${name} did not move; the gates still hold`);
     return;
@@ -184,23 +223,29 @@ export function reverifyLanding(gates: Gates): void {
   const moved = `${name} moved ${short(reference)} -> ${short(currentTip)} while the gates ran`;
   step("recheck", moved);
   const label = `${branch} (re-checked: ${moved})`;
+  if (proven.kind === "pushed") {
+    step(
+      "recheck",
+      requirePushed({ root, shallow, label, subject: branchTip, at, reference: currentTip }),
+    );
+    return;
+  }
   step(
     "recheck",
     requireLanded({ root, shallow, label, subject: branchTip, reference: currentTip }),
   );
-  if (originalTip !== null) {
-    const original = `the pre-rebase tip (re-checked: ${moved})`;
-    step(
-      "recheck",
-      requireLanded({
-        root,
-        shallow,
-        label: original,
-        subject: originalTip,
-        reference: currentTip,
-      }),
-    );
-  }
+  if (proven.originalTip === null) return;
+  const original = `the pre-rebase tip (re-checked: ${moved})`;
+  step(
+    "recheck",
+    requireLanded({
+      root,
+      shallow,
+      label: original,
+      subject: proven.originalTip,
+      reference: currentTip,
+    }),
+  );
 }
 
 function requireSoleHolder(root: string, holder: Worktree, pin: BranchPin, late: string): Worktree {

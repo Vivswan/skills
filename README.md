@@ -58,7 +58,7 @@ The agent applies these on its own when the task matches:
 - [/verify-with-controls](./skills/verify-with-controls/SKILL.md) - Controls and evidence before a zero, alarm, success claim, or stillness becomes a conclusion
 - [/watch-github](./skills/watch-github/SKILL.md) - One daemon per session, a background task of that session, delivers PR comments, reviews, CI verdicts, head moves, and merges, and branch tips' CI, as messages instead of polls
 - [/working-text](./skills/working-text/SKILL.md) - Working text a colleague scans to get work done, from a README or a comment to a PR or a diagram: shape rules, a dead-path check, and an architecture page that cannot rot
-- [/worktree-hygiene](./skills/worktree-hygiene/SKILL.md) - Safe worktree removal, gated retirement of landed branches, explicit handovers, shared-repo rules
+- [/worktree-hygiene](./skills/worktree-hygiene/SKILL.md) - Safe worktree removal, gated retirement of landed or pushed branches, explicit handovers, shared-repo rules
 - [/writing-loop](./skills/writing-loop/SKILL.md) - Eight passes over text that already exists, each changing only what it owns, a gatekeeper after each of the first seven, a reader at the end, a re-check before publishing, and a link audit; runs only beside a kind page
 
 ### Invoked by you

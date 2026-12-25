@@ -802,8 +802,8 @@ describe("retire-branch.mts landing gates", () => {
       stdout: "",
       // The teardown's own drop fails under the same shim, and says so first.
       stderr: lines(
-        "note: refs/retire-branch/<pid>/mainline was left behind in <ws>/clearfail",
-        "BROKEN: refs/retire-branch/<pid>/mainline could not be cleared before fetching: shim: refusing update-ref -d --no-deref refs/retire-branch/",
+        "note: refs/retire-branch/<pid>/reference was left behind in <ws>/clearfail",
+        "BROKEN: refs/retire-branch/<pid>/reference could not be cleared before fetching: shim: refusing update-ref -d --no-deref refs/retire-branch/",
       ),
       branch: "unchanged",
       tree: "none",

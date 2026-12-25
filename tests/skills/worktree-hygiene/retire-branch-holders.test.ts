@@ -708,6 +708,23 @@ describe("retire-branch.mts usage", () => {
       reason: "--original-tip applies to the --branch form only",
     },
     {
+      id: "--pushed under --worktree",
+      args: ["--worktree", "tree", "--pushed"],
+      reason: "--pushed applies to the --branch form only",
+    },
+    {
+      id: "--pushed with a pre-rebase tip",
+      args: ["--branch", "topic", "--pushed", "--original-tip", "abc"],
+      reason:
+        "--original-tip and --pushed do not combine: a pre-rebase tip is proven against the mainline, which --pushed never consults",
+    },
+    {
+      id: "--pushed with a mainline",
+      args: ["--branch", "topic", "--pushed", "--mainline", "develop"],
+      reason:
+        "--mainline and --pushed do not combine: --pushed judges the branch against its remote ref, never the mainline",
+    },
+    {
       id: "an unknown option",
       args: ["--branch", "topic", "--nope"],
       reason: "Unknown option '--nope'",

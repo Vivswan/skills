@@ -20,20 +20,27 @@ const EXIT_BROKEN = 3;
 export const FETCH_TIMEOUT_MS = 120_000;
 const PROBE_TIMEOUT_MS = 15_000;
 
-export interface Mainline {
+// A branch on a remote, as `<remote>/<branch>` spells it.
+export interface RemoteBranch {
   readonly remote: string;
   readonly branch: string;
 }
 
-// The two forms of one command. A branch is retired: proven landed, its worktree
+// How the branch's work is proven preserved before its ref is deleted: landed on the
+// mainline, or pushed to `<remote>/<name>`, which stays. The pushed remote is the one
+// named on the command line, else where `git push` sends the branch, else origin.
+export type Proof =
+  | {
+      readonly kind: "landed";
+      readonly mainline: RemoteBranch;
+      readonly originalTip: string | null;
+    }
+  | { readonly kind: "pushed"; readonly remote: string | null };
+
+// The two forms of one command. A branch is retired: proven preserved, its worktree
 // removed, its ref deleted. A worktree is removed by path, and no ref is deleted.
 export type Target =
-  | {
-      readonly kind: "branch";
-      readonly name: string;
-      readonly originalTip: string | null;
-      readonly mainline: Mainline;
-    }
+  | { readonly kind: "branch"; readonly name: string; readonly proof: Proof }
   | { readonly kind: "worktree"; readonly path: string };
 
 export interface Options {
@@ -358,23 +365,94 @@ export function resolveRevisionCommit(root: string, expression: string): string 
 // FETCH_HEAD is one slot every fetch in the worktree rewrites, and these
 // repositories are shared; a pid-namespaced ref this run owns removes the slot.
 function fetchRef(): string {
-  return `refs/retire-branch/${process.pid}/mainline`;
+  return `refs/retire-branch/${process.pid}/reference`;
 }
 
-export function fetchMainline(root: string, mainline: Mainline): string {
+// The slot's marker for the self probe: the empty tree, which mktree writes if absent.
+function writeMarker(root: string): void {
+  const tree = git(root, ["mktree"], PROBE_TIMEOUT_MS, Buffer.alloc(0));
+  if (tree.status !== 0) broken(`git mktree failed (exit ${tree.status}): ${tree.err}`);
+  const written = git(root, ["update-ref", "--no-deref", fetchRef(), unterminated(tree.text)]);
+  if (written.status !== 0)
+    broken(`${fetchRef()} could not be written for the self-remote probe: ${written.err}`);
+}
+
+// What the remote advertises, read once and by exact name: ls-remote matches a pattern
+// by its tail and a fetch resolves a name by git's rules, so refs/heads/refs/heads/topic
+// would answer for topic in either, while the listing's own names are exact. The run's
+// slot is asked for in the same read: a remote that advertises it back is this
+// repository (".", a local upstream, any path, file URL, or insteadOf rewrite reaching
+// the checkout or a linked worktree), whose fetch would prove the branch by itself.
+function advertisement(root: string, at: RemoteBranch): Map<string, string> {
+  writeMarker(root);
+  const patterns = [fetchRef(), `refs/heads/${at.branch}`];
+  const listed = git(
+    root,
+    ["ls-remote", "--end-of-options", at.remote, ...patterns],
+    FETCH_TIMEOUT_MS,
+  );
+  if (listed.status !== 0) broken(`git ls-remote ${at.remote}: ${listed.err}`);
+  const refs = new Map<string, string>();
+  for (const line of listed.text.split("\n").filter(Boolean)) {
+    const [sha = "", name = ""] = line.split("\t");
+    refs.set(name, sha);
+  }
+  return refs;
+}
+
+// The tip of a remote branch as the remote has it now, never as the remote-tracking
+// ref cached it.
+export function fetchRemoteBranch(root: string, at: RemoteBranch): string {
+  const branchRef = `refs/heads/${at.branch}`;
+  const refs = advertisement(root, at);
+  if (refs.has(fetchRef()))
+    broken(
+      `${at.remote} is this repository itself; a branch proves nothing against its own refs (name another with --remote)`,
+    );
+  if (!refs.has(branchRef))
+    broken(`${at.remote} advertises no ${branchRef}; nothing there holds ${at.branch}`);
   // --no-deref: a fetch force-updating a SYMBOLIC ref writes its target (verified:
   // main lost a commit), so whatever sits at this name is removed as itself first.
   const cleared = git(root, ["update-ref", "-d", "--no-deref", fetchRef()]);
   if (cleared.status !== 0)
     broken(`${fetchRef()} could not be cleared before fetching: ${cleared.err}`);
-  const refspec = `+refs/heads/${mainline.branch}:${fetchRef()}`;
-  const args = ["fetch", "--no-tags", "--force", "--end-of-options", mainline.remote, refspec];
+  const refspec = `+${branchRef}:${fetchRef()}`;
+  // --refmap= : the remote's configured mapping would also write every ref it maps the
+  // fetched branch to, and a mirror's refs/heads/* mapping overwrites the branch being
+  // judged before its tip is read (verified: an ahead branch lost its commit, then passed).
+  const args = [
+    "fetch",
+    "--no-tags",
+    "--force",
+    "--refmap=",
+    "--end-of-options",
+    at.remote,
+    refspec,
+  ];
   const fetched = git(root, args, FETCH_TIMEOUT_MS);
-  if (fetched.status !== 0)
-    broken(`git fetch ${mainline.remote} ${mainline.branch}: ${fetched.err}`);
+  if (fetched.status !== 0) broken(`git fetch ${at.remote} ${at.branch}: ${fetched.err}`);
   const tip = resolveRef(root, fetchRef());
-  if (tip.kind !== "resolved") broken(`the fetch left no usable ${mainline.branch} tip`);
+  if (tip.kind !== "resolved") broken(`the fetch left no usable ${at.branch} tip`);
   return tip.sha;
+}
+
+// Where `git push` sends the branch, as git decides it: the configured push remote
+// (branch.<name>.pushRemote, remote.pushDefault, branch.<name>.remote, which
+// %(push:remotename) prints), else git's own fallback, the sole remote, else origin.
+// A branch the listing lacks has no remote to ask, and no network round is spent on it.
+export function pushRemoteOf(root: string, branch: string): string {
+  const ref = `refs/heads/${branch}`;
+  const format = "--format=%(refname)%00%(push:remotename)";
+  const listing = gitQuiet(root, ["for-each-ref", format, "--end-of-options", ref]);
+  const configured = listing
+    .split("\n")
+    .map((line) => line.split("\0"))
+    .find(([name]) => name === ref)?.[1];
+  if (configured === undefined)
+    broken(`${ref} is not a branch of this repository: an unanswered question, not a passed gate`);
+  if (configured !== "") return configured;
+  const remotes = gitQuiet(root, ["remote"]).split("\n").filter(Boolean);
+  return remotes.length === 1 ? (remotes[0] ?? "origin") : "origin";
 }
 
 // The durable refs that reach a commit: a worktree's HEAD may be the only
