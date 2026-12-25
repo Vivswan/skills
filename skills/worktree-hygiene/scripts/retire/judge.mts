@@ -9,6 +9,7 @@ import {
   broken,
   captureWorktree,
   closing,
+  descends,
   type Exit,
   emit,
   exitWith,
@@ -154,9 +155,9 @@ function mergeRefusal(
   ];
 }
 
-// What the squash proof found: the merge base, the mainline commits since it whose patch id
-// is the subject's, newest first, and the newest of those whose tree is the subject squashed
-// onto the commit's parent.
+// What the squash proof found: the merge base, the mainline commits since it that descend from
+// it and whose patch id is the subject's, newest first, and the newest of those whose tree is
+// the subject squashed onto the commit's parent.
 interface Squash {
   readonly base: string;
   readonly matches: readonly string[];
@@ -185,9 +186,12 @@ function squashOnto(root: string, args: { commit: string; subject: string }, why
 }
 
 // The squash proof: the subject's whole change against its merge base with the mainline is
-// one patch, a mainline commit since that base carries the same one against its first parent,
-// and that commit's tree is the subject squashed onto its parent. A squash edited at merge
-// time is another patch, or another tree, and never passes, by design.
+// one patch, a mainline commit since that base that descends from it carries the same one
+// against its first parent, and that commit's tree is the subject squashed onto its parent.
+// A squash edited at merge time is another patch, or another tree, and never passes, by
+// design. A base that joined the mainline through a side branch leaves older first-parent
+// commits in the range, and one of them can carry the same patch and tree by chance, so a
+// candidate that does not descend from the base is no squash of the subject.
 function squashedInto(
   root: string,
   args: { subject: string; reference: string },
@@ -199,7 +203,8 @@ function squashedInto(
   if (wanted === null) return { base, matches: [], landed: null };
   const matches = patchIdsSince(root, { base, tip: reference }, why)
     .filter((each) => each.id === wanted)
-    .map((each) => each.commit);
+    .map((each) => each.commit)
+    .filter((commit) => descends(root, { base, commit }, why));
   const landed = matches.find((commit) => squashOnto(root, { commit, subject }, why)) ?? null;
   return { base, matches, landed };
 }

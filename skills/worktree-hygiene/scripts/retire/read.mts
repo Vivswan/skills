@@ -725,6 +725,10 @@ export function patchIdOf(root: string, span: Span, why: string): string | null 
 
 // Every first-parent commit of `base..tip`, newest first, with the patch id of its change
 // against its first parent, a merge commit's read the same way. An empty commit has no patch.
+// The range holds first-parent commits older than `base` when `base` joined the mainline through
+// a side branch, and the caller asks each candidate whether it descends from `base`: rev-list's
+// own `--ancestry-path` under `--first-parent` can miss a genuine squash when the side branch
+// advanced beyond `base` before merging.
 export function patchIdsSince(root: string, span: Span, why: string): PatchId[] {
   const { base, tip } = span;
   const window = `${short(base)}..${short(tip)}`;
@@ -756,6 +760,27 @@ export function patchIdsSince(root: string, span: Span, why: string): PatchId[] 
       ],
     });
   return patchIds(root, diffed.out, why, `the first-parent commits of ${window}`);
+}
+
+// Whether `commit` descends from `base`: the ancestry question asked of a squash candidate,
+// with a failed read quoted under the squash heading like the proof's other reads.
+export function descends(
+  root: string,
+  args: { base: string; commit: string },
+  why: string,
+): boolean {
+  const { base, commit } = args;
+  const run = git(root, ["merge-base", "--is-ancestor", "--end-of-options", base, commit]);
+  if (run.status === 0) return true;
+  if (run.status !== 1)
+    broken(why, {
+      detail: [
+        SQUASH_COULD_NOT_RUN,
+        `git merge-base --is-ancestor ${short(base)} ${short(commit)} exited ${run.status}`,
+        run.err,
+      ],
+    });
+  return false;
 }
 
 export function isShallow(root: string): boolean {

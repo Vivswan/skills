@@ -444,9 +444,99 @@ describe("retire-branch.mts landing gates", () => {
   );
 
   scenario(
+    "REFUSE: a mainline commit with the branch's patch from before its base joined the mainline is no squash",
+    async (ws) => {
+      // The branch's base came to the mainline through a side branch, so the
+      // mainline's first-parent line before the merge never held it. An old
+      // commit there flipped the same line the branch flips and gives the
+      // branch's tree when squashed onto its parent, yet it does not descend
+      // from the base, so it is no candidate. The merge alone descends from
+      // the base, and its first-parent patch is empty, since the mainline
+      // already held G.
+      const { repo } = await buildRepo(ws, "sidebase");
+      await commitOnMain(repo, "F", "off\n");
+      await git(repo, "branch", "side", "main");
+      await commitOnBranch(repo, "side", "G", "g\n");
+      const base = await rev(repo, "side");
+      await commitOnMain(repo, "G", "g\n");
+      await commitOnMain(repo, "F", "on\n");
+      const lookalike = await rev(repo, "main");
+      await commitOnMain(repo, "F", "off\n");
+      await landTopicNamed(repo, "side");
+      await git(repo, "branch", "-f", "topic", "side");
+      await commitOnBranch(repo, "topic", "F", "on\n");
+      const window = (await git(repo, "rev-list", "--first-parent", `${base}..main`)).trim();
+      expect({
+        mergeBase: (await git(repo, "merge-base", "topic", "main")).trim() === base,
+        window: window.split("\n").length,
+        lookalikeDescends: await gitStatus(repo, "merge-base", "--is-ancestor", base, lookalike),
+        ...(await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"])),
+      }).toEqual({
+        mergeBase: true,
+        window: 4,
+        lookalikeDescends: 1,
+        status: EXIT_REFUSED,
+        stdout: lines(FETCH, BRANCH),
+        stderr: differs("F"),
+        branch: "unchanged",
+        tree: "none",
+      });
+    },
+  );
+
+  scenario(
+    "ALLOW: a squash of a branch whose base reached the mainline through a side branch that went on is found",
+    async (ws) => {
+      // The side branch added a commit after the branch forked from it, then
+      // merged; the squash descends from the base through that merge. A walk
+      // narrowed by --ancestry-path under --first-parent would miss it, since
+      // the merge's descent runs through the side branch's later commit.
+      const { repo } = await buildRepo(ws, "sidewenton");
+      await commitOnMain(repo, "F", "one\ntwo\nthree\nfour\nfive\n");
+      await git(repo, "branch", "side", "main");
+      await commitOnBranch(repo, "side", "G", "g\n");
+      const base = await rev(repo, "side");
+      await git(repo, "branch", "-f", "topic", "side");
+      await commitOnBranch(repo, "topic", "F", "one\ntwo\nthree\nfour\nFIVE\n");
+      await commitOnBranch(repo, "side", "H", "h\n");
+      await landTopicNamed(repo, "side");
+      await squashLandTopic(repo);
+      const squash = await rev(repo, "main");
+      await commitOnMain(repo, "F", "one\ntwo\nthree\nfour\ncinq\n");
+      await git(repo, "push", "-q", "origin", "main");
+      const narrowed = (
+        await git(repo, "rev-list", "--first-parent", "--ancestry-path", `${base}..main`)
+      ).trim();
+      expect({
+        mergeBase: (await git(repo, "merge-base", "topic", "main")).trim() === base,
+        narrowedWindow: narrowed === "" ? 0 : narrowed.split("\n").length,
+        ...(await retire(ws, { repo }, ["--repo-root", repo, "--branch", "topic", "--execute"], {
+          known: { squash },
+        })),
+      }).toEqual({
+        mergeBase: true,
+        narrowedWindow: 0,
+        status: EXIT_OK,
+        stdout: lines(
+          FETCH,
+          BRANCH,
+          landedBySquash("topic", "<squash>"),
+          NO_TREE,
+          HELD,
+          DELETED,
+          RETIRED,
+        ),
+        stderr: "",
+        branch: "absent",
+        tree: "none",
+      });
+    },
+  );
+
+  scenario(
     "BROKEN: a squash read that fails is exit 3 under the squash heading, never a refusal",
     async (ws) => {
-      // The four reads behind the proof, each failed by a shim in turn, on a
+      // The reads behind the proof, each failed by a shim in turn, on a
       // branch that did squash-land: the refusal the merge produced is not
       // printed, since the question of the squash was never answered. The tree
       // check's merge is the second merge-tree of the run, and its block names
@@ -458,16 +548,27 @@ describe("retire-branch.mts landing gates", () => {
       await commitOnBranch(repo, "topic", "F", "one\ntwo\nthree\nfour\nFIVE\n");
       const parent = await rev(repo, "main");
       await squashLandTopic(repo);
+      const squash = await rev(repo, "main");
       await commitOnMain(repo, "F", "one\ntwo\nthree\nfour\ncinq\n");
       await git(repo, "push", "-q", "origin", "main");
       const args = ["--repo-root", repo, "--branch", "topic", "--execute"];
       const run = (tag: string, match: string) =>
         retire(ws, { repo }, args, { env: gitFailingShim(ws, tag, match) });
-      const secondMergeTree = gitShim(
-        ws,
-        "treecheck",
-        `  *"merge-tree"*)\n${onNth(join(ws, "treecheck-merge"), 2, 'echo "shim: refusing merge-tree" >&2; exit 1')}\n;;`,
-      );
+      // The ancestry gate asks merge-base --is-ancestor first, the descent check second, and
+      // that read's 1 is an answer, so its shim fails with git's own 128.
+      const nth = (
+        tag: string,
+        subcommand: string,
+        n: number,
+        status = 1,
+      ): Record<string, string> =>
+        gitShim(
+          ws,
+          tag,
+          `  *"${subcommand}"*)\n${onNth(join(ws, `${tag}-call`), n, `echo "shim: refusing ${subcommand}" >&2; exit ${status}`)}\n;;`,
+        );
+      const secondMergeTree = nth("treecheck", "merge-tree", 2);
+      const secondAncestry = nth("descent", "merge-base --is-ancestor", 2, 128);
       const brokenAt = (read: string, shim: string): string =>
         block(
           "broken",
@@ -482,6 +583,10 @@ describe("retire-branch.mts landing gates", () => {
         treeCheck: await retire(ws, { repo }, args, {
           env: secondMergeTree,
           known: { parent },
+        }),
+        descent: await retire(ws, { repo }, args, {
+          env: secondAncestry,
+          known: { squash },
         }),
       }).toEqual({
         patchId: {
@@ -514,6 +619,16 @@ describe("retire-branch.mts landing gates", () => {
           stderr: brokenAt(
             "git merge-tree --write-tree <parent> <sha2> printed no tree, exit 1",
             "merge-tree",
+          ),
+          branch: "unchanged",
+          tree: "none",
+        },
+        descent: {
+          status: EXIT_BROKEN,
+          stdout: lines(FETCH, BRANCH),
+          stderr: brokenAt(
+            "git merge-base --is-ancestor <sha3> <squash> exited 128",
+            "merge-base --is-ancestor",
           ),
           branch: "unchanged",
           tree: "none",
