@@ -312,7 +312,7 @@ describe("registries.mts readers", () => {
       const row = await checkName(io, OPTIONS, "lumera");
       expect(cell(row.cells, "github-repo"), String(status)).toEqual({
         status: "unknown",
-        detail: "github search rate-limited; retry later",
+        detail: "github search rate-limited, retry later",
       });
     }
   });

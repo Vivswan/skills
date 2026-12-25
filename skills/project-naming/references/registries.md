@@ -80,7 +80,7 @@ Each indented line names a failed control. Do not read its column.
   - **Under the bar,** a repository with 20 or more stars reads `free(repo with 240 stars)`, a MINOR note in the table: a search nuisance at `<owner>/<name>`, not a conflict. Under 20 it is not even a note.
   - **GitHub search** allows 30 searches a minute per token, 10 with none, shared by every lane (pass `GH_TOKEN` or be logged into `gh`).
   - **The script spaces its GitHub searches** two seconds apart with a token and six without, so a 20-name batch takes about a minute on the `github-repo` column, three with no token.
-  - A rate-limited reply is `unknown(github search rate-limited; retry later)`.
+  - A rate-limited reply is `unknown(github search rate-limited, retry later)`.
 - **Homebrew:**
   - **Per-name pages** answer an entry's own name only (`python` is an alias of `python@3.15` and has no page), so the script reads the formula and cask indexes whole, kept a day in the same cache as the typosquat lists.
   - **The Homebrew cell** names the formula or cask, and `via alias`, `via old name`, or `via old token` when the name is one of those.
