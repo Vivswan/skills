@@ -47,7 +47,6 @@ import {
 
 const { shim } = piiGrepHarness();
 
-/** A second replaced fixture, whose old file adds one figure. */
 const OTHER_FIXTURE: Fixture = {
   name: OTHER,
   old: '{\n  "id": 55555\n}\n',
