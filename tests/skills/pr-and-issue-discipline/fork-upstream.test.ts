@@ -191,7 +191,7 @@ describe("a new fork", () => {
     expectConversation(result, plan);
   });
 
-  test("with Dependabot on switches alerts and security updates off through their DELETEs", () => {
+  test("with Dependabot on switches alerts and security updates off through their DELETE calls", () => {
     const plan: PlannedCall[] = [
       CREATED,
       { args: ["api", `repos/${FORK}`], stdout: repository() },
@@ -309,6 +309,43 @@ describe("an existing fork", () => {
     expect(result.stdout).toBe(`fork ${FORK}: archived, left alone\n`);
     expect(result.status).toBe(0);
     expectConversation(result, plan);
+  });
+
+  test("that is archived with --clone asked is broken, naming the unarchive command", () => {
+    const archived = JSON.parse(repository()) as Record<string, unknown>;
+    archived.archived = true;
+    const dir = join(temps.dir("fork-upstream-clone-"), "widgets");
+    const plan = [EXISTS, { args: ["api", `repos/${FORK}`], stdout: JSON.stringify(archived) }];
+    const result = run([UPSTREAM, "--clone", dir], plan);
+    expect(result.stdout).toBe(
+      `fork ${FORK}: archived, so it cannot be hardened and ${dir} was not cloned; run: gh repo unarchive ${FORK}\n`,
+    );
+    expect(result.status).toBe(3);
+    expectConversation(result, plan);
+  });
+
+  test("with Pages on and --clone asked skips the clone, so a retry after fixing Pages can make it", () => {
+    const dir = join(temps.dir("fork-upstream-clone-"), "widgets");
+    const plan = [
+      EXISTS,
+      { args: ["api", `repos/${FORK}`], stdout: repository() },
+      ACTIONS_OFF,
+      read("vulnerability-alerts", NOT_FOUND),
+      read("automated-security-fixes", { stdout: '{"enabled":false,"paused":false}' }),
+      read("pages", { stdout: '{"html_url":"https://example-user.github.io/widgets/"}' }),
+    ];
+    const result = run([UPSTREAM, "--clone", dir], plan);
+    expect(result.stdout).toContain(
+      `  clone: ${dir} skipped: pages not confirmed off\nNOT HARDENED ${FORK}: pages\n`,
+    );
+    expect(result.status).toBe(1);
+    expectConversation(result, plan);
+    const json = run([UPSTREAM, "--clone", dir, "--json"], plan);
+    expect(JSON.parse(json.stdout).forks[0].clone).toEqual({
+      kind: "skipped",
+      dir,
+      why: "pages not confirmed off",
+    });
   });
 
   test("with Pages on is not hardened: the line carries the command, the exit is 1", () => {

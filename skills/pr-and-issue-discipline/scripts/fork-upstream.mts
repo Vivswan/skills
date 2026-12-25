@@ -10,12 +10,19 @@ import { lstatSync } from "node:fs";
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
 
+/** A setting the command leaves alone stays on. */
 const EXIT_NOT_HARDENED = 1;
+
+/** The flags or the arguments were wrong. */
 const EXIT_USAGE = 2;
+
+/** gh failed, a read failed, a write did not take on read-back, or an archived fork was asked for a clone. */
 const EXIT_BROKEN = 3;
 
+/** The command's own name, for its messages. */
 const SELF = basename(import.meta.path);
 
+/** The help text, printed whole on --help and after a usage error. */
 const USAGE = [
   `usage: ${SELF} <owner/repo> [--clone <dir>] [--json]`,
   `       ${SELF} --all [--json]`,
@@ -36,9 +43,10 @@ const USAGE = [
   "exits: 0 every fork hardened and read back",
   "       1 a setting the command leaves alone stays on (Pages)",
   "       2 usage",
-  "       3 gh failed, a read failed, or a write did not take on read-back",
+  "       3 gh failed, a read failed, a write did not take on read-back, or an archived fork was asked for a clone",
 ].join("\n");
 
+/** The flags in parseArgs's form, each explained by the usage block above. */
 const FLAGS = {
   clone: { type: "string" },
   all: { type: "boolean" },
@@ -70,7 +78,10 @@ const CLONE_FIRST_WAIT_MS = 1000;
 /** The wait doubles after each attempt, up to this. */
 const CLONE_WAIT_CAP_MS = 16_000;
 
+/** One reading for every setting that is off, since off needs no words on the line. */
 const OFF: Reading = { off: true };
+
+/** The reading of a setting that is on with nothing more to say than the word. */
 const ON: Reading = { off: false, on: "on" };
 
 type Flags = ReturnType<typeof parseArgs<{ options: typeof FLAGS }>>["values"];
@@ -145,9 +156,10 @@ type SettingReport =
 
 type Verdict = "hardened" | "not hardened" | "broken";
 
-/** What became of `--clone`: not asked, a clone with the upstream as gh's default, or why it failed. */
+/** What became of `--clone`: none (not asked, or the fork stopped at preflight), skipped until every setting is confirmed off, a clone with the upstream as gh's default, or why it failed. */
 type Clone =
   | { readonly kind: "none" }
+  | { readonly kind: "skipped"; readonly dir: string; readonly why: string }
   | { readonly kind: "cloned"; readonly dir: string; readonly defaultRepository: string }
   | { readonly kind: "broken"; readonly dir: string; readonly why: string };
 
@@ -546,6 +558,7 @@ function cloneLine(clone: Clone): string | undefined {
     return `  clone: ${clone.dir}, gh default repository read back ${clone.defaultRepository}`;
   }
   if (clone.kind === "broken") return `  clone: ${clone.dir} failed: ${clone.why}`;
+  if (clone.kind === "skipped") return `  clone: ${clone.dir} skipped: ${clone.why}`;
   return undefined;
 }
 
@@ -554,6 +567,7 @@ function preflight(
   gh: Gh,
   fork: string,
   asked: string | null,
+  clone: string | undefined,
   reads: ForkReads,
 ): { readonly parent: string | null } | ForkReport {
   const args = ["api", `repos/${fork}`];
@@ -571,6 +585,11 @@ function preflight(
     return untouched(fork, asked, reason, "broken");
   }
 
+  if (repository.archived === true && clone !== undefined) {
+    const reason = `archived, so it cannot be hardened and ${clone} was not cloned; run: gh repo unarchive ${fork}`;
+    return untouched(fork, asked ?? parent, reason, "broken");
+  }
+
   if (repository.archived === true) {
     return untouched(fork, asked ?? parent, "archived, left alone", "archived");
   }
@@ -581,19 +600,22 @@ function preflight(
 function harden(gh: Gh, fork: string, origin: Origin): ForkReport {
   const reads = new ForkReads(gh, fork);
   const asked = origin.kind === "asked" ? origin.upstream : null;
-  const checked = preflight(gh, fork, asked, reads);
+  const wanted = origin.kind === "asked" ? origin.clone : undefined;
+  const checked = preflight(gh, fork, asked, wanted, reads);
   if ("fork" in checked) return checked;
 
   const upstream = asked ?? checked.parent;
   const reports = settings().map((setting) => settle(setting, fork, reads, gh));
 
+  // The clone waits until every setting is off: a clone made beside a setting that stays on would
+  // block the retry, since the destination then exists.
   let clone: Clone = { kind: "none" };
-  if (
-    origin.kind === "asked" &&
-    origin.clone !== undefined &&
-    verdictOf(reports, clone) !== "broken"
-  ) {
-    clone = cloneFork(gh, fork, origin.upstream, origin.clone, origin.created);
+  if (origin.kind === "asked" && origin.clone !== undefined) {
+    const notOff = reports.filter((report) => report.state !== "off").map((report) => report.name);
+    clone =
+      notOff.length === 0
+        ? cloneFork(gh, fork, origin.upstream, origin.clone, origin.created)
+        : { kind: "skipped", dir: origin.clone, why: `${notOff.join(", ")} not confirmed off` };
   }
 
   const verdict = verdictOf(reports, clone);
