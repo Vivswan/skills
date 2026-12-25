@@ -4,6 +4,7 @@
 // under forced colors gh colors a piped reply, and colored JSON parses as nothing.
 
 import { spawnSync } from "node:child_process";
+import { type Closing, oneLine } from "./text.mts";
 
 /** gh ends a failed request's stderr line with `(HTTP 404)` after its message, or `gh: HTTP 404` alone. */
 const HTTP_STATUS = /(?:\(HTTP (\d{3})\)|^gh: HTTP (\d{3}))\s*$/m;
@@ -29,11 +30,64 @@ export interface GhReply {
 /** A gh runner: the arguments after `gh` in, the reply out. */
 export type Gh = (args: readonly string[]) => GhReply;
 
-/** A read the sweep cannot go on without: gh missing, or the signed-in account unreadable. */
-export class GhFailure extends Error {}
+/** A run that cannot go on: the fact it closes on, the reasons under it, and the one next step. */
+export abstract class Stop extends Error {
+  /** The word the closing block opens with. */
+  abstract readonly verdict: "refused" | "broken";
 
-/** A zero that is not evidence: the window or the repository read nothing, and the control read nothing either. */
-export class BlindReading extends Error {}
+  /** The reasons, one per line under the fact. */
+  readonly detail: readonly string[];
+
+  /** The one step that gets the run going again. */
+  readonly next: string;
+
+  constructor(fact: string, detail: readonly string[], next: string) {
+    super(fact);
+    this.detail = detail;
+    this.next = next;
+  }
+
+  /** The block the run ends on. */
+  get closing(): Closing {
+    return { verdict: this.verdict, fact: this.message, detail: this.detail, next: this.next };
+  }
+}
+
+/** The instrument itself failed: gh missing, the signed-in account unreadable, a search that did not answer. */
+export class GhFailure extends Stop {
+  readonly verdict = "broken" as const;
+}
+
+/**
+ * The system refused a read or write the run needs, with its own words under the fact, as
+ * `EACCES: permission denied, open '/repo/sealed.md'`: the watermark, a flag's directory, a file
+ * in a scan, or the spawn of gh itself.
+ */
+export class SystemFailure extends Stop {
+  readonly verdict = "broken" as const;
+
+  constructor(fact: string, error: unknown) {
+    const words = error instanceof Error ? error.message : String(error);
+    super(fact, [words], "fix what the error names, then run again");
+  }
+}
+
+/** A reading the sweep declines to give: a zero with no control behind it, a manifest that does not parse, nothing to check. */
+export class BlindReading extends Stop {
+  readonly verdict = "refused" as const;
+}
+
+/** gh did not run: missing from PATH, so the step is to install it, else the system refused the spawn. */
+function cannotRun(error: Error): Stop {
+  if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+    return new GhFailure(
+      "gh could not run",
+      [error.message],
+      "install gh, then sign in with gh auth login",
+    );
+  }
+  return new SystemFailure("gh could not run", error);
+}
 
 /** The runner over the installed gh, colors off and replies up to the cap. */
 export function ghRunner(): Gh {
@@ -48,7 +102,7 @@ export function ghRunner(): Gh {
       maxBuffer: REPLY_BYTES_CAP,
       stdio: ["ignore", "pipe", "pipe"],
     });
-    if (run.error !== undefined) throw new GhFailure(`gh: ${run.error.message}`);
+    if (run.error !== undefined) throw cannotRun(run.error);
 
     const status = run.status === 0 ? undefined : HTTP_STATUS.exec(run.stderr);
     const http = status?.[1] ?? status?.[2];
@@ -99,10 +153,16 @@ export function refPath(ref: string): string {
   return ref.replace(/[%#?{}]/g, (char) => encodeURIComponent(char));
 }
 
-/** gh's own words for a failed call, one line. */
+/** gh's own words for a failed call on one line, for a blind line: its lines joined by a space. */
 export function failureOf(reply: GhReply): string {
-  const line = reply.stderr.trim().split("\n")[0] ?? "";
-  return line === "" ? `exit ${reply.status}` : line;
+  const text = oneLine(reply.stderr);
+  return text === "" ? `exit ${reply.status}` : text;
+}
+
+/** gh's own words for a failed call, every line, for the reasons of a closing block. */
+export function failureLines(reply: GhReply): string[] {
+  const text = reply.stderr.trim();
+  return text === "" ? [`exit ${reply.status}`] : text.split(/\r?\n/);
 }
 
 /** A string field of a record, or null when absent or of another type. */
@@ -128,7 +188,11 @@ export function loginOf(gh: Gh): string {
   const reply = gh(["api", "user", "--jq", ".login"]);
   const login = reply.stdout.trim();
   if (reply.status !== 0 || login === "") {
-    throw new GhFailure(`gh cannot name the signed-in account: ${failureOf(reply)}`);
+    throw new GhFailure(
+      "gh cannot name the signed-in account",
+      failureLines(reply),
+      "sign in with gh auth login",
+    );
   }
   return login;
 }

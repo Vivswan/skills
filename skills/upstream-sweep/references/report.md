@@ -31,14 +31,14 @@ One table, the actions numbered and ranked, the forks, one scope line. Names and
 
 Scope: account searched, window Dec 1 to Dec 24 18:40 in the owner's zone, code search throttled after item 4, thread search blind (the transcripts answered instead).
 
-Once accepted: `upstream-sweep.mts mark 2026-12-24T23:40:12.118Z --waiting octo-org/lamps#3`
+Once accepted: `upstream-sweep.mts mark 2026-12-24T18:40:12-05:00 --waiting octo-org/lamps#3`
 ```
 
 - **Dates in the owner's zone.** The script prints them in the process's time zone; the report keeps them so.
 - **"What we run"** comes from the `repo` command or the machine, never from the `upstream` command alone.
 - **The scope line** names the account searched (as "the account", never the login), the window, and every blind instrument with the one that answered instead.
 - **No PII:** the login is read at run time and never written; paths as `~`; the report carries no usage figures.
-- **The mark line** closes the report: the start the run printed, and `--waiting` for each row whose action is carry.
+- **The mark line** closes the report: the start the run printed, and `--waiting` for each row whose action is carry. A run whose search hit its cap offers no mark: the report then says the watermark stays, and no mark line closes it.
 
 ## The Brief, Per Repository
 

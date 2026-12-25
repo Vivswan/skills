@@ -12,7 +12,7 @@ import {
   statSync,
 } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
-import { BlindReading } from "./gh.mts";
+import { SystemFailure } from "./gh.mts";
 import type { Item, Trace } from "./records.mts";
 
 /** Directories no scan enters: dependencies, build output, git's own store, sibling worktrees. */
@@ -86,14 +86,9 @@ export function itemMatcher(item: Pick<Item, "repo" | "number">): (line: string)
   };
 }
 
-/** The system's name for a failed read, `EACCES` for one refused. */
-function codeOf(error: unknown): string {
-  return (error as NodeJS.ErrnoException).code ?? "unknown error";
-}
-
 /** A path that is not there to read, which the walk passes over: a dangling link, a loop, a file where a directory was named. */
 function notThere(error: unknown): boolean {
-  const code = codeOf(error);
+  const code = (error as NodeJS.ErrnoException).code;
   return code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP";
 }
 
@@ -102,12 +97,12 @@ function shown(root: string, path: string): string {
   return join(basename(root), relative(root, path));
 }
 
-/** A read the system refused, as the scan's refusal naming the path: a tree that cannot be read is not a zero. */
-function refusal(root: string, path: string, what: string, error: unknown): BlindReading {
-  return new BlindReading(`${shown(root, path)}: cannot be ${what} (${codeOf(error)})`);
+/** A read the system refused, naming the path: the run is broken, since a tree that cannot be read is not a zero. */
+function refusal(root: string, path: string, what: string, error: unknown): SystemFailure {
+  return new SystemFailure(`${shown(root, path)} cannot be ${what}`, error);
 }
 
-/** The path's stat, or the scan refused with the path named: `named` is the link when `path` is its target. */
+/** The path's stat, or the run broken with the path named: `named` is the link when `path` is its target. */
 function statOf(root: string, path: string, named: string = path): Stats {
   try {
     return statSync(path);
@@ -116,7 +111,7 @@ function statOf(root: string, path: string, named: string = path): Stats {
   }
 }
 
-/** The root's real path, or the scan refused with the root named. */
+/** The root's real path, or the run broken with the root named. */
 function realRoot(root: string): string {
   try {
     return realpathSync(root);
@@ -168,7 +163,7 @@ function entryKind(
   return target.isFile() ? "file" : "none";
 }
 
-/** The directory's entries, or the scan refused with the directory named. */
+/** The directory's entries, or the run broken with the directory named. */
 function entriesOf(root: string, dir: string): Dirent[] {
   try {
     return readdirSync(dir, { withFileTypes: true });
@@ -210,7 +205,7 @@ export function textFiles(root: string): string[] {
   return found;
 }
 
-/** The lines of a text file, or undefined for a binary one (a NUL in its first eight kilobytes); one that cannot be read refuses the scan, named. */
+/** The lines of a text file, or undefined for a binary one (a NUL in its first eight kilobytes); one that cannot be read breaks the run, named. */
 function linesOf(root: string, rel: string): string[] | undefined {
   let buffer: Buffer;
   try {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BlindReading } from "../../../skills/upstream-sweep/scripts/sweep/gh.mts";
+import { SystemFailure } from "../../../skills/upstream-sweep/scripts/sweep/gh.mts";
 import {
   itemMatcher,
   referencesOf,
@@ -148,42 +148,65 @@ describe("a tree the scan cannot read", () => {
   // root reads anything, so under it the refusals never happen and the case has nothing to show
   const asRoot = process.getuid?.() === 0;
 
-  test.skipIf(asRoot)("a directory the scan cannot list refuses the scan, named", () => {
+  /** The broken block the run ends on: its fact, the system's own words under it, and its step. */
+  function refusalOf(root: string): { fact: string; detail: readonly string[] } {
+    try {
+      referencesOf(root);
+    } catch (error) {
+      if (!(error instanceof SystemFailure)) throw error;
+
+      expect(error.verdict).toBe("broken");
+      expect(error.next).toBe("fix what the error names, then run again");
+      return { fact: error.message, detail: error.detail };
+    }
+    throw new Error("the scan did not stop");
+  }
+
+  test.skipIf(asRoot)("a directory the scan cannot list breaks the run, named", () => {
     const root = temps.dir("upstream-sweep-locked-");
     mkdirSync(join(root, "locked"));
     writeFileSync(join(root, "locked", "note.md"), "see octo-org/widgets#12\n");
     chmodSync(join(root, "locked"), 0o000);
     try {
-      expect(() => referencesOf(root)).toThrow(BlindReading);
-      expect(() => referencesOf(root)).toThrow(/locked: cannot be listed \(EACCES\)$/);
+      const refusal = refusalOf(root);
+      expect(refusal.fact).toMatch(/locked cannot be listed$/);
+      expect(refusal.detail).toEqual([
+        `EACCES: permission denied, scandir '${join(root, "locked")}'`,
+      ]);
     } finally {
       chmodSync(join(root, "locked"), 0o755);
     }
   });
 
   test.skipIf(asRoot)(
-    "a directory the scan can list but not search refuses the scan at its first file, named",
+    "a directory the scan can list but not search breaks the run at its first file, named",
     () => {
       const root = temps.dir("upstream-sweep-unsearchable-");
       mkdirSync(join(root, "shelf"));
       writeFileSync(join(root, "shelf", "note.md"), "see octo-org/widgets#12\n");
       chmodSync(join(root, "shelf"), 0o444);
       try {
-        expect(() => referencesOf(root)).toThrow(BlindReading);
-        expect(() => referencesOf(root)).toThrow(/shelf\/note\.md: cannot be read \(EACCES\)$/);
+        const refusal = refusalOf(root);
+        expect(refusal.fact).toMatch(/shelf\/note\.md cannot be read$/);
+        expect(refusal.detail).toEqual([
+          `EACCES: permission denied, stat '${join(root, "shelf", "note.md")}'`,
+        ]);
       } finally {
         chmodSync(join(root, "shelf"), 0o755);
       }
     },
   );
 
-  test.skipIf(asRoot)("a file the scan cannot read refuses the scan, named", () => {
+  test.skipIf(asRoot)("a file the scan cannot read breaks the run, named", () => {
     const root = temps.dir("upstream-sweep-sealed-");
     writeFileSync(join(root, "sealed.md"), "see octo-org/widgets#12\n");
     chmodSync(join(root, "sealed.md"), 0o000);
     try {
-      expect(() => referencesOf(root)).toThrow(BlindReading);
-      expect(() => referencesOf(root)).toThrow(/sealed\.md: cannot be read \(EACCES\)$/);
+      const refusal = refusalOf(root);
+      expect(refusal.fact).toMatch(/sealed\.md cannot be read$/);
+      expect(refusal.detail).toEqual([
+        `EACCES: permission denied, open '${join(root, "sealed.md")}'`,
+      ]);
     } finally {
       chmodSync(join(root, "sealed.md"), 0o644);
     }

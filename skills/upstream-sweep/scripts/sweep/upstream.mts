@@ -8,6 +8,7 @@ import { forkReports } from "./forks.mts";
 import {
   arrayOf,
   BlindReading,
+  failureLines,
   failureOf,
   type Gh,
   GhFailure,
@@ -27,9 +28,10 @@ import type {
   UpstreamDocument,
 } from "./records.mts";
 import { type ReleaseLists, type ShipReading, shipOf } from "./releases.mts";
+import { listed, plural } from "./text.mts";
 import { traceItems } from "./traces.mts";
 
-/** The most items one search returns; GitHub's search stops here, so a full page is said to be cut. */
+// The most items one search returns: GitHub's search stops here, so a full page is said to be cut.
 const SEARCH_LIMIT = 1000;
 
 /** Code search allows ten requests a minute, so a throttled reply ends the code reads for the run. */
@@ -39,14 +41,14 @@ const CODE_SEARCH_LIMIT = 20;
 const TIMELINE_PAGE = 100;
 
 /** What a blind line says of an item the run could not judge: the next run reads it again from the waiting list. */
-const KEEP_WAITING = "; keep it in --waiting";
+const NOT_JUDGED = "not judged";
 
 /** What one `upstream` run is asked for. */
 export interface UpstreamOptions {
   /** The window's start, an ISO date. */
   readonly since: string;
 
-  /** When the run started, the value the next mark takes. */
+  /** When the run started, the value the next mark takes once the window is read whole. */
   readonly start: string;
 
   /** Whether a pre-release counts as shipping a fix. */
@@ -62,6 +64,12 @@ export interface UpstreamOptions {
 interface Timeline {
   readonly by: string | null;
   readonly references: readonly string[];
+}
+
+/** What one search returned: its items, and whether a full page cut the window. */
+interface Searched {
+  readonly items: Item[];
+  readonly cut: boolean;
 }
 
 /** What every item of one sweep shares: the runner, the account, the options, the release lists read, and the blind lines. */
@@ -100,7 +108,7 @@ function searchItems(
   since: string | null,
   blind: string[],
   limit: number = SEARCH_LIMIT,
-): Item[] {
+): Searched {
   const args = [
     "search",
     kind === "pr" ? "prs" : "issues",
@@ -117,12 +125,16 @@ function searchItems(
   const reply = gh(args);
   const rows = arrayOf(reply);
   if (rows === undefined) {
-    throw new GhFailure(`gh ${args.slice(0, 2).join(" ")} failed: ${failureOf(reply)}`);
-  }
-  if (rows.length >= limit && since !== null) {
-    blind.push(
-      `the ${kind === "pr" ? "pull request" : "issue"} search returned ${limit} items, its cap, so the window may be cut; run again with a later --since`,
+    throw new GhFailure(
+      `gh ${args.slice(0, 2).join(" ")} failed`,
+      failureLines(reply),
+      "fix what gh names, then run again",
     );
+  }
+  const cut = rows.length >= limit && since !== null;
+  if (cut) {
+    const what = kind === "pr" ? "pull request" : "issue";
+    blind.push(`the ${what} search hit its cap of ${limit} items, so the window may be cut`);
   }
 
   const items: Item[] = [];
@@ -130,7 +142,7 @@ function searchItems(
     const item = searchedItem(row, kind);
     if (item !== undefined) items.push(item);
   }
-  return items.sort((a, b) => (a.closedAt < b.closedAt ? 1 : -1));
+  return { items: items.sort((a, b) => (a.closedAt < b.closedAt ? 1 : -1)), cut };
 }
 
 /** The watermark's waiting items the window did not bring back, read one by one; `found` holds lowercased keys. */
@@ -152,13 +164,11 @@ function carriedItems(
     const url = stringField(record, "html_url");
     const closedAt = stringField(record, "closed_at");
     if (record === undefined || url === null) {
-      blind.push(
-        `${key}, carried from the watermark, could not be read (${failureOf(reply)})${KEEP_WAITING}`,
-      );
+      blind.push(`${key}: ${NOT_JUDGED}, the carried item could not be read, ${failureOf(reply)}`);
       continue;
     }
     if (record.state !== "closed" || closedAt === null) {
-      blind.push(`${key}, carried from the watermark, is open again`);
+      blind.push(`${key}: carried from the watermark and open again`);
       continue;
     }
     items.push({
@@ -198,8 +208,8 @@ function referencedUrl(event: Record<string, unknown>): string | null {
 
 /**
  * Who closed the item and what cites it, from its timeline; undefined when the timeline failed. The
- * blind line of a failure says to keep the item waiting when its reason is lost with the timeline,
- * not when only its references are.
+ * blind line of a failure says the item was not judged when its reason is lost with the timeline,
+ * and that its citations are unread when only those are.
  */
 function timelineOf(
   gh: Gh,
@@ -214,12 +224,15 @@ function timelineOf(
   ]);
   const events = arrayOf(reply);
   if (events === undefined) {
-    const kept = lost === "reason" ? KEEP_WAITING : "";
-    blind.push(`${keyOf(item)}: the timeline could not be read (${failureOf(reply)})${kept}`);
+    const cost =
+      lost === "reason"
+        ? `${NOT_JUDGED}, the timeline could not be read`
+        : "the timeline could not be read, so its citations are unread";
+    blind.push(`${keyOf(item)}: ${cost}, ${failureOf(reply)}`);
     return undefined;
   }
   if (events.length >= TIMELINE_PAGE) {
-    blind.push(`${keyOf(item)}: the timeline was read in part (its first ${TIMELINE_PAGE} events)`);
+    blind.push(`${keyOf(item)}: the timeline was read in part, its first ${TIMELINE_PAGE} events`);
   }
 
   let by: string | null = null;
@@ -240,10 +253,10 @@ function closedReason(timeline: Timeline | undefined): CloseReason {
   return { kind: "closed", by: timeline.by, references: timeline.references };
 }
 
-/** The view failed: the reason is unreadable, and the failure is a blind line that says to keep the item waiting. */
+/** The view failed: the reason is unreadable, and the failure is a blind line that says the item was not judged. */
 function unreadableView(item: Item, reply: GhReply, blind: string[]): CloseReason {
   const why = failureOf(reply);
-  blind.push(`${keyOf(item)}: the view could not be read (${why})${KEEP_WAITING}`);
+  blind.push(`${keyOf(item)}: ${NOT_JUDGED}, the view could not be read, ${why}`);
   return { kind: "unreadable", why };
 }
 
@@ -258,7 +271,7 @@ function prReason(gh: Gh, item: Item, login: string, blind: string[]): CloseReas
   return closedReason(timelineOf(gh, item, login, blind, "reason"));
 }
 
-/** A closing pull request's state from its view: merged (with its merge when GitHub names one), unmerged, or unreadable. */
+/** A closing pull request's state from its view: merged, with its merge when GitHub names one, else unmerged or unreadable. */
 function closingStateOf(view: GhReply): ClosingPr["state"] {
   const viewed = recordOf(view);
   if (viewed === undefined) return { kind: "unreadable", why: failureOf(view) };
@@ -310,9 +323,8 @@ function issueReason(gh: Gh, item: Item, login: string, blind: string[]): CloseR
     const closingPrs = closingPrsOf(gh, record);
     for (const pr of closingPrs) {
       if (pr.state.kind === "unreadable") {
-        blind.push(
-          `${keyOf(item)}: closing pull request ${pr.repo}#${pr.number} could not be read (${pr.state.why})`,
-        );
+        const named = `closing pull request ${pr.repo}#${pr.number}`;
+        blind.push(`${keyOf(item)}: ${named} could not be read, ${pr.state.why}`);
       }
     }
     return { kind: "completed", closingPrs };
@@ -340,7 +352,7 @@ function fixOf(reason: CloseReason): { repo: string; merge: Merge | null; number
 
 /** A merge GitHub names no commit for cannot be compared against the releases. */
 function noCommit(what: string): ShipReading {
-  const why = `${what} merged, but GitHub names no merge commit to compare against the releases`;
+  const why = `GitHub names no merge commit for ${what}, so nothing compares against the releases`;
   return { ship: { kind: "blind", why }, unread: [] };
 }
 
@@ -400,37 +412,42 @@ function codeHits(
 
 /** The control behind an empty window: the same search with no date must find something. */
 function controlOf(gh: Gh, login: string, found: number, blind: string[]): string {
-  if (found > 0) return `the window itself read ${found} item(s)`;
+  if (found > 0) return `the window itself read ${plural(found, "item")}`;
 
-  const anyPr = searchItems(gh, login, "pr", null, blind, 1);
-  const anyIssue = anyPr.length > 0 ? [] : searchItems(gh, login, "issue", null, blind, 1);
+  const anyPr = searchItems(gh, login, "pr", null, blind, 1).items;
+  const anyIssue = anyPr.length > 0 ? [] : searchItems(gh, login, "issue", null, blind, 1).items;
   const any = anyPr.length + anyIssue.length;
   if (any === 0) {
     throw new BlindReading(
-      "the window read nothing, and the same search with no date read nothing either: the account has no closed pull request or issue in a repository it does not own, or the search is blind",
+      "the window read nothing, and the same search with no date read nothing either",
+      [
+        "either the account has no closed pull request or issue in a repository it does not own",
+        "or the search is blind",
+      ],
+      "run gh search prs --author=@me --state=closed -- -user:<login> by hand",
     );
   }
-  return `passed: the same search with no date found ${any} item(s), so the empty window is evidence`;
+  return `the same search with no date found ${plural(any, "item")}, so the empty window is evidence`;
 }
 
 /** The item's code hits, or null once code search throttled; a throttle or failure is a blind line. */
 function codeOf(sweep: Sweep, item: Item): CodeHit[] | null {
   if (sweep.codeSearch === "throttled") return null;
 
+  const key = keyOf(item);
   const hits = codeHits(sweep.gh, sweep.login, item);
   if (Array.isArray(hits)) {
     if (hits.length >= CODE_SEARCH_LIMIT) {
-      sweep.blind.push(
-        `code search for ${keyOf(item)} returned its cap of ${CODE_SEARCH_LIMIT} files; more may name it`,
-      );
+      const cap = `code search returned its cap of ${CODE_SEARCH_LIMIT} files`;
+      sweep.blind.push(`${key}: ${cap}, so more may name it`);
     }
     return hits;
   }
   if ("throttled" in hits) {
     sweep.codeSearch = "throttled";
-    sweep.blind.push(`code search throttled at ${keyOf(item)}; later items were not searched`);
+    sweep.blind.push(`${key}: code search throttled here, so later items were not searched`);
   } else {
-    sweep.blind.push(`code search failed for ${keyOf(item)}: ${hits.failed}`);
+    sweep.blind.push(`${key}: code search failed, ${hits.failed}`);
   }
   return null;
 }
@@ -447,7 +464,9 @@ function itemReport(sweep: Sweep, item: Item, local: readonly Trace[] | null): I
   if (ship?.kind === "blind") {
     blind.push(`${key}: ${ship.why}`);
   } else if (shipping !== null && shipping.unread.length > 0) {
-    blind.push(`${key}: not readable: ${shipping.unread.join(", ")}; a later release answered`);
+    blind.push(
+      `${key}: ${listed(shipping.unread)} could not be read, and another release answered`,
+    );
   }
 
   const code = reason.kind === "reopened" ? null : codeOf(sweep, item);
@@ -457,10 +476,9 @@ function itemReport(sweep: Sweep, item: Item, local: readonly Trace[] | null): I
 /** The whole `upstream` reading: the window's items with every reading, then the forks. */
 export function sweepUpstream(gh: Gh, login: string, options: UpstreamOptions): UpstreamDocument {
   const blind: string[] = [];
-  const windowed = [
-    ...searchItems(gh, login, "pr", options.since, blind),
-    ...searchItems(gh, login, "issue", options.since, blind),
-  ];
+  const prs = searchItems(gh, login, "pr", options.since, blind);
+  const issues = searchItems(gh, login, "issue", options.since, blind);
+  const windowed = [...prs.items, ...issues.items];
   const control = controlOf(gh, login, windowed.length, blind);
   const found = new Set(windowed.map((item) => keyOf(item).toLowerCase()));
   const items = [...windowed, ...carriedItems(gh, options.waiting, found, blind)];
@@ -472,15 +490,13 @@ export function sweepUpstream(gh: Gh, login: string, options: UpstreamOptions): 
     itemReport(sweep, item, traced ? (local.get(keyOf(item)) ?? []) : null),
   );
 
-  const forks = forkReports(gh, login, blind);
-  if (forks === undefined) blind.push("the fork list was not readable (gh repo list --fork)");
-
   return {
     since: options.since,
     start: options.start,
+    cut: prs.cut || issues.cut,
     control,
     items: reports,
-    forks: forks ?? null,
+    forks: forkReports(gh, login, blind) ?? null,
     blind,
   };
 }

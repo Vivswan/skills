@@ -1,17 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
+import type { Gh } from "../../../skills/upstream-sweep/scripts/sweep/gh.mts";
+import { renderUpstream } from "../../../skills/upstream-sweep/scripts/sweep/table.mts";
+import { sweepUpstream } from "../../../skills/upstream-sweep/scripts/sweep/upstream.mts";
 import { fakeGh, type PlannedCall } from "../../helpers/fake-gh";
 import { tempDirs } from "../../helpers/temp-dirs";
 
 // What would drift silently: the conversation the `upstream` command holds with gh (which search, which
 // view, which compare, in which order), the close reason and ship state it derives from the replies,
 // the control behind an empty window, and the watermark contract. Every case runs the real entry
-// point against a stub gh whose plan is the whole conversation. Replies are hand-written in the
-// shapes gh documents, for invented repositories and an invented account; the five specimen
-// shapes (shipped, backported, pre-release only, superseded, not planned) are hand-written.
+// point against a stub gh whose plan is the whole conversation, but the thousand-row cap cases,
+// which answer the same plan in process, since the stub would spawn gh a thousand times. Replies
+// are hand-written in the shapes gh documents, for invented repositories and an invented account;
+// the six specimen shapes (shipped, backported, pre-release only, superseded, closed by a merged
+// pull request, not planned) are hand-written.
 
 const SCRIPT = join(ROOT, "skills", "upstream-sweep", "scripts", "upstream-sweep.mts");
 const SINCE = "2026-12-01T00:00:00Z";
@@ -57,6 +62,23 @@ interface Run {
   readonly calls: string[][];
 }
 
+/** The saved start as mark shows it: in the process's zone, which the tests fix at UTC. */
+const SINCE_SHOWN = "2026-12-01T00:00:00+00:00";
+
+/** The command forms, as every usage block prints them. */
+const FORMS = {
+  upstream:
+    "upstream-sweep.mts upstream [--since <iso>] [--trace <dir>]... [--pre-release] [--json]",
+  repo: "upstream-sweep.mts repo [--root <dir>] [--pre-release] [--json]",
+  mark: "upstream-sweep.mts mark <iso> [--waiting <owner/repo#N>]...",
+};
+
+/** The run's start in the mark command, in the process's zone, which the tests fix at UTC. */
+const START = /mark \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 /;
+
+/** The closing block's next step, with the start masked. */
+const MARK_NEXT = "next: once accepted, upstream-sweep.mts mark <start> [--waiting <key>]...";
+
 function run(args: string[], plan: PlannedCall[], env: Record<string, string> = {}): Run {
   const gh = fakeGh(temps.dir("upstream-sweep-"), plan);
   const proc = spawnSync(process.execPath, [SCRIPT, ...args], {
@@ -77,9 +99,30 @@ function expectConversation(result: Run, plan: PlannedCall[]): void {
   expect(result.calls).toEqual(plan.map((call) => [...call.args]));
 }
 
-/** Runs of spaces collapsed, so a table row can be matched without its padding. */
-function squeezed(text: string): string {
-  return text.replace(/ {2,}/g, " ");
+/** The stub's plan answered in process, for a conversation of a thousand calls the stub would spawn one by one. */
+function plannedGh(plan: readonly PlannedCall[]): { gh: Gh; calls: string[][] } {
+  const used = new Set<number>();
+  const calls: string[][] = [];
+  const gh: Gh = (args) => {
+    calls.push([...args]);
+    const index = plan.findIndex(
+      (call, i) =>
+        !used.has(i) &&
+        call.args.length === args.length &&
+        call.args.every((v, j) => v === args[j]),
+    );
+    if (index === -1) throw new Error(`unplanned call: gh ${args.join(" ")}`);
+    used.add(index);
+
+    const call = plan[index] as PlannedCall;
+    return {
+      status: call.status ?? 0,
+      stdout: call.stdout ?? "",
+      stderr: call.stderr ?? "",
+      http: undefined,
+    };
+  };
+  return { gh, calls };
 }
 
 function search(
@@ -207,7 +250,7 @@ function emptyWindow(): PlannedCall[] {
   ];
 }
 
-/** The five specimens as one window: shipped, backported, pre-release only, superseded, and not planned. */
+/** The six specimens as one window: shipped, backported, pre-release only, superseded, closed by a merged pull request, and not planned. */
 function specimens(): PlannedCall[] {
   return [
     LOGIN,
@@ -367,34 +410,71 @@ function dotfiles(): string {
   return root;
 }
 
-describe("the upstream command over a window with the five specimens", () => {
+describe("the upstream command over a window with the six specimens", () => {
   test("reads each close reason, each ship state, the traces, and the forks", () => {
     const plan = specimens();
     const trace = dotfiles();
     const result = run(["upstream", "--since", SINCE, "--trace", trace], plan);
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    for (const line of [
-      "control: the window itself read 6 item(s)",
-      `${WIDGETS} #12 (pr) 2026-12-20 10:00 merged into main v2.0.0 (contains it, 2026-12-22 15:00) code 1, local 1`,
-      `${GADGETS} #7 (pr) 2026-12-18 09:00 merged into dev 1.4.2 (named in notes, 2026-12-21 12:00) code 0, local 0`,
-      `${LAMPS} #3 (pr) 2026-12-16 08:00 merged into main pre-release only: v4.0.1-beta2 code 0, local 0`,
-      `${TOOLS} #9 (pr) 2026-12-10 20:18 closed, not merged, by octo-maintainer - code ?, local 0`,
-      `${WIDGETS} #20 (issue) 2026-12-19 11:00 completed by #21 v2.0.0 (contains it, 2026-12-22 15:00) code ?, local 0`,
-      `${TOOLS} #30 (issue) 2026-12-05 01:00 not planned - code ?, local 0`,
-      `${WIDGETS}#12: draw the provider row once`,
-      " example-user/dotfiles: scripts/setup.sh",
-      " dotfiles/steps.sh:1: rm -f rows.cache # octo-org/widgets#12 drew the row twice",
-      ` references https://github.com/${TOOLS}/pull/10\n references https://github.com/${TOOLS}/issues/11`,
-      "example-user/widgets octo-org/widgets 3 2 1 0 passed",
-      "example-user/widgets at 0 ahead: fix-12; main is the default branch and stays",
-      `code search throttled at ${TOOLS}#9; later items were not searched`,
-      "); once the report is accepted: upstream-sweep.mts mark 20",
-      " --waiting owner/repo#N for each item whose fix has not shipped",
-    ]) {
-      expect(text).toContain(line);
-    }
+    expect(result.stdout).toMatch(START);
+    expect(result.stdout.replace(START, "mark <start> ")).toBe(
+      [
+        "window:  closed since 2026-12-01 00:00",
+        "control: the window itself read 6 items",
+        "",
+        `${WIDGETS}#12: draw the provider row once`,
+        "  pull request closed 2026-12-20 10:00, merged into main",
+        "  ships in v2.0.0, published 2026-12-22 15:00, which contains it",
+        "  code search: 1 file of ours names it",
+        "    example-user/dotfiles: scripts/setup.sh",
+        "  local trace: 1 line names it",
+        "    dotfiles/steps.sh:1: rm -f rows.cache  # octo-org/widgets#12 drew the row twice",
+        "",
+        `${GADGETS}#7: keep the queue order`,
+        "  pull request closed 2026-12-18 09:00, merged into dev",
+        "  ships in 1.4.2, published 2026-12-21 12:00, whose notes name it",
+        "  code search: no file of ours names it",
+        "  local trace: no line names it",
+        "",
+        `${LAMPS}#3: retry the pairing`,
+        "  pull request closed 2026-12-16 08:00, merged into main",
+        "  ships in a pre-release alone, v4.0.1-beta2, published 2026-12-17 00:00, which contains it",
+        "  code search: no file of ours names it",
+        "  local trace: no line names it",
+        "",
+        `${TOOLS}#9: avoid the stale port`,
+        "  pull request closed 2026-12-10 20:18 by octo-maintainer, not merged",
+        `  cited by https://github.com/${TOOLS}/pull/10`,
+        `  cited by https://github.com/${TOOLS}/issues/11`,
+        "  code search: not answered",
+        "  local trace: no line names it",
+        "",
+        `${WIDGETS}#20: provider row drawn twice`,
+        "  issue closed 2026-12-19 11:00, completed",
+        "  closing pull request #21: merged into main",
+        "  ships in v2.0.0, published 2026-12-22 15:00, which contains it",
+        "  code search: not answered",
+        "  local trace: no line names it",
+        "",
+        `${TOOLS}#30: telemetry on by default`,
+        "  issue closed 2026-12-05 01:00, not planned",
+        "  code search: not answered",
+        "  local trace: no line names it",
+        "",
+        "forks: 1",
+        `example-user/widgets: fork of ${WIDGETS}, 3 branches read`,
+        "  control: passed",
+        "  at 0 ahead: fix-12",
+        "  main is the default branch at 0 ahead and stays",
+        "  ahead: topic",
+        "",
+        "ok: 6 items and 1 fork read, 1 blind line",
+        `  ${TOOLS}#9: code search throttled here, so later items were not searched`,
+        MARK_NEXT,
+        "",
+      ].join("\n"),
+    );
     expectConversation(result, plan);
   });
 
@@ -429,7 +509,8 @@ describe("the upstream command over a window with the five specimens", () => {
     expect(document).toEqual({
       since: SINCE,
       start: "<start>",
-      control: "the window itself read 6 item(s)",
+      cut: false,
+      control: "the window itself read 6 items",
       items: [
         {
           item: item(WIDGETS, 12, "pr", "draw the provider row once", "2026-12-20T10:00:00Z"),
@@ -466,6 +547,7 @@ describe("the upstream command over a window with the five specimens", () => {
             kind: "pre-release only",
             tag: "v4.0.1-beta2",
             publishedAt: "2026-12-17T00:00:00Z",
+            how: "contains",
           },
           code: [],
           local: null,
@@ -527,7 +609,7 @@ describe("the upstream command over a window with the five specimens", () => {
           ],
         },
       ],
-      blind: [`code search throttled at ${TOOLS}#9; later items were not searched`],
+      blind: [`${TOOLS}#9: code search throttled here, so later items were not searched`],
     });
     expectConversation(result, plan);
   });
@@ -545,8 +627,19 @@ describe("an empty window", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.stderr).toBe("");
-    expect(result.stdout).toContain(
-      "control: passed: the same search with no date found 1 item(s), so the empty window is evidence\n\nnothing of ours closed upstream in the window\n\nforks\nnone\n",
+    expect(result.stdout.replace(START, "mark <start> ")).toBe(
+      [
+        "window:  closed since 2026-12-01 00:00",
+        "control: the same search with no date found 1 item, so the empty window is evidence",
+        "",
+        "nothing of ours closed upstream in the window",
+        "",
+        "forks: none",
+        "",
+        "ok: 0 items and 0 forks read",
+        MARK_NEXT,
+        "",
+      ].join("\n"),
     );
     expect(result.status).toBe(0);
     expectConversation(result, plan);
@@ -555,7 +648,15 @@ describe("an empty window", () => {
   test("is blind when the control search finds nothing either, exit 3", () => {
     const plan = [...empty, search("prs", null, 1, []), search("issues", null, 1, [])];
     const result = run(["upstream", "--since", SINCE], plan);
-    expect(result.stderr).toContain("the same search with no date read nothing either");
+    expect(result.stderr).toBe(
+      [
+        "refused: the window read nothing, and the same search with no date read nothing either",
+        "  either the account has no closed pull request or issue in a repository it does not own",
+        "  or the search is blind",
+        "next: run gh search prs --author=@me --state=closed -- -user:<login> by hand",
+        "",
+      ].join("\n"),
+    );
     expect(result.stdout).toBe("");
     expect(result.status).toBe(3);
     expectConversation(result, plan);
@@ -567,15 +668,20 @@ describe("the watermark", () => {
     const state = temps.dir("upstream-sweep-state-");
     const first = run(["upstream"], [], { XDG_STATE_HOME: state });
     expect(first.status).toBe(2);
-    expect(first.stderr).toContain(
-      `no watermark saved at ${join(state, "upstream-sweep", "watermark.json")}`,
+    expect(first.stderr).toBe(
+      [
+        `usage: no watermark saved at ${join(state, "upstream-sweep", "watermark.json")}`,
+        `  ${FORMS.upstream}`,
+        "next: give --since <iso> for this run, then save the start it prints with mark",
+        "",
+      ].join("\n"),
     );
     expect(first.calls).toEqual([]);
 
     const marked = run(["mark", SINCE], [], { XDG_STATE_HOME: state });
     expect(marked).toMatchObject({ status: 0, stderr: "" });
     expect(marked.stdout).toBe(
-      `watermark: ${SINCE} saved at ${join(state, "upstream-sweep", "watermark.json")}\n`,
+      `ok: watermark saved at ${join(state, "upstream-sweep", "watermark.json")}\n  since ${SINCE_SHOWN}\n`,
     );
     expect(readFileSync(join(state, "upstream-sweep", "watermark.json"), "utf8")).toBe(
       `{"since":"${SINCE}","waiting":[]}\n`,
@@ -584,9 +690,35 @@ describe("the watermark", () => {
     const plan = [...emptyWindow(), NO_FORKS];
     const next = run(["upstream"], plan, { XDG_STATE_HOME: state });
     expect(next.status).toBe(0);
-    expect(next.stdout).toContain("window: closed since 2026-12-01 00:00");
+    expect(next.stdout).toContain("window:  closed since 2026-12-01 00:00");
     expectConversation(next, plan);
   });
+
+  test.skipIf(process.getuid?.() === 0)(
+    "a watermark file the system refuses to read is a broken block with the system's words, exit 3",
+    () => {
+      const state = temps.dir("upstream-sweep-state-");
+      mkdirSync(join(state, "upstream-sweep"));
+      const file = join(state, "upstream-sweep", "watermark.json");
+      writeFileSync(file, `{"since":"${SINCE}","waiting":[]}\n`);
+      chmodSync(file, 0o000);
+      let result: Run;
+      try {
+        result = run(["upstream", "--since", SINCE], [], { XDG_STATE_HOME: state });
+      } finally {
+        chmodSync(file, 0o644);
+      }
+      expect(result).toMatchObject({ status: 3, stdout: "" });
+      // the system's words name the file by its full path, which the wrap may carry onto a second line
+      expect(result.stderr).toStartWith(
+        `broken: the watermark at ${file} could not be read\n  EACCES: permission denied, open`,
+      );
+      expect(result.stderr).toEndWith(
+        `'${file}'\nnext: fix what the error names, then run again\n`,
+      );
+      expect(result.calls).toEqual([]);
+    },
+  );
 
   test("a watermark file of another shape is a usage error, never a silent default", () => {
     const state = temps.dir("upstream-sweep-state-");
@@ -600,11 +732,37 @@ describe("the watermark", () => {
     );
     const edited = run(["upstream"], [], { XDG_STATE_HOME: shaped });
     expect(edited.status).toBe(2);
-    expect(edited.stderr).toContain('got {"since": "Dec 1 2026", "waiting": []}');
+    expect(edited.stderr).toContain('\n  got {"since": "Dec 1 2026", "waiting": []}\n');
     const result = run(["upstream"], [], { XDG_STATE_HOME: state });
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain(
-      'expected {"since": "<iso date>", "waiting": ["owner/repo#12", ...]}, got {"since": 5}',
+    const file = join(state, "upstream-sweep", "watermark.json");
+    expect(result.stderr).toBe(
+      [
+        `usage: the watermark at ${file} is not the shape mark writes`,
+        '  expected {"since": "<iso date>", "waiting": ["owner/repo#12", ...]}',
+        '  got {"since": 5}',
+        `  ${FORMS.upstream}`,
+        "next: rewrite it with upstream-sweep.mts mark <iso>, or delete it",
+        "",
+      ].join("\n"),
+    );
+    // a pretty-printed file is shown line by line under got, each line indented under it
+    const pretty = temps.dir("upstream-sweep-state-");
+    mkdirSync(join(pretty, "upstream-sweep"));
+    writeFileSync(join(pretty, "upstream-sweep", "watermark.json"), '{\n  "since": 5\n}\n');
+    const shown = run(["upstream"], [], { XDG_STATE_HOME: pretty });
+    expect(shown.status).toBe(2);
+    expect(shown.stderr).toBe(
+      [
+        `usage: the watermark at ${join(pretty, "upstream-sweep", "watermark.json")} is not the shape mark writes`,
+        '  expected {"since": "<iso date>", "waiting": ["owner/repo#12", ...]}',
+        "  got {",
+        '    "since": 5',
+        "  }",
+        `  ${FORMS.upstream}`,
+        "next: rewrite it with upstream-sweep.mts mark <iso>, or delete it",
+        "",
+      ].join("\n"),
     );
   });
 });
@@ -653,15 +811,25 @@ describe("the forks", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    expect(text).toContain(
-      "example-user/widgets octo-org/widgets 2 0 0 2 failed: the control compare read 0 ahead",
+    expect(result.stdout).toContain(
+      [
+        "forks: 1",
+        `example-user/widgets: fork of ${WIDGETS}, 2 branches read`,
+        "  control: failed, the control compare read 0 ahead, so zeros are not evidence",
+        "",
+        "ok: 0 items and 1 fork read, 1 blind line",
+        "  example-user/widgets: control failed, the control compare read 0 ahead, so zeros are not evidence",
+        "next:",
+      ].join("\n"),
     );
-    expect(text).not.toContain("at 0 ahead");
-    expect(text).toContain(
-      "blind:\n fork example-user/widgets: failed: the control compare read 0 ahead, so zeros are not evidence",
-    );
+    expect(result.stdout).not.toContain("  at 0 ahead:");
     expectConversation(result, plan);
+    // the document carries every branch as unread, the control's failure as each one's note
+    const asJson = run(["upstream", "--since", SINCE, "--json"], plan);
+    expect(JSON.parse(asJson.stdout).forks[0].branches).toEqual([
+      { name: "main", aheadBy: null, note: "control failed" },
+      { name: "fix-12", aheadBy: null, note: "control failed" },
+    ]);
   });
 
   test("a fork list that cannot be read is unread, never an empty list", () => {
@@ -671,9 +839,14 @@ describe("the forks", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain("forks\nunread: the fork list was not readable\n");
     expect(result.stdout).toContain(
-      "blind:\n  the fork list was not readable (gh repo list --fork)",
+      [
+        "forks: unread, the fork list could not be read",
+        "",
+        "ok: 0 items read, 1 blind line",
+        "  the fork list could not be read, gh: Internal Server Error (HTTP 500)",
+        "next:",
+      ].join("\n"),
     );
     const asJson = run(["upstream", "--since", SINCE, "--json"], plan);
     expect(JSON.parse(asJson.stdout).forks).toBeNull();
@@ -691,18 +864,22 @@ describe("the forks", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    expect(text).toContain(
-      "example-user/widgets octo-org/widgets unread 0 0 0 failed: the fork's default branch was not readable",
+    expect(result.stdout).toContain(
+      [
+        `example-user/widgets: fork of ${WIDGETS}, no branch read`,
+        "  control: failed, the fork's default branch was not readable, so no zero can be told from it",
+        "",
+        "ok: 0 items and 1 fork read, 1 blind line",
+        "  example-user/widgets: control failed, the fork's default branch was not readable,",
+        "    so no zero can be told from it",
+        "next:",
+      ].join("\n"),
     );
-    expect(text).not.toContain("at 0 ahead");
-    expect(text).toContain(
-      "blind:\n fork example-user/widgets: failed: the fork's default branch was not readable, so no zero can be told from it",
-    );
+    expect(result.stdout).not.toContain("  at 0 ahead:");
     expectConversation(result, plan);
   });
 
-  test("a branch whose compare fails is unread, and the fork's blind line names it", () => {
+  test("a branch whose compare fails is unread, named under the fork with gh's words, and counted as blind", () => {
     const plan = [
       ...emptyWindow(),
       FORK_LIST,
@@ -717,11 +894,95 @@ describe("the forks", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    expect(text).toContain("example-user/widgets octo-org/widgets 2 1 0 1 passed");
-    expect(text).toContain(
-      "blind:\n fork example-user/widgets: 1 branch(es) not compared: topic (gh: Internal Server Error (HTTP 500))",
+    expect(result.stdout).toContain(
+      [
+        `example-user/widgets: fork of ${WIDGETS}, 2 branches read`,
+        "  control: passed",
+        "  main is the default branch at 0 ahead and stays",
+        "  topic: not compared, gh: Internal Server Error (HTTP 500)",
+        "",
+        "ok: 0 items and 1 fork read, 1 blind line",
+        "  example-user/widgets: 1 branch not compared",
+        "next:",
+      ].join("\n"),
     );
+    expectConversation(result, plan);
+  });
+
+  test("more unread branches than the fork names are counted, in the block and in the blind line", () => {
+    const names = Array.from({ length: 6 }, (_, i) => `topic-${i}`);
+    const plan = [
+      ...emptyWindow(),
+      FORK_LIST,
+      forkRecord("main"),
+      forkBranches(["main", ...names]),
+      ...forkControl(1),
+      forkCompare("main", "main", { stdout: '{"ahead_by":0}' }),
+      ...names.map((name) =>
+        forkCompare(name, name, { status: 1, stderr: "gh: Internal Server Error (HTTP 500)\n" }),
+      ),
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      [
+        `example-user/widgets: fork of ${WIDGETS}, 7 branches read`,
+        "  control: passed",
+        "  main is the default branch at 0 ahead and stays",
+        ...names
+          .slice(0, 5)
+          .map((name) => `  ${name}: not compared, gh: Internal Server Error (HTTP 500)`),
+        "  and 1 more not compared, which --json names",
+        "",
+        "ok: 0 items and 1 fork read, 1 blind line",
+        "  example-user/widgets: 6 branches not compared",
+        "next:",
+      ].join("\n"),
+    );
+    expectConversation(result, plan);
+  });
+
+  test("more ahead branches than the fork names are counted, after twenty names wrapped", () => {
+    const names = Array.from({ length: 21 }, (_, i) => `topic-${i}`);
+    const plan = [
+      ...emptyWindow(),
+      FORK_LIST,
+      forkRecord("main"),
+      forkBranches(["main", ...names]),
+      ...forkControl(1),
+      forkCompare("main", "main", { stdout: '{"ahead_by":0}' }),
+      ...names.map((name) => forkCompare(name, name, { stdout: '{"ahead_by":1}' })),
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      [
+        `example-user/widgets: fork of ${WIDGETS}, 22 branches read`,
+        "  control: passed",
+        "  main is the default branch at 0 ahead and stays",
+        "  ahead: topic-0, topic-1, topic-2, topic-3, topic-4, topic-5, topic-6, topic-7, topic-8, topic-9,",
+        "    topic-10, topic-11, topic-12, topic-13, topic-14, topic-15, topic-16, topic-17, topic-18,",
+        "    topic-19, and 1 more, which --json names",
+        "",
+        "ok: 0 items and 1 fork read",
+        "next:",
+      ].join("\n"),
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a bare day given as --since is shown as given, whatever the process's zone", () => {
+    const day = "2026-12-01";
+    const plan = [
+      LOGIN,
+      search("prs", day, 1000, []),
+      search("issues", day, 1000, []),
+      search("prs", null, 1, [itemRow(WIDGETS, 1, "old", "2025-01-01T00:00:00Z", "pr")]),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", day], plan, { TZ: "America/New_York" });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toStartWith("window:  closed since 2026-12-01\n");
     expectConversation(result, plan);
   });
 
@@ -738,8 +999,8 @@ describe("the forks", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      "example-user/widgets octo-org/widgets 2 1 1 0 passed",
+    expect(result.stdout).toContain(
+      "  main is the default branch at 0 ahead and stays\n  ahead: fix#12\n",
     );
     expectConversation(result, plan);
   });
@@ -757,8 +1018,8 @@ describe("the forks", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      "example-user/widgets octo-org/widgets 2 1 1 0 passed",
+    expect(result.stdout).toContain(
+      "  main is the default branch at 0 ahead and stays\n  ahead: fix-{repo}\n",
     );
     expectConversation(result, plan);
   });
@@ -784,9 +1045,10 @@ describe("the forks", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      "example-user/widgets at 0 ahead: only rel#1, the default branch, which stays",
+    expect(result.stdout).toContain(
+      "  control: passed\n  rel#1 is the default branch at 0 ahead and stays\n",
     );
+    expect(result.stdout).not.toContain("  at 0 ahead:");
     expectConversation(result, plan);
   });
 
@@ -803,15 +1065,24 @@ describe("the forks", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      "example-user/widgets at 0 ahead: main; master is the default branch and stays",
+    expect(result.stdout).toContain(
+      "  at 0 ahead: main\n  master is the default branch at 0 ahead and stays\n",
     );
     expectConversation(result, plan);
   });
 });
 
-/** A window holding one closed issue, widgets#20, completed by the pull request `ref` names. */
-function completedIssue(ref: Record<string, unknown>): PlannedCall[] {
+/** A closing pull request as the issue view lists it. */
+function closingRef(owner: string, name: string, number: number): Record<string, unknown> {
+  return {
+    url: `https://github.com/${owner}/${name}/pull/${number}`,
+    number,
+    repository: { name, owner: { login: owner } },
+  };
+}
+
+/** A window holding one closed issue, widgets#20, completed by the pull requests `refs` name. */
+function completedIssue(...refs: Record<string, unknown>[]): PlannedCall[] {
   return [
     LOGIN,
     search("prs", SINCE, 1000, []),
@@ -823,7 +1094,7 @@ function completedIssue(ref: Record<string, unknown>): PlannedCall[] {
       stdout: JSON.stringify({
         state: "CLOSED",
         stateReason: "COMPLETED",
-        closedByPullRequestsReferences: [ref],
+        closedByPullRequestsReferences: refs,
       }),
     },
   ];
@@ -834,11 +1105,7 @@ describe("a closing pull request", () => {
     const core = "octo-org/widgets-core";
     const sha = "e".repeat(40);
     const plan = [
-      ...completedIssue({
-        url: `https://github.com/${core}/pull/5`,
-        number: 5,
-        repository: { name: "widgets-core", owner: { login: "octo-org" } },
-      }),
+      ...completedIssue(closingRef("octo-org", "widgets-core", 5)),
       prView(`https://github.com/${core}/pull/5`, merged("2026-12-19T10:00:00Z", sha, "main")),
       releases(core, [{ tag: "v3.1.0", at: "2026-12-21T00:00:00Z" }]),
       compare(core, sha, "v3.1.0", "ahead"),
@@ -848,19 +1115,24 @@ describe("a closing pull request", () => {
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      `${WIDGETS} #20 (issue) 2026-12-19 11:00 completed by ${core}#5 v3.1.0 (contains it, 2026-12-21 00:00) code 0, local -`,
+    expect(result.stdout).toContain(
+      [
+        "trace:   no --trace given, so no local line was read",
+        "",
+        `${WIDGETS}#20: provider row drawn twice`,
+        "  issue closed 2026-12-19 11:00, completed",
+        `  closing pull request ${core}#5: merged into main`,
+        "  ships in v3.1.0, published 2026-12-21 00:00, which contains it",
+        "  code search: no file of ours names it",
+        "",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
 
   test("that merged with no merge commit named keeps the issue completed, with the shipping blind", () => {
     const plan = [
-      ...completedIssue({
-        url: `https://github.com/${WIDGETS}/pull/21`,
-        number: 21,
-        repository: { name: "widgets", owner: { login: "octo-org" } },
-      }),
+      ...completedIssue(closingRef("octo-org", "widgets", 21)),
       prView(`https://github.com/${WIDGETS}/pull/21`, {
         state: "MERGED",
         mergedAt: "2026-12-19T11:00:00Z",
@@ -872,23 +1144,29 @@ describe("a closing pull request", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    expect(text).toContain(
-      `completed by #21 blind: closing pull request ${WIDGETS}#21 merged, but~`,
+    expect(result.stdout).toContain(
+      [
+        "  issue closed 2026-12-19 11:00, completed",
+        "  closing pull request #21: merged, merge commit unread",
+        "  where it ships is blind, GitHub names no merge commit for closing pull request",
+        `    ${WIDGETS}#21, so nothing compares against the releases`,
+        "  code search: no file of ours names it",
+      ].join("\n"),
     );
-    expect(text).toContain(
-      `blind:\n ${WIDGETS}#20: closing pull request ${WIDGETS}#21 merged, but GitHub names no merge commit to compare against the releases`,
+    expect(result.stdout).toContain(
+      [
+        "ok: 1 item and 0 forks read, 1 blind line",
+        `  ${WIDGETS}#20: GitHub names no merge commit for closing pull request ${WIDGETS}#21,`,
+        "    so nothing compares against the releases",
+        "next:",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
 
-  test("that cannot be read is said so in the row and in a blind line, never shown as unmerged", () => {
+  test("that cannot be read is said so under the item and in a blind line, never shown as unmerged", () => {
     const plan = [
-      ...completedIssue({
-        url: `https://github.com/${WIDGETS}/pull/21`,
-        number: 21,
-        repository: { name: "widgets", owner: { login: "octo-org" } },
-      }),
+      ...completedIssue(closingRef("octo-org", "widgets", 21)),
       {
         args: ["pr", "view", `https://github.com/${WIDGETS}/pull/21`, "--json", VIEW_FIELDS],
         ...NOT_FOUND,
@@ -898,12 +1176,59 @@ describe("a closing pull request", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    expect(text).toContain(
-      `${WIDGETS} #20 (issue) 2026-12-19 11:00 completed by #21 (unreadable) - code 0, local -`,
+    expect(result.stdout).toContain(
+      [
+        "  issue closed 2026-12-19 11:00, completed",
+        "  closing pull request #21: could not be read",
+        "  code search: no file of ours names it",
+        "",
+      ].join("\n"),
     );
-    expect(text).toContain(
-      `blind:\n ${WIDGETS}#20: closing pull request ${WIDGETS}#21 could not be read (gh: Not Found (HTTP 404))`,
+    expect(result.stdout).toContain(
+      [
+        "ok: 1 item and 0 forks read, 1 blind line",
+        `  ${WIDGETS}#20: closing pull request ${WIDGETS}#21 could not be read,`,
+        "    gh: Not Found (HTTP 404)",
+        "next:",
+      ].join("\n"),
+    );
+    expectConversation(result, plan);
+  });
+
+  test("two closing pull requests of different states each keep their own, one per line", () => {
+    const plan = [
+      ...completedIssue(
+        closingRef("octo-org", "widgets", 21),
+        closingRef("octo-org", "widgets", 22),
+      ),
+      prView(`https://github.com/${WIDGETS}/pull/21`, {
+        state: "CLOSED",
+        mergedAt: null,
+        mergeCommit: null,
+        baseRefName: "main",
+      }),
+      prView(
+        `https://github.com/${WIDGETS}/pull/22`,
+        merged("2026-12-19T11:00:00Z", SHA21, "main"),
+      ),
+      releases(WIDGETS, [{ tag: "v2.0.0", at: "2026-12-22T15:00:00Z" }]),
+      compare(WIDGETS, SHA21, "v2.0.0", "ahead"),
+      codeSearch(WIDGETS, 20, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      [
+        `${WIDGETS}#20: provider row drawn twice`,
+        "  issue closed 2026-12-19 11:00, completed",
+        "  closing pull request #21: not merged",
+        "  closing pull request #22: merged into main",
+        "  ships in v2.0.0, published 2026-12-22 15:00, which contains it",
+        "  code search: no file of ours names it",
+        "",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
@@ -934,8 +1259,8 @@ describe("where a merge ships", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      `${GADGETS} #7 (pr) 2026-12-18 09:00 merged into dev 1.4.2 (named in notes, 2026-12-21 12:00)`,
+    expect(result.stdout).toContain(
+      "  pull request closed 2026-12-18 09:00, merged into dev\n  ships in 1.4.2, published 2026-12-21 12:00, whose notes name it\n",
     );
     expectConversation(result, plan);
   });
@@ -958,10 +1283,11 @@ describe("where a merge ships", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    expect(text).toContain("merged into main v2.0.1 (contains it, 2026-12-22 00:00)");
-    expect(text).toContain(
-      `blind:\n ${WIDGETS}#12: not readable: compare of v2.0.0; a later release answered`,
+    expect(result.stdout).toContain(
+      "  ships in v2.0.1, published 2026-12-22 00:00, which contains it\n",
+    );
+    expect(result.stdout).toContain(
+      `1 blind line\n  ${WIDGETS}#12: the compare of v2.0.0 could not be read, and another release answered\n`,
     );
     expectConversation(result, plan);
   });
@@ -986,8 +1312,13 @@ describe("where a merge ships", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      `blind:\n ${WIDGETS}#12: not readable: compare of v2.0.1; 1 more after the first 10 were not compared`,
+    expect(result.stdout).toContain(
+      [
+        "1 blind line",
+        `  ${WIDGETS}#12: the compare of v2.0.1 could not be read,`,
+        "    and 1 more after the first 10 was not compared",
+        "next:",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
@@ -1008,12 +1339,21 @@ describe("where a merge ships", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    expect(text).toContain(
-      "merged, merge commit unread blind: the pull request merged, but GitHub names no merge c~",
+    expect(result.stdout).toContain(
+      [
+        "  pull request closed 2026-12-18 09:00, merged, merge commit unread",
+        "  where it ships is blind, GitHub names no merge commit for the pull request,",
+        "    so nothing compares against the releases",
+        "  code search: no file of ours names it",
+      ].join("\n"),
     );
-    expect(text).toContain(
-      `blind:\n ${WIDGETS}#12: the pull request merged, but GitHub names no merge commit to compare against the releases`,
+    expect(result.stdout).toContain(
+      [
+        "1 blind line",
+        `  ${WIDGETS}#12: GitHub names no merge commit for the pull request,`,
+        "    so nothing compares against the releases",
+        "next:",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
@@ -1033,9 +1373,44 @@ describe("where a merge ships", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(result.stdout).not.toContain("pre-release only");
+    expect(result.stdout).not.toContain("a pre-release alone");
     expect(result.stdout).toContain(
-      `blind:\n  ${LAMPS}#3: the stable release list was read in part: its 30 rows are all after the merge, so older ones were not read; v1.1.0-nightly.1, a pre-release, contains it`,
+      [
+        "1 blind line",
+        `  ${LAMPS}#3: the stable list is cut, all 30 rows after the merge, and v1.1.0-nightly.1,`,
+        "    a pre-release, contains it",
+        "next:",
+      ].join("\n"),
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a cut stable page whose pre-release only names the pull request in its notes says so, never that it contains it", () => {
+    const nightlies: ReleaseRow[] = Array.from({ length: 30 }, (_, index) => ({
+      tag: `v1.1.0-nightly.${index + 1}`,
+      at: new Date(Date.UTC(2026, 11, 19, index)).toISOString(),
+    }));
+    const plan = [
+      ...mergedPr(LAMPS, 3, "main", SHA3),
+      releases(LAMPS, nightlies),
+      preReleases(LAMPS, nightlies),
+      compare(LAMPS, SHA3, "v1.1.0-nightly.1", "diverged"),
+      {
+        args: ["release", "view", "v1.1.0-nightly.1", "--repo", LAMPS, "--json", "body"],
+        stdout: JSON.stringify({ body: "Reverts #3." }),
+      },
+      codeSearch(LAMPS, 3, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      [
+        "1 blind line",
+        `  ${LAMPS}#3: the stable list is cut, all 30 rows after the merge, and v1.1.0-nightly.1,`,
+        "    a pre-release, names it in its notes",
+        "next:",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
@@ -1056,7 +1431,12 @@ describe("where a merge ships", () => {
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
-      `blind:\n  ${LAMPS}#3: the stable release list was read in part: its 30 rows are all after the merge, so older ones were not read; the 10 compared do not contain it, and 20 more were not compared`,
+      [
+        "1 blind line",
+        `  ${LAMPS}#3: the stable list is cut, all 30 rows after the merge, 10 compared without it,`,
+        "    20 more not compared",
+        "next:",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
@@ -1076,7 +1456,38 @@ describe("where a merge ships", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain("merged into dev pre-release only: v4.0.1-beta2");
+    expect(result.stdout).toContain(
+      [
+        "  pull request closed 2026-12-18 09:00, merged into dev",
+        "  ships in a pre-release alone, v4.0.1-beta2, published 2026-12-19 00:00, whose notes name it",
+        "",
+      ].join("\n"),
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a diverged pre-release whose notes name a revert of the pull request is held by its notes alone, which the document says", () => {
+    const plan = [
+      ...mergedPr(LAMPS, 3, "dev", SHA3),
+      releases(LAMPS, [{ tag: "v4.0.1-beta2", at: "2026-12-19T00:00:00Z", pre: true }]),
+      preReleases(LAMPS, [{ tag: "v4.0.1-beta2", at: "2026-12-19T00:00:00Z", pre: true }]),
+      compare(LAMPS, SHA3, "v4.0.1-beta2", "diverged"),
+      {
+        args: ["release", "view", "v4.0.1-beta2", "--repo", LAMPS, "--json", "body"],
+        stdout: JSON.stringify({ body: "Reverts #3." }),
+      },
+      codeSearch(LAMPS, 3, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE, "--json"], plan);
+    expect(result.status).toBe(0);
+    const document = JSON.parse(result.stdout);
+    expect(document.items[0].ship).toEqual({
+      kind: "pre-release only",
+      tag: "v4.0.1-beta2",
+      publishedAt: "2026-12-19T00:00:00Z",
+      how: "notes",
+    });
     expectConversation(result, plan);
   });
 
@@ -1099,10 +1510,11 @@ describe("where a merge ships", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    expect(text).toContain("merged into dev 1.4.3 (contains it, 2026-12-23 12:00)");
-    expect(text).toContain(
-      `blind:\n ${GADGETS}#7: not readable: notes of 1.4.2; a later release answered`,
+    expect(result.stdout).toContain(
+      "  ships in 1.4.3, published 2026-12-23 12:00, which contains it\n",
+    );
+    expect(result.stdout).toContain(
+      `1 blind line\n  ${GADGETS}#7: the notes of 1.4.2 could not be read, and another release answered\n`,
     );
     expectConversation(result, plan);
   });
@@ -1128,8 +1540,10 @@ describe("where a merge ships", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain("merged into main pre-release only: v2.1.0-beta1");
-    expect(result.stdout).not.toContain("blind:");
+    expect(result.stdout).toContain(
+      "  ships in a pre-release alone, v2.1.0-beta1, published 2026-12-19 12:00, which contains it\n",
+    );
+    expect(result.stdout).toContain("\nok: 1 item and 0 forks read\nnext:");
     expectConversation(result, plan);
   });
 
@@ -1144,8 +1558,8 @@ describe("where a merge ships", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      "merged into main v2.0.0 (contains it, 2026-12-19 00:00)",
+    expect(result.stdout).toContain(
+      "  ships in v2.0.0, published 2026-12-19 00:00, which contains it\n",
     );
     expectConversation(result, plan);
   });
@@ -1160,7 +1574,7 @@ describe("where a merge ships", () => {
     ];
     const bare = run(["upstream", "--since", SINCE], none);
     expect(bare.status).toBe(0);
-    expect(squeezed(bare.stdout)).toContain("merged into main no releases: ships from main");
+    expect(bare.stdout).toContain("  no releases, so it ships from main\n");
     expectConversation(bare, none);
 
     const failing = [
@@ -1192,9 +1606,37 @@ describe("where a merge ships", () => {
     const result = run(["upstream", "--since", SINCE], failing);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
-      `blind:\n  ${WIDGETS}#12: gh release list --repo ${WIDGETS} (all) failed; also not readable: compare of v2.0.0`,
+      [
+        "1 blind line",
+        `  ${WIDGETS}#12: gh release list --repo ${WIDGETS} failed,`,
+        "    and the compare of v2.0.0 could not be read",
+        "next:",
+      ].join("\n"),
     );
     expectConversation(result, failing);
+  });
+
+  test("a release after the merge that reads behind leaves the merge unreleased, in the line and the document", () => {
+    const plan = [
+      ...mergedPr(WIDGETS, 12, "main", SHA12),
+      releases(WIDGETS, [{ tag: "v2.0.1", at: "2026-12-19T00:00:00Z" }]),
+      compare(WIDGETS, SHA12, "v2.0.1", "behind"),
+      preReleases(WIDGETS, [{ tag: "v2.0.1", at: "2026-12-19T00:00:00Z" }]),
+      codeSearch(WIDGETS, 12, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      "  pull request closed 2026-12-18 09:00, merged into main\n  not released, v2.0.1 reads behind\n",
+    );
+    expectConversation(result, plan);
+    const asJson = run(["upstream", "--since", SINCE, "--json"], plan);
+    expect(JSON.parse(asJson.stdout).items[0].ship).toEqual({
+      kind: "unreleased",
+      base: "main",
+      compared: ["v2.0.1 reads behind"],
+    });
   });
 
   test("exactly ten stable misses with a known pre-release left is blind, never unreleased", () => {
@@ -1213,8 +1655,8 @@ describe("where a merge ships", () => {
     ];
     const result = run(["upstream", "--since", SINCE, "--pre-release"], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      "merged into main blind: 11 releases after the merge",
+    expect(result.stdout).toContain(
+      "  where it ships is blind, 11 releases after the merge, and the first 10 compared do not contain it\n",
     );
     expectConversation(result, plan);
   });
@@ -1248,8 +1690,8 @@ describe("where a merge ships", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      `merged into main blind: gh release list --repo ${WIDGETS} (all) failed`,
+    expect(result.stdout).toContain(
+      `  where it ships is blind, gh release list --repo ${WIDGETS} failed\n`,
     );
     expectConversation(result, plan);
   });
@@ -1285,8 +1727,8 @@ describe("where a merge ships", () => {
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
     // eleven stable releases and the spelled pre-release: twelve known, ten compared
-    expect(squeezed(result.stdout)).toContain(
-      "merged into main blind: 12 releases after the merge",
+    expect(result.stdout).toContain(
+      "  where it ships is blind, 12 releases after the merge, and the first 10 compared do not contain it\n",
     );
     expectConversation(result, plan);
   });
@@ -1308,7 +1750,9 @@ describe("where a merge ships", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain("merged into main pre-release only: v2.0-beta1");
+    expect(result.stdout).toContain(
+      "  ships in a pre-release alone, v2.0-beta1, published 2026-12-18 12:00, which contains it\n",
+    );
     expectConversation(result, plan);
   });
 
@@ -1325,8 +1769,8 @@ describe("where a merge ships", () => {
     ];
     const result = run(["upstream", "--since", SINCE, "--pre-release"], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      "merged into main v4.0.1 (contains it, 2026-12-23 00:00)",
+    expect(result.stdout).toContain(
+      "  ships in v4.0.1, published 2026-12-23 00:00, which contains it\n",
     );
     expectConversation(result, plan);
   });
@@ -1348,8 +1792,41 @@ describe("where a merge ships", () => {
     ];
     const result = run(["upstream", "--since", SINCE, "--pre-release"], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      `${LAMPS} #3 (pr) 2026-12-18 09:00 merged into main v4.0.1-beta2 (contains it, 2026-12-19 00:00)`,
+    expect(result.stdout).toContain(
+      [
+        `${LAMPS}#3: a fix`,
+        "  pull request closed 2026-12-18 09:00, merged into main",
+        "  ships in v4.0.1-beta2, published 2026-12-19 00:00, which contains it",
+      ].join("\n"),
+    );
+    expectConversation(result, plan);
+  });
+
+  test("with --pre-release, a stable compare that failed is blind beside an earlier pre-release that answers", () => {
+    const rows: ReleaseRow[] = [
+      { tag: "v4.0.1-beta2", at: "2026-12-19T00:00:00Z", pre: true },
+      { tag: "v4.0.1", at: "2026-12-23T00:00:00Z" },
+    ];
+    const plan = [
+      ...mergedPr(LAMPS, 3, "main", SHA3),
+      releases(LAMPS, rows),
+      {
+        args: ["api", `repos/${LAMPS}/compare/${SHA3}...v4.0.1`, "--jq", ".status"],
+        status: 1,
+        stderr: "gh: Internal Server Error (HTTP 500)\n",
+      },
+      preReleases(LAMPS, rows),
+      compare(LAMPS, SHA3, "v4.0.1-beta2", "ahead"),
+      codeSearch(LAMPS, 3, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE, "--pre-release"], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      "  ships in v4.0.1-beta2, published 2026-12-19 00:00, which contains it\n",
+    );
+    expect(result.stdout).toContain(
+      `1 blind line\n  ${LAMPS}#3: the compare of v4.0.1 could not be read, and another release answered\n`,
     );
     expectConversation(result, plan);
   });
@@ -1369,17 +1846,71 @@ describe("where a merge ships", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    expect(text).toContain("merged into main blind: 11 releases after the merge");
-    expect(text).toContain(
-      `blind:\n ${WIDGETS}#12: 11 releases after the merge; the first 10 compared do not contain it`,
+    expect(result.stdout).toContain(
+      "  where it ships is blind, 11 releases after the merge, and the first 10 compared do not contain it\n",
+    );
+    expect(result.stdout).toContain(
+      `1 blind line\n  ${WIDGETS}#12: 11 releases after the merge, and the first 10 compared do not contain it\n`,
     );
     expectConversation(result, plan);
   });
 });
 
+describe("a search at its cap", () => {
+  // the window's thousand items are answered in process: the stub would spawn gh a thousand times
+  test.each<["pr" | "issue", string]>([
+    ["pr", "pull request"],
+    ["issue", "issue"],
+  ])(
+    "the %s search at its cap offers no mark, since the items past the cap would fall before the next window",
+    (kind, what) => {
+      const rows = Array.from({ length: 1000 }, (_, index) => {
+        const closedAt = new Date(Date.UTC(2026, 11, 1, 0, index)).toISOString();
+        return itemRow(WIDGETS, index + 1, `fix ${index + 1}`, closedAt, kind);
+      });
+      const views = [...rows].reverse().map((row) =>
+        kind === "pr"
+          ? prView(row.url, { state: "OPEN" })
+          : {
+              args: ["issue", "view", row.url, "--json", ISSUE_FIELDS],
+              stdout: JSON.stringify({ state: "OPEN" }),
+            },
+      );
+      const plan = [
+        search("prs", SINCE, 1000, kind === "pr" ? rows : []),
+        search("issues", SINCE, 1000, kind === "issue" ? rows : []),
+        ...views,
+        NO_FORKS,
+      ];
+      const { gh, calls } = plannedGh(plan);
+      const document = sweepUpstream(gh, "example-user", {
+        since: SINCE,
+        start: "2026-12-25T07:00:00Z",
+        preRelease: false,
+        trace: [],
+        waiting: [],
+      });
+      expect(document.cut).toBe(true);
+      expect(document.blind).toEqual([
+        `the ${what} search hit its cap of 1000 items, so the window may be cut`,
+      ]);
+
+      const lines = renderUpstream(document);
+      expect(lines).toEndWith(
+        [
+          "ok: 1000 items and 0 forks read, 1 blind line",
+          `  the ${what} search hit its cap of 1000 items, so the window may be cut`,
+          "next: leave the watermark where it is, since a mark would skip what the cap cut from the window",
+        ].join("\n"),
+      );
+      expect(lines).not.toContain("mark 2026");
+      expect(calls).toEqual(plan.map((call) => [...call.args]));
+    },
+  );
+});
+
 describe("a read that failed", () => {
-  test("an item whose view fails is an unreadable row and a blind line", () => {
+  test("an item whose view fails is an unread reason and a blind line", () => {
     const plan = [
       LOGIN,
       search("prs", SINCE, 1000, [itemRow(WIDGETS, 12, "a fix", "2026-12-18T09:00:00Z", "pr")]),
@@ -1394,15 +1925,67 @@ describe("a read that failed", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    expect(text).toContain("unreadable: gh: Internal Server Error (HTTP 500) - code 0, local -");
-    expect(text).toContain(
-      `blind:\n ${WIDGETS}#12: the view could not be read (gh: Internal Server Error (HTTP 500)); keep it in --waiting`,
+    expect(result.stdout).toContain(
+      "  pull request closed 2026-12-18 09:00, why it closed is unread\n  code search: no file of ours names it\n",
+    );
+    expect(result.stdout).toContain(
+      `1 blind line\n  ${WIDGETS}#12: not judged, the view could not be read, gh: Internal Server Error (HTTP 500)\n`,
     );
     expectConversation(result, plan);
   });
 
-  test("an issue whose view fails is an unreadable row and a blind line", () => {
+  test("gh's words on a failed read keep every line, joined on the blind line", () => {
+    const plan = [
+      LOGIN,
+      search("prs", SINCE, 1000, [itemRow(WIDGETS, 12, "a fix", "2026-12-18T09:00:00Z", "pr")]),
+      search("issues", SINCE, 1000, []),
+      {
+        args: ["pr", "view", `https://github.com/${WIDGETS}/pull/12`, "--json", VIEW_FIELDS],
+        status: 1,
+        stderr: "gh: ALSO\nFINE\n",
+      },
+      codeSearch(WIDGETS, 12, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      `1 blind line\n  ${WIDGETS}#12: not judged, the view could not be read, gh: ALSO FINE\n`,
+    );
+    expectConversation(result, plan);
+  });
+
+  test("an issue closed with no state reason says who closed it, never that it was not merged", () => {
+    const plan = [
+      LOGIN,
+      search("prs", SINCE, 1000, []),
+      search("issues", SINCE, 1000, [
+        itemRow(TOOLS, 30, "telemetry on by default", "2026-12-05T01:00:00Z", "issue"),
+      ]),
+      {
+        args: ["issue", "view", `https://github.com/${TOOLS}/issues/30`, "--json", ISSUE_FIELDS],
+        stdout: JSON.stringify({
+          state: "CLOSED",
+          stateReason: null,
+          closedByPullRequestsReferences: [],
+        }),
+      },
+      {
+        args: ["api", `repos/${TOOLS}/issues/30/timeline?per_page=100`],
+        stdout: JSON.stringify([{ event: "closed", actor: { login: "octo-maintainer" } }]),
+      },
+      codeSearch(TOOLS, 30, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      `${TOOLS}#30: telemetry on by default\n  issue closed 2026-12-05 01:00 by octo-maintainer\n  code search: no file of ours names it\n`,
+    );
+    expectConversation(result, plan);
+  });
+
+  test("an issue whose view fails is an unread reason and a blind line", () => {
     const plan = [
       LOGIN,
       search("prs", SINCE, 1000, []),
@@ -1419,12 +2002,11 @@ describe("a read that failed", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    const text = squeezed(result.stdout);
-    expect(text).toContain(
-      `${TOOLS} #30 (issue) 2026-12-05 01:00 unreadable: gh: Internal Server Error (HTTP 500)`,
+    expect(result.stdout).toContain(
+      `${TOOLS}#30: telemetry on by default\n  issue closed 2026-12-05 01:00, why it closed is unread\n`,
     );
     expect(result.stdout).toContain(
-      `blind:\n  ${TOOLS}#30: the view could not be read (gh: Internal Server Error (HTTP 500)); keep it in --waiting\n\nrun started`,
+      `ok: 1 item and 0 forks read, 1 blind line\n  ${TOOLS}#30: not judged, the view could not be read, gh: Internal Server Error (HTTP 500)\nnext:`,
     );
     expectConversation(result, plan);
   });
@@ -1448,8 +2030,8 @@ describe("a read that failed", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      `${TOOLS} #30 (issue) 2026-12-05 01:00 reopened since the search - code ?, local -`,
+    expect(result.stdout).toContain(
+      `${TOOLS}#30: telemetry on by default\n  issue reopened since the search\n\nforks: none`,
     );
     expectConversation(result, plan);
   });
@@ -1469,8 +2051,8 @@ describe("a read that failed", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      `${WIDGETS} #12 (pr) 2026-12-18 09:00 reopened since the search - code ?, local -`,
+    expect(result.stdout).toContain(
+      `${WIDGETS}#12: a fix\n  pull request reopened since the search\n\nforks: none`,
     );
     expectConversation(result, plan);
   });
@@ -1489,9 +2071,11 @@ describe("a read that failed", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain("code 20, local -");
     expect(result.stdout).toContain(
-      `blind:\n  code search for ${WIDGETS}#12 returned its cap of 20 files; more may name it`,
+      "  code search: 20 files of ours name it\n    example-user/dotfiles: steps/0.sh\n",
+    );
+    expect(result.stdout).toContain(
+      `1 blind line\n  ${WIDGETS}#12: code search returned its cap of 20 files, so more may name it\n`,
     );
     expectConversation(result, plan);
   });
@@ -1519,18 +2103,23 @@ describe("a read that failed", () => {
     ];
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
-    expect(squeezed(result.stdout)).toContain(
-      `${TOOLS} #9 (pr) 2026-12-10 20:18 unreadable: the timeline could not be read`,
+    expect(result.stdout).toContain(
+      "  pull request closed 2026-12-10 20:18, why it closed is unread\n",
     );
     expect(result.stdout).toContain(
-      `blind:\n  ${TOOLS}#9: the timeline could not be read (gh: Internal Server Error (HTTP 500)); keep it in --waiting\n\nrun started`,
+      [
+        "ok: 1 item and 0 forks read, 1 blind line",
+        `  ${TOOLS}#9: not judged, the timeline could not be read,`,
+        "    gh: Internal Server Error (HTTP 500)",
+        "next:",
+      ].join("\n"),
     );
     expectConversation(result, plan);
   });
 
   test.each<[string, string]>([
     ["NOT_PLANNED", "not planned"],
-    ["DUPLICATE", "duplicate"],
+    ["DUPLICATE", "a duplicate"],
   ])(
     "a %s issue whose timeline fails keeps its reason and says its references are unread",
     (stateReason, shown) => {
@@ -1558,13 +2147,23 @@ describe("a read that failed", () => {
       ];
       const result = run(["upstream", "--since", SINCE], plan);
       expect(result.status).toBe(0);
-      const text = squeezed(result.stdout);
-      expect(text).toContain(`${TOOLS} #30 (issue) 2026-12-05 01:00 ${shown} - code 0, local -`);
-      expect(text).toContain(`${TOOLS}#30: telemetry on by default\n references unread`);
-      expect(text).toContain(
-        `blind:\n ${TOOLS}#30: the timeline could not be read (gh: Internal Server Error (HTTP 500))`,
+      expect(result.stdout).toContain(
+        [
+          `${TOOLS}#30: telemetry on by default`,
+          `  issue closed 2026-12-05 01:00, ${shown}`,
+          "  citations unread, the timeline could not be read",
+          "  code search: no file of ours names it",
+        ].join("\n"),
       );
-      expect(text).not.toContain("keep it in --waiting");
+      expect(result.stdout).toContain(
+        [
+          "1 blind line",
+          `  ${TOOLS}#30: the timeline could not be read, so its citations are unread,`,
+          "    gh: Internal Server Error (HTTP 500)",
+          "next:",
+        ].join("\n"),
+      );
+      expect(result.stdout).not.toContain("not judged");
       expectConversation(result, plan);
     },
   );
@@ -1576,7 +2175,9 @@ describe("the waiting list", () => {
     const file = join(state, "upstream-sweep", "watermark.json");
     const marked = run(["mark", SINCE, "--waiting", `${LAMPS}#3`], [], { XDG_STATE_HOME: state });
     expect(marked).toMatchObject({ status: 0, stderr: "" });
-    expect(marked.stdout).toBe(`watermark: ${SINCE} saved at ${file}, waiting on ${LAMPS}#3\n`);
+    expect(marked.stdout).toBe(
+      `ok: watermark saved at ${file}\n  since ${SINCE_SHOWN}\n  waiting on ${LAMPS}#3\n`,
+    );
     expect(readFileSync(file, "utf8")).toBe(`{"since":"${SINCE}","waiting":["${LAMPS}#3"]}\n`);
 
     const plan = [
@@ -1603,8 +2204,14 @@ describe("the waiting list", () => {
     const next = run(["upstream"], plan, { XDG_STATE_HOME: state });
     expect(next.stderr).toBe("");
     expect(next.status).toBe(0);
-    expect(squeezed(next.stdout)).toContain(
-      `${LAMPS} #3 (pr, carried) 2026-12-16 08:00 merged into main v4.0.1 (contains it, 2026-12-23 00:00) code 0, local -`,
+    expect(next.stdout).toContain(
+      [
+        `${LAMPS}#3: retry the pairing`,
+        "  carried from the watermark",
+        "  pull request closed 2026-12-16 08:00, merged into main",
+        "  ships in v4.0.1, published 2026-12-23 00:00, which contains it",
+        "  code search: no file of ours names it",
+      ].join("\n"),
     );
     expectConversation(next, plan);
   });
@@ -1636,8 +2243,8 @@ describe("the waiting list", () => {
     ];
     const next = run(["upstream"], plan, { XDG_STATE_HOME: state });
     expect(next.status).toBe(0);
-    expect(squeezed(next.stdout)).toContain(
-      `${LAMPS} #3 (pr) 2026-12-16 08:00 merged into main v4.0.1`,
+    expect(next.stdout).toContain(
+      `${LAMPS}#3: retry the pairing\n  pull request closed 2026-12-16 08:00, merged into main\n  ships in v4.0.1`,
     );
     expectConversation(next, plan);
   });
@@ -1653,12 +2260,12 @@ describe("the waiting list", () => {
     const result = run(["upstream"], plan, { XDG_STATE_HOME: state });
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
-      `blind:\n  ${LAMPS}#3, carried from the watermark, could not be read (gh: Not Found (HTTP 404)); keep it in --waiting`,
+      `1 blind line\n  ${LAMPS}#3: not judged, the carried item could not be read, gh: Not Found (HTTP 404)\n`,
     );
     expectConversation(result, plan);
   });
 
-  test("a waiting item that is open again is a blind line, not a row", () => {
+  test("a waiting item that is open again is a blind line, not an item", () => {
     const state = temps.dir("upstream-sweep-state-");
     run(["mark", SINCE, "--waiting", `${LAMPS}#3`], [], { XDG_STATE_HOME: state });
     const plan = [
@@ -1678,9 +2285,38 @@ describe("the waiting list", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("nothing of ours closed upstream in the window");
     expect(result.stdout).toContain(
-      `blind:\n  ${LAMPS}#3, carried from the watermark, is open again`,
+      `1 blind line\n  ${LAMPS}#3: carried from the watermark and open again\n`,
     );
     expectConversation(result, plan);
+  });
+
+  test("mark shows a time in the process's zone with its offset, and a bare day as given", () => {
+    const state = temps.dir("upstream-sweep-state-");
+    const file = join(state, "upstream-sweep", "watermark.json");
+    const shifted = run(["mark", "2026-12-01T05:00:00Z"], [], {
+      XDG_STATE_HOME: state,
+      TZ: "America/New_York",
+    });
+    expect(shifted.stdout).toBe(
+      `ok: watermark saved at ${file}\n  since 2026-12-01T00:00:00-05:00\n`,
+    );
+    expect(readFileSync(file, "utf8")).toBe('{"since":"2026-12-01T05:00:00Z","waiting":[]}\n');
+    const day = run(["mark", "2026-12-01"], [], { XDG_STATE_HOME: state });
+    expect(day.stdout).toBe(`ok: watermark saved at ${file}\n  since 2026-12-01\n`);
+  });
+
+  test("a watermark that cannot be saved is a broken block with the system's words, exit 3", () => {
+    const result = run(["mark", SINCE], [], { XDG_STATE_HOME: "/dev/null" });
+    expect(result).toMatchObject({ status: 3, stdout: "" });
+    expect(result.stderr).toBe(
+      [
+        "broken: the watermark could not be saved at /dev/null/upstream-sweep/watermark.json",
+        "  ENOTDIR: not a directory, mkdir '/dev/null/upstream-sweep'",
+        "next: fix what the error names, then mark again",
+        "",
+      ].join("\n"),
+    );
+    expect(result.calls).toEqual([]);
   });
 
   test("a relative XDG_STATE_HOME is ignored, so the watermark never lands inside a checkout", () => {
@@ -1688,40 +2324,286 @@ describe("the waiting list", () => {
     const file = join(home, ".local", "state", "upstream-sweep", "watermark.json");
     const marked = run(["mark", SINCE], [], { XDG_STATE_HOME: "relative/state", HOME: home });
     expect(marked).toMatchObject({ status: 0, stderr: "" });
-    expect(marked.stdout).toBe(`watermark: ${SINCE} saved at ${file}\n`);
+    expect(marked.stdout).toBe(`ok: watermark saved at ${file}\n  since ${SINCE_SHOWN}\n`);
     expect(readFileSync(file, "utf8")).toBe(`{"since":"${SINCE}","waiting":[]}\n`);
   });
 });
 
 describe("usage", () => {
-  test.each<[string[], string]>([
-    [[], "give a command: upstream, repo, or mark"],
-    [["sweep"], "unknown command 'sweep'"],
-    [["upstream", "--since", "yesterday"], "--since needs an ISO date, got 'yesterday'"],
-    [["upstream", "--bogus"], "--bogus"],
-    [["mark"], "mark takes one ISO date"],
-    [["mark", "soon"], "mark needs an ISO date, got 'soon'"],
-    [["mark", "Dec 1 2026"], "mark needs an ISO date, got 'Dec 1 2026'"],
-    [["mark", "2026-02-30"], "mark needs an ISO date, got '2026-02-30'"],
-    [["mark", "2023-02-29"], "mark needs an ISO date, got '2023-02-29'"],
-    [["mark", "2026-13-01T00:00Z"], "mark needs an ISO date, got '2026-13-01T00:00Z'"],
-    [["mark", SINCE, "--waiting", "widgets#3"], "--waiting needs owner/repo#N, got 'widgets#3'"],
-    [["repo", "--since", "x"], "--since"],
-    [["repo", "--root", "/nonexistent-dir"], "--root /nonexistent-dir: not a directory"],
-  ])("%j exits 2 with the usage block", (args, reason) => {
+  const every = Object.values(FORMS);
+  test.each<[string[], string, string[]]>([
+    [[], "no command given", every],
+    [["sweep"], "unknown command 'sweep'", every],
+    [
+      ["upstream", "--since", "yesterday"],
+      "--since needs an ISO date, got 'yesterday'",
+      [FORMS.upstream],
+    ],
+    [["upstream", "--bogus"], "Unknown option '--bogus'", [FORMS.upstream]],
+    [["upstream", "extra"], "upstream takes no argument, got 'extra'", [FORMS.upstream]],
+    [["mark"], "mark takes one ISO date, the start an upstream run printed", [FORMS.mark]],
+    [["mark", "soon"], "mark needs an ISO date, got 'soon'", [FORMS.mark]],
+    [["mark", "Dec 1 2026"], "mark needs an ISO date, got 'Dec 1 2026'", [FORMS.mark]],
+    [["mark", "2026-02-30"], "mark needs an ISO date, got '2026-02-30'", [FORMS.mark]],
+    [["mark", "2023-02-29"], "mark needs an ISO date, got '2023-02-29'", [FORMS.mark]],
+    [
+      ["mark", "2026-13-01T00:00Z"],
+      "mark needs an ISO date, got '2026-13-01T00:00Z'",
+      [FORMS.mark],
+    ],
+    [
+      ["mark", SINCE, "--waiting", "widgets#3"],
+      "--waiting needs owner/repo#N, got 'widgets#3'",
+      [FORMS.mark],
+    ],
+    [["repo", "--since", "x"], "Unknown option '--since'", [FORMS.repo]],
+    [
+      ["repo", "--root", "/nonexistent-dir"],
+      "--root /nonexistent-dir is not a directory",
+      [FORMS.repo],
+    ],
+    [
+      ["repo", "--root", "/dev/null/child"],
+      "--root /dev/null/child is not a directory",
+      [FORMS.repo],
+    ],
+    [
+      ["upstream", "--since", SINCE, "--trace", "/dev/null/child"],
+      "--trace /dev/null/child is not a directory",
+      [FORMS.upstream],
+    ],
+  ])("%j exits 2 with the usage block", (args, fact, forms) => {
     const result = run(args, []);
-    expect(result.status).toBe(2);
-    expect(result.stdout).toBe("");
-    expect(result.stderr).toContain(reason);
-    expect(result.stderr).toContain("\n\nusage: upstream-sweep.mts upstream");
+    expect(result).toMatchObject({ status: 2, stdout: "" });
+    expect(result.stderr).toBe(
+      [`usage: ${fact}`, ...forms.map((form) => `  ${form}`), "next: rerun with --help", ""].join(
+        "\n",
+      ),
+    );
     expect(result.calls).toEqual([]);
   });
 
-  test("--help after a command prints the usage block too", () => {
-    const result = run(["upstream", "--help"], []);
+  test.each<[string, (path: string) => string[], string]>([
+    ["--root", (path) => ["repo", "--root", path], FORMS.repo],
+    ["--trace", (path) => ["upstream", "--since", SINCE, "--trace", path], FORMS.upstream],
+  ])(
+    "a looping link given as %s is a usage block, never a system refusal",
+    (flag, argsOf, form) => {
+      const loop = join(temps.dir("upstream-sweep-loop-"), "loop");
+      symlinkSync("loop", loop);
+      const result = run(argsOf(loop), []);
+      expect(result).toMatchObject({ status: 2, stdout: "" });
+      expect(result.stderr).toBe(
+        `usage: ${flag} ${loop} is not a directory\n  ${form}\nnext: rerun with --help\n`,
+      );
+      expect(result.calls).toEqual([]);
+    },
+  );
+
+  test("a parser diagnostic of several lines keeps its advice as detail lines", () => {
+    const result = run(["repo", "--root", "--pre-release"], []);
+    expect(result).toMatchObject({ status: 2, stdout: "" });
+    expect(result.stderr).toBe(
+      [
+        "usage: Option '--root' argument is ambiguous",
+        "  Did you forget to specify the option argument for '--root'?",
+        "  To specify an option argument starting with a dash use '--root=-XYZ'.",
+        `  ${FORMS.repo}`,
+        "next: rerun with --help",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  test("a newline inside an argument never breaks the usage block's first line", () => {
+    const result = run(["mark", SINCE, "--waiting", "octo-org/a#1\nocto-org/b#2"], []);
+    expect(result).toMatchObject({ status: 2, stdout: "" });
+    expect(result.stderr).toBe(
+      [
+        "usage: --waiting needs owner/repo#N, got 'octo-org/a#1 octo-org/b#2'",
+        `  ${FORMS.mark}`,
+        "next: rerun with --help",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  test("a second refused argument is counted under the first, never listed", () => {
+    const result = run(["repo", "octo-org/core", "octo-org/widgets", "octo-org/tools"], []);
+    expect(result).toMatchObject({ status: 2, stdout: "" });
+    expect(result.stderr).toBe(
+      [
+        "usage: repo takes no argument, got 'octo-org/core'",
+        "  and 2 more arguments",
+        `  ${FORMS.repo}`,
+        "next: rerun with --help",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  test("--help prints the block, under 100 columns, and -h and a command's --help print the same", () => {
+    const result = run(["--help"], []);
     expect(result).toMatchObject({ status: 0, stderr: "" });
-    expect(result.stdout.startsWith("usage: upstream-sweep.mts upstream")).toBe(true);
-    expect(run(["repo", "-h"], []).stdout).toBe(result.stdout);
-    expect(run(["mark", "--help"], []).stdout).toBe(result.stdout);
+    expect(result.stdout).toBe(
+      [
+        `usage: ${FORMS.upstream}`,
+        `       ${FORMS.repo}`,
+        `       ${FORMS.mark}`,
+        "  upstream         our items closed upstream since the watermark, then our forks branch by branch",
+        "  repo             what the repository pins against the latest, and every upstream item it names",
+        "  mark             save <iso>, the start an upstream run printed, as the next run's watermark",
+        "  --since <iso>    the window's start (default: the saved watermark)",
+        "  --trace <dir>    a local tree to grep for each item, repeatable",
+        "  --pre-release    a pre-release counts as shipping a fix, or as the latest",
+        "  --root <dir>     the repository (default: the current directory)",
+        "  --waiting <key>  an item whose fix has not shipped or was not judged, as owner/repo#N, repeatable",
+        "  --json           the document instead of the lines, for upstream and repo",
+        "  PYPI_URL=<url>   a PyPI mirror's JSON API (default: https://pypi.org/pypi)",
+        "  --help, -h       print this block",
+        "prints: upstream: the window and its control, a block per item and per fork, then the closing block",
+        "        repo: each pin listed with its latest, each upstream item checked, then the closing block",
+        "        mark: the closing block, with the watermark's path",
+        "        upstream's and repo's closing block: ok with the counts, then the blind lines",
+        "        upstream's closing block ends on the mark command, or keeps the watermark on a cut window",
+        "exits:  0  ok, a reading taken or the watermark saved",
+        "        2  usage, a wrong flag, value, or path, or no watermark saved and no --since",
+        "        3  refused, no reading can be taken from what was read",
+        "        3  broken, gh could not run or answer a needed call, or the system refused a read or write",
+        "",
+      ].join("\n"),
+    );
+    expect(result.stdout.split("\n").filter((line) => line.length > 99)).toEqual([]);
+    for (const argv of [
+      ["upstream", "--help"],
+      ["repo", "-h"],
+      ["mark", "--help"],
+    ]) {
+      expect(run(argv, [])).toMatchObject({ status: 0, stderr: "", stdout: result.stdout });
+    }
+  });
+});
+
+describe("a run that cannot go on", () => {
+  test("gh missing from PATH is a broken block naming the install, exit 3", () => {
+    const result = run(["upstream", "--since", SINCE], [], { PATH: "/nonexistent" });
+    expect(result).toMatchObject({ status: 3, stdout: "" });
+    expect(result.stderr).toMatch(
+      /^broken: gh could not run\n {2}.+\nnext: install gh, then sign in with gh auth login\n$/,
+    );
+  });
+
+  // bun's own PATH search skips a file it cannot execute and reports ENOENT, so the spawn the
+  // system refuses is an executable that is no program: ENOEXEC, where a noexec mount gives EACCES
+  test("gh on PATH that cannot execute is a broken block with the system's words, never the install step", () => {
+    const bin = temps.dir("upstream-sweep-noexec-");
+    writeFileSync(join(bin, "gh"), Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 0]), { mode: 0o755 });
+    const result = run(["upstream", "--since", SINCE], [], { PATH: bin });
+    expect(result).toMatchObject({ status: 3, stdout: "" });
+    expect(result.stderr).toMatch(
+      /^broken: gh could not run\n {2}ENOEXEC: .*\nnext: fix what the error names, then run again\n$/,
+    );
+  });
+
+  test.skipIf(process.getuid?.() === 0).each<[string, (child: string) => string[]]>([
+    ["--root", (child) => ["repo", "--root", child]],
+    ["--trace", (child) => ["upstream", "--since", SINCE, "--trace", child]],
+  ])(
+    "a %s directory the system refuses to look into is a broken block with the system's words, exit 3",
+    (flag, argsOf) => {
+      const sealed = temps.dir("upstream-sweep-sealed-");
+      const child = join(sealed, "child");
+      chmodSync(sealed, 0o000);
+      let result: Run;
+      try {
+        result = run(argsOf(child), []);
+      } finally {
+        chmodSync(sealed, 0o755);
+      }
+      expect(result).toMatchObject({ status: 3, stdout: "" });
+      // the system's words name the path, which the wrap may carry onto a second line
+      expect(result.stderr).toStartWith(
+        `broken: ${flag} ${child} could not be read\n  EACCES: permission denied, stat`,
+      );
+      expect(result.stderr).toEndWith(
+        `'${child}'\nnext: fix what the error names, then run again\n`,
+      );
+      expect(result.calls).toEqual([]);
+    },
+  );
+
+  test.skipIf(process.getuid?.() === 0)(
+    "a --trace file the system refuses to read is a broken block naming it, exit 3, never a zero",
+    () => {
+      const root = join(temps.dir("upstream-sweep-trace-"), "dotfiles");
+      mkdirSync(root);
+      const sealed = join(root, "sealed.md");
+      writeFileSync(sealed, "see octo-org/widgets#12\n");
+      chmodSync(sealed, 0o000);
+      const plan = [
+        LOGIN,
+        search("prs", SINCE, 1000, [itemRow(WIDGETS, 12, "a fix", "2026-12-18T09:00:00Z", "pr")]),
+        search("issues", SINCE, 1000, []),
+      ];
+      let result: Run;
+      try {
+        result = run(["upstream", "--since", SINCE, "--trace", root], plan);
+      } finally {
+        chmodSync(sealed, 0o644);
+      }
+      expect(result).toMatchObject({ status: 3, stdout: "" });
+      expect(result.stderr).toStartWith(
+        "broken: dotfiles/sealed.md cannot be read\n  EACCES: permission denied, open",
+      );
+      expect(result.stderr).toEndWith(
+        `'${sealed}'\nnext: fix what the error names, then run again\n`,
+      );
+      expectConversation(result, plan);
+    },
+  );
+
+  test("an account gh cannot name is a broken block with gh's own words, exit 3", () => {
+    const plan: PlannedCall[] = [
+      {
+        args: LOGIN.args,
+        status: 1,
+        stderr: "gh: To get started with GitHub CLI, please run:  gh auth login\n",
+      },
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result).toMatchObject({ status: 3, stdout: "" });
+    expect(result.stderr).toBe(
+      [
+        "broken: gh cannot name the signed-in account",
+        "  gh: To get started with GitHub CLI, please run:  gh auth login",
+        "next: sign in with gh auth login",
+        "",
+      ].join("\n"),
+    );
+    expectConversation(result, plan);
+  });
+
+  test("a search gh cannot answer is a broken block with every line gh wrote, exit 3", () => {
+    const plan: PlannedCall[] = [
+      LOGIN,
+      {
+        ...search("prs", SINCE, 1000, []),
+        status: 1,
+        stdout: "",
+        stderr: "gh: Resource not accessible by integration (HTTP 403)\nrate limit exceeded\n",
+      },
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result).toMatchObject({ status: 3, stdout: "" });
+    expect(result.stderr).toBe(
+      [
+        "broken: gh search prs failed",
+        "  gh: Resource not accessible by integration (HTTP 403)",
+        "  rate limit exceeded",
+        "next: fix what gh names, then run again",
+        "",
+      ].join("\n"),
+    );
+    expectConversation(result, plan);
   });
 });

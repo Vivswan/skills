@@ -15,12 +15,10 @@ import {
   stringField,
 } from "./gh.mts";
 import type { ForkBranch, ForkReport } from "./records.mts";
+import { plural } from "./text.mts";
 
 /** The most branches one read lists; a fork with more is said to be read in part. */
 const BRANCHES_PAGE = 100;
-
-/** Branches named in one fork's blind line; the rest are counted. */
-const UNREAD_NAMED = 5;
 
 interface ForkRow {
   readonly fork: string;
@@ -34,7 +32,8 @@ interface ForkHead {
   readonly forkDefault: string;
 }
 
-function forkRows(gh: Gh, login: string): ForkRow[] | undefined {
+/** The account's forks, or gh's words for the list that could not be read. */
+function forkRows(gh: Gh, login: string): ForkRow[] | { readonly failed: string } {
   const reply = gh([
     "repo",
     "list",
@@ -46,7 +45,7 @@ function forkRows(gh: Gh, login: string): ForkRow[] | undefined {
     "nameWithOwner,isArchived",
   ]);
   const rows = arrayOf(reply);
-  if (rows === undefined) return undefined;
+  if (rows === undefined) return { failed: failureOf(reply) };
 
   const forks: ForkRow[] = [];
   for (const row of rows) {
@@ -79,7 +78,8 @@ function aheadBy(
 
 /**
  * The control for one upstream: its default branch's last two commits must compare as ahead
- * through the same endpoint every branch is read with. The word for the report, "passed" or why not.
+ * through the same endpoint every branch is read with. The word for the report, "passed" or
+ * "failed" with why.
  */
 function controlOf(gh: Gh, upstream: string, defaultBranch: string): string {
   const reply = gh([
@@ -90,13 +90,14 @@ function controlOf(gh: Gh, upstream: string, defaultBranch: string): string {
   ]);
   const [newer, older] = reply.stdout.split("\n").filter((sha) => sha !== "");
   if (reply.status !== 0 || newer === undefined || older === undefined) {
-    return `failed: the last two commits of ${upstream}:${defaultBranch} were not readable (${failureOf(reply)})`;
+    const commits = `the last two commits of ${upstream}:${defaultBranch}`;
+    return `failed, ${commits} were not readable, ${failureOf(reply)}`;
   }
 
   const read = aheadBy(gh, upstream, older, newer);
-  if ("note" in read) return `failed: the control compare was not readable (${read.note})`;
+  if ("note" in read) return `failed, the control compare was not readable, ${read.note}`;
   if (read.ahead < 1) {
-    return `failed: the control compare read ${read.ahead} ahead, so zeros are not evidence`;
+    return `failed, the control compare read ${read.ahead} ahead, so zeros are not evidence`;
   }
   return "passed";
 }
@@ -140,18 +141,18 @@ function forkReport(gh: Gh, login: string, fork: string): ForkReport {
     return unread(
       fork,
       { forkDefault: forkDefault ?? undefined },
-      "failed: the parent was not readable",
+      "failed, the parent was not readable",
     );
   }
   if (forkDefault === null) {
     const why =
-      "failed: the fork's default branch was not readable, so no zero can be told from it";
+      "failed, the fork's default branch was not readable, so no zero can be told from it";
     return unread(fork, { upstream, upstreamDefault }, why);
   }
 
   const head: ForkHead = { upstream, upstreamDefault, forkDefault };
   const names = branchNames(gh, fork);
-  if (names === undefined) return unread(fork, head, "failed: the branches were not readable");
+  if (names === undefined) return unread(fork, head, "failed, the branches were not readable");
 
   const control = controlOf(gh, upstream, upstreamDefault);
   const branches: ForkBranch[] = names.map((name) => {
@@ -162,29 +163,25 @@ function forkReport(gh: Gh, login: string, fork: string): ForkReport {
   return { fork, ...head, control, branchesRead, branches };
 }
 
-/** What a fork's reading left unread, as one blind line: a failed control, or the branches whose compare failed. */
+/** What a fork's reading left unread, as one blind line: a failed control, or a count of the branches whose compare failed. */
 function forkBlind(report: ForkReport, blind: string[]): void {
   if (report.control !== "passed") {
-    blind.push(`fork ${report.fork}: ${report.control}`);
+    blind.push(`${report.fork}: control ${report.control}`);
     return;
   }
-  const unread = report.branches.filter((branch) => branch.aheadBy === null);
-  if (unread.length === 0) return;
+  const unread = report.branches.filter((branch) => branch.aheadBy === null).length;
+  if (unread === 0) return;
 
-  const named = unread
-    .slice(0, UNREAD_NAMED)
-    .map((branch) => `${branch.name} (${branch.note ?? "no reason read"})`);
-  const more = unread.length - UNREAD_NAMED;
-  const rest = more > 0 ? `, and ${more} more` : "";
-  blind.push(
-    `fork ${report.fork}: ${unread.length} branch(es) not compared: ${named.join(", ")}${rest}`,
-  );
+  blind.push(`${report.fork}: ${plural(unread, "branch", "branches")} not compared`);
 }
 
 /** Every live fork of the account, read against its upstream, each failed read a blind line; undefined when the list itself failed. */
 export function forkReports(gh: Gh, login: string, blind: string[]): ForkReport[] | undefined {
   const rows = forkRows(gh, login);
-  if (rows === undefined) return undefined;
+  if ("failed" in rows) {
+    blind.push(`the fork list could not be read, ${rows.failed}`);
+    return undefined;
+  }
 
   const reports = rows.filter((row) => !row.archived).map((row) => forkReport(gh, login, row.fork));
   for (const report of reports) forkBlind(report, blind);

@@ -9,13 +9,13 @@ metadata:
 
 # Upstream Sweep
 
-> One question, two commands, one run. `upstream` reads our pull requests and issues closed in repositories we do not own since we last looked, then our forks branch by branch. `repo` reads what a repository pins and wraps against the latest. The script collects under controls, the agent judges what each row retires or unlocks here, the report ranks the actions, and threads run on the owner's word.
+> One question, two commands, one run. `upstream` reads our pull requests and issues closed in repositories we do not own since we last looked, then our forks branch by branch. `repo` reads what a repository pins and wraps against the latest. The script collects under controls, the agent judges what each item retires or unlocks here, the report ranks the actions, and threads run on the owner's word.
 
 Not a version bumper. Dependabot and a repository's own dependency PR own bumps. The sweep reads what changed between the pin and the latest, and says what code changes because of it.
 
 ## The Specimen
 
-`upstream` over three weeks, a dotfiles tree named for the trace. The output is the script's own over a stubbed gh: invented repositories, an invented account, one shape per row (shipped, backported, pre-release only, superseded, closed by a merged pull request, not planned):
+`upstream` over three weeks, a dotfiles tree named for the trace. The output is the script's own over a stubbed gh: invented repositories, an invented account, one shape per item (shipped, backported, pre-release only, superseded, closed by a merged pull request, not planned):
 
 ```bash
 bun "<skill-dir>/scripts/upstream-sweep.mts" upstream --since 2026-12-01T00:00:00-05:00 \
@@ -23,53 +23,77 @@ bun "<skill-dir>/scripts/upstream-sweep.mts" upstream --since 2026-12-01T00:00:0
 ```
 
 ```text
-window: closed since 2026-12-01 00:00, read at 2026-12-24 22:04
-control: the window itself read 6 item(s)
-
-upstream          item         closed            reason                                  fix ships in                              traces
-----------------  -----------  ----------------  --------------------------------------  ----------------------------------------  ---------------
-octo-org/widgets  #12 (pr)     2026-12-20 05:00  merged into main                        v2.0.0 (contains it, 2026-12-22 10:00)    code 1, local 1
-octo-org/gadgets  #7 (pr)      2026-12-18 04:00  merged into dev                         1.4.2 (named in notes, 2026-12-21 07:00)  code 0, local 0
-octo-org/lamps    #3 (pr)      2026-12-16 03:00  merged into main                        pre-release only: v4.0.1-beta2            code 0, local 0
-octo-org/tools    #9 (pr)      2026-12-10 15:18  closed, not merged, by octo-maintainer  -                                         code ?, local 0
-octo-org/widgets  #20 (issue)  2026-12-19 06:00  completed by #21                        v2.0.0 (contains it, 2026-12-22 10:00)    code ?, local 0
-octo-org/tools    #30 (issue)  2026-12-04 20:00  not planned                             -                                         code ?, local 0
+window:  closed since 2026-12-01 00:00
+control: the window itself read 6 items
 
 octo-org/widgets#12: draw the provider row once
-  example-user/dotfiles: scripts/setup.sh
-  dotfiles/steps.sh:1: rm -f rows.cache  # octo-org/widgets#12 drew the row twice
+  pull request closed 2026-12-20 05:00, merged into main
+  ships in v2.0.0, published 2026-12-22 10:00, which contains it
+  code search: 1 file of ours names it
+    example-user/dotfiles: scripts/setup.sh
+  local trace: 1 line names it
+    dotfiles/steps.sh:1: rm -f rows.cache  # octo-org/widgets#12 drew the row twice
+
+octo-org/gadgets#7: keep the queue order
+  pull request closed 2026-12-18 04:00, merged into dev
+  ships in 1.4.2, published 2026-12-21 07:00, whose notes name it
+  code search: no file of ours names it
+  local trace: no line names it
+
+octo-org/lamps#3: retry the pairing
+  pull request closed 2026-12-16 03:00, merged into main
+  ships in a pre-release alone, v4.0.1-beta2, published 2026-12-16 19:00, which contains it
+  code search: no file of ours names it
+  local trace: no line names it
 
 octo-org/tools#9: avoid the stale port
-  references https://github.com/octo-org/tools/pull/10
-  references https://github.com/octo-org/tools/issues/11
+  pull request closed 2026-12-10 15:18 by octo-maintainer, not merged
+  cited by https://github.com/octo-org/tools/pull/10
+  cited by https://github.com/octo-org/tools/issues/11
+  code search: not answered
+  local trace: no line names it
 
-forks
-fork                  upstream          branches  0 ahead  ahead  unread  control
---------------------  ----------------  --------  -------  -----  ------  -------
-example-user/widgets  octo-org/widgets  3         2        1      0       passed
-example-user/widgets at 0 ahead: fix-12; main is the default branch and stays
+octo-org/widgets#20: provider row drawn twice
+  issue closed 2026-12-19 06:00, completed
+  closing pull request #21: merged into main
+  ships in v2.0.0, published 2026-12-22 10:00, which contains it
+  code search: not answered
+  local trace: no line names it
 
-blind:
-  code search throttled at octo-org/tools#9; later items were not searched
+octo-org/tools#30: telemetry on by default
+  issue closed 2026-12-04 20:00, not planned
+  code search: not answered
+  local trace: no line names it
 
-run started 2026-12-24 22:04 (2026-12-25T03:04:48.949Z); once the report is accepted: upstream-sweep.mts mark 2026-12-25T03:04:48.949Z --waiting owner/repo#N for each item whose fix has not shipped
+forks: 1
+example-user/widgets: fork of octo-org/widgets, 3 branches read
+  control: passed
+  at 0 ahead: fix-12
+  main is the default branch at 0 ahead and stays
+  ahead: topic
+
+ok: 6 items and 1 fork read, 1 blind line
+  octo-org/tools#9: code search throttled here, so later items were not searched
+next: once accepted, upstream-sweep.mts mark 2026-12-25T02:32:11-05:00 [--waiting <key>]...
 ```
 
 The empty window is the common case, and it carries its control:
 
 ```text
-window: closed since 2026-12-24 18:40, read at 2026-12-24 22:04
-control: passed: the same search with no date found 1 item(s), so the empty window is evidence
+window:  closed since 2026-12-24 18:40
+control: the same search with no date found 1 item, so the empty window is evidence
 
 nothing of ours closed upstream in the window
 
-forks
-fork                  upstream          branches  0 ahead  ahead  unread  control
---------------------  ----------------  --------  -------  -----  ------  -------
-example-user/widgets  octo-org/widgets  3         2        1      0       passed
-example-user/widgets at 0 ahead: fix-12; main is the default branch and stays
+forks: 1
+example-user/widgets: fork of octo-org/widgets, 3 branches read
+  control: passed
+  at 0 ahead: fix-12
+  main is the default branch at 0 ahead and stays
+  ahead: topic
 
-run started 2026-12-24 22:04 (2026-12-25T03:04:49.610Z); once the report is accepted: upstream-sweep.mts mark 2026-12-25T03:04:49.610Z --waiting owner/repo#N for each item whose fix has not shipped
+ok: 0 items and 1 fork read
+next: once accepted, upstream-sweep.mts mark 2026-12-25T02:33:09-05:00 [--waiting <key>]...
 ```
 
 ## When to Apply
@@ -84,19 +108,20 @@ Not for a dependency bump, which Dependabot and the repository's own dependency 
 
 1. **The window.** `upstream` starts at the watermark, the start of the last accepted run; the first run gives `--since`. `repo` needs none: the repository's own pins are its watermark.
 2. **Collect.** One command each, `--json` for the document. `upstream` takes `--trace <dir>` for each local clone, skills folder, or dotfiles tree to grep.
-3. **Judge** each row by the table below, with the facts the script printed and the release notes it linked.
+3. **Judge** each item by the table below, with the facts the script printed and the release notes it linked.
 4. **Report** in the shape [`references/report.md`](references/report.md) gives: the table, numbered actions each with its repository and machine, the fork table, one scope line.
 5. **Threads per repository, on the owner's word only.** Each runs on the repository's own project and machine, with no workspace strategy, from the brief template on that page.
-6. **Mark** once the owner accepts the report: the run's start, which the run printed, and `--waiting` for each item whose fix has not shipped. The next run reads those again, whatever its window, and shows them as `carried`.
+6. **Mark** once the owner accepts the report: the run's start, which the run printed, and `--waiting` for each item whose fix has not shipped or that was not judged. The next run reads those again, whatever its window, and says which it carried from the watermark. A run whose search hit its cap offers no mark: its closing block says the watermark stays, and the report closes on that line instead of a mark.
 
 ```bash
 bun "<skill-dir>/scripts/upstream-sweep.mts" repo --root ~/src/widgets
-bun "<skill-dir>/scripts/upstream-sweep.mts" mark 2026-12-25T03:04:48.949Z --waiting octo-org/lamps#3
+bun "<skill-dir>/scripts/upstream-sweep.mts" mark 2026-12-25T02:32:11-05:00 \
+  --waiting octo-org/lamps#3
 ```
 
-`bun "<skill-dir>/scripts/upstream-sweep.mts" --help` lists the commands, flags, the state file, and the exit codes.
+`bun "<skill-dir>/scripts/upstream-sweep.mts" --help` lists the commands, flags, and exit codes.
 
-## Judge Each Row
+## Judge Each Item
 
 Actions rank in this order, and the report lists them so:
 
@@ -112,7 +137,7 @@ Actions rank in this order, and the report lists them so:
 | not planned, superseded, or closed by us                                                | check the code avoided the API; else only the fork branch | record |
 
 - **"What we run"** is the `repo` command's pin on the repository that wraps the upstream, or the installed version on the machine that runs it. `upstream` prints where the fix ships; the agent supplies what we run.
-- **A backport reads `diverged`** on GitHub's compare, so the script reads the release notes next; a release whose notes name the pull request ships it.
+- **A backport reads `diverged`** on GitHub's compare, so the script reads the release notes next. A release whose notes name the pull request is a backport or a revert, and the notes decide: the line says `whose notes name it` for that reason, on a stable release and on a pre-release alone.
 - **Stable only.** A pre-release counts as shipping only with `--pre-release`, on the owner's ask.
 - **Fork pruning deletes branches at 0 ahead,** never a repository. A fork's default branch stays whatever its reading.
 
@@ -128,10 +153,12 @@ Worked examples, with invented names:
 
 The script applies the `/verify-with-controls` skill's rules before any zero reaches the report:
 
-- **An empty window** counts only after the same search with no date finds an item; otherwise exit 3, no table.
+- **An empty window** counts only after the same search with no date finds an item; otherwise exit 3, no reading.
 - **A fork's zeros** count only after the upstream's last two commits compared as ahead through the same endpoint, per upstream.
-- **A repository with no pin and no named item** is exit 3, never an empty table.
-- **Every instrument that could not answer** is listed under `blind` and named in the report's scope line: a throttled code search, an image registry with no read, a release list that failed.
+- **A repository with no pin and no named item** is exit 3, never an empty reading.
+- **Every instrument that could not answer** is a line under the closing block, counted as blind in its `ok:` line, and named in the report's scope line: a throttled code search, an image registry with no read, a release list that failed.
+- **A search at its cap** of a thousand items is a blind line, and the run offers no mark. The search sorts by best match, so which items the cap left out is unknown, and a watermark moved past them would never read them.
+- **A read the system refused,** the watermark, a `--trace` or `--root` path, a file in a scan, ends the run on `broken:` with the system's words, exit 3: never a zero, and never a usage block, which is for a wrong flag, value, or path.
 
 Specimen: a thread search returned empty for a title known to exist, so the transcripts under the config directory were the working instrument for "why was this filed". The report named the blind instrument and the one that answered.
 
@@ -146,7 +173,7 @@ A platform the repository wraps that no manifest pins is declared once, in `upst
 cockpit-project/cockpit: "341"
 ```
 
-A dependency whose gap is a patch is left out and counted: that row is Dependabot's. Every platform, engine, flake input, image, and wrap is listed whatever its gap.
+A dependency whose gap is a patch is left out and counted: that pin is Dependabot's. Every platform, engine, flake input, image, and wrap is listed whatever its gap.
 
 Every upstream item a comment names (`owner/repo#12`, or the issue or pull URL) is checked for its state today. A closed one is a candidate to delete the code it justifies, by rank 2 above.
 
@@ -159,7 +186,7 @@ Every upstream item a comment names (`owner/repo#12`, or the issue or pull URL) 
 
 ## Review Criteria
 
-- A sweep report that trusts an empty window, a zero-ahead branch, or an empty pin table with no control named.
+- A sweep report that trusts an empty window, a zero-ahead branch, or an empty pin list with no control named.
 - An action ranked above a breaking change, a fork pruning that names a repository, or a default branch in the prune list.
 - A bump proposed with no reading of what changed between the pin and the latest for the code we call.
 - A pre-release counted as shipping without the owner's ask, or a `diverged` compare called unshipped with the release notes unread.
