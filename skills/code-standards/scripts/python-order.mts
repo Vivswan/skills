@@ -20,9 +20,10 @@ const SELF = basename(import.meta.path).replace(/\.js$/, ".mts");
 const SYNOPSIS = `${SELF} [--python <exe>] <path>...`;
 const USAGE = [
   `usage: ${SYNOPSIS}`,
-  "  <path>    a .py file, or a directory walked for .py files",
-  "            hidden directories, node_modules, venv, and __pycache__ are skipped",
-  "  --python  the interpreter that parses the files (default: python3)",
+  "  <path>      a .py file, or a directory walked for .py files",
+  "              hidden directories, node_modules, venv, and __pycache__ are skipped",
+  "  --python    the interpreter that parses the files (default: python3)",
+  "  --help, -h  as the first argument",
   "prints: one line per finding, file:line: what sits out of order",
   "        a closing block on stderr: the count, the rule behind each kind found, the next step",
   "        under GitHub Actions, each finding is also a ::warning annotation",

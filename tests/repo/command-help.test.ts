@@ -8,7 +8,8 @@ import { ROOT } from "../../scripts/lib.mts";
  * A page points its reader at a command's `--help` instead of quoting it, so the help is the
  * contract, and nothing else would notice a command that stopped answering it: every command
  * (a skill script with a shebang) prints a `usage:` block on `--help`, to stdout, exit 0, with
- * nothing on stderr, and `-h` prints the same block.
+ * nothing on stderr, and `-h` prints the same block. The block has one shape across the catalog:
+ * every line under 100 columns, a `--help, -h` row, and `prints:` and `exits:` rows.
  */
 
 /** Not scripts of this repository: dependencies. Dot directories (.git, .build, .claude) are outside a glob by default. */
@@ -56,6 +57,18 @@ describe("each command prints its usage block on --help and -h", () => {
           long.stdout.startsWith("usage:"),
           `bun ${script} --help prints its usage block`,
         ).toBe(true);
+        const lines = long.stdout.replace(/\n$/, "").split("\n");
+        // Plain ASCII and no tab, so a line's length is its width.
+        const wide = lines.filter((line) => line.length > 99 || line.includes("\t"));
+        expect(wide, `bun ${script} --help lines under 100 columns, no tab`).toEqual([]);
+        expect(
+          {
+            helpRow: lines.some((line) => /^ {2}--help, -h(\s|$)/.test(line)),
+            prints: lines.some((line) => line.startsWith("prints:")),
+            exits: lines.some((line) => line.startsWith("exits:")),
+          },
+          `bun ${script} --help carries the --help, -h row and the prints: and exits: rows`,
+        ).toEqual({ helpRow: true, prints: true, exits: true });
         const short = help(script, "-h");
         expect(
           { code: short.code, stdout: short.stdout, stderr: short.stderr },

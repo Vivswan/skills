@@ -16,6 +16,7 @@ const USAGE = [
   `usage: ${SYNOPSIS}`,
   "  run from a shell inside a Claude Code session, which sets CLAUDE_CODE_MESSAGING_SOCKET",
   "  stays up until ssh exits or a signal arrives",
+  "  --help, -h  as the first argument",
   "prints: SendMessage to: uds:<remote socket>, once both forwards are confirmed",
   "exits:  0  clean shutdown: a signal, or ssh exited 0",
   "        1  a setup, tunnel, or cleanup failure",

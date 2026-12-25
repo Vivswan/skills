@@ -27,6 +27,7 @@ const USAGE = [
   `usage: ${SYNOPSIS}`,
   "  --check             verify only, nothing written",
   "  --plugin-dir <dir>  the bundled Chrome plugin directory of a non-standard install",
+  "  --help, -h          this help, from any position on the line",
   "home:   $CODEX_HOME, else ~/.codex",
   "prints: bundle     the app bundle's version",
   "        latest     the plugin path to import browser-client.mjs from",
