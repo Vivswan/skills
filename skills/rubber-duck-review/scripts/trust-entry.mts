@@ -4,7 +4,7 @@
 // copies leave tables for directories that no longer exist. The launcher removes its own on exit: the tables
 // whose keys are exactly the copy's root and the session's directory inside it, leaving every other byte of
 // the file as it was. Reviews run in parallel and settle together, so the edit runs under a lock beside the
-// file. run-review.mts calls it where the copy is removed.
+// file. launch.mts calls it where the copy is removed.
 
 import {
   chmodSync,

@@ -1,6 +1,6 @@
 // The reviewer as an ACP session: the adapter spawned over stdio, one prompt, every session update
 // and permission request written to the capture as one JSON line, and the turn's stop reason as the
-// outcome. run-review.mts picks the adapter, the mode, the permission policy, and where it runs;
+// outcome. launch.mts picks the adapter, the mode, the permission policy, and where it runs;
 // verdict.mts reads the capture.
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";

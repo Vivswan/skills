@@ -1,6 +1,6 @@
 // codex's copy mode: a snapshot of the repository the review runs in when codex's bubblewrap sandbox
 // cannot start, so a write the prompt forbade lands in the copy and never in the checkout.
-// run-review.mts decides when the mode applies.
+// launch.mts decides when the mode applies.
 
 import { spawnSync } from "node:child_process";
 import {
