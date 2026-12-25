@@ -24,7 +24,7 @@ const FORK = "example-user/widgets";
 /** gh's reply for an endpoint that answers 404. */
 const NOT_FOUND = { status: 1, stderr: "gh: Not Found (HTTP 404)\n" };
 
-/** The retried clone waits a second before its second attempt. */
+/** The retry case's own timeout, long enough for the clone's second attempt a second after the first. */
 const RETRY_TIMEOUT_MS = 15_000;
 
 /** The scratch directories each case makes, removed when the file ends. */
