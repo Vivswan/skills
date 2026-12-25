@@ -42,7 +42,7 @@ export interface State<Target> {
 
 /**
  * The daemon's one owner: the Claude Code session whose inbox it delivers to and whose pid ends
- * it, or a named file sink (`--id`) a non-Claude agent reads with `wait`, ended by `--pid` or `stop`.
+ * it, or a named file sink (`--id`) an agent without an inbox reads with `wait`, ended by `--pid` or `stop`.
  */
 export interface Owner {
   /** A file sink's name from `--id`; null for a session. */

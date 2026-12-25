@@ -1,6 +1,6 @@
 {
   "name": "session-events",
-  "description": "One daemon per session, a background task of that session, polls any source and delivers its events as messages in the peer envelope, with no text quoted from the polled system, and as a log agents read with wait.",
+  "description": "One daemon per session, a background task of that session, polls any source and delivers each poll's alerts as a message in the peer envelope where the session has an inbox, with no text quoted from the polled system, and every event as a log line agents read with wait.",
   "author": {
     "name": "Vivswan Shah",
     "email": "58091053+Vivswan@users.noreply.github.com",
@@ -14,7 +14,7 @@
   "interface": {
     "displayName": "Session Events",
     "shortDescription": "Events from any polled system delivered as messages, not polls.",
-    "longDescription": "One daemon per Claude Code session, a background task that ends with it, polls a source for the targets the session watches and delivers each poll's events as one message in the peer envelope, with no text quoted from the polled system, and as a log agents read with wait. A source is a script of a few lines: what a target is, how it is read, what its events say. The GitHub source ships as the watch-github skill; a file source ships as the worked example.",
+    "longDescription": "One daemon per session and source, started by the session, polls a source for the targets the session watches: a source is a few lines saying what a target is, how it is read, and what its events say. Where the session has an inbox, each poll's alerts arrive as one message, with nothing quoted from the polled system. Every event is a log line any agent reads with wait.",
     "developerName": "Vivswan",
     "category": "Developer Tools",
     "capabilities": ["Read", "Execute"],
