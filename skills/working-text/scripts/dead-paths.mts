@@ -33,6 +33,7 @@ import type { Position } from "unist";
 // The bundle <name>.<fingerprint>.js prints <name>.mts, and a vendored copy prints its own name.
 const SELF = basename(import.meta.path).replace(/\.[0-9a-f]{12}\.js$/, ".mts");
 
+// The command form, as the help and every usage block print it.
 const SYNOPSIS = `${SELF} [--root <dir>] [--base <dir>]... <page.md>...`;
 
 // The usage block `--help` prints.
