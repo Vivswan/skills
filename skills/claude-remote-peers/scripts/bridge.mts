@@ -23,11 +23,9 @@ const USAGE = [
 const LABEL_WIDTH = 10;
 const PLAIN_SHELL_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/;
 const FIX_THEN_RERUN = "fix what that reports, then rerun";
-
-// Every ssh the bridge or a check opens; a shared master would hold the forwards past teardown.
 const CONNECTION_FLAGS = [
   "-o",
-  "ControlPath=none",
+  "ControlPath=none", // a shared master would hold the forwards past teardown
   "-o",
   "BatchMode=yes",
   "-o",
