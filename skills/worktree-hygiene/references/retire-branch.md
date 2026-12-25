@@ -50,6 +50,29 @@ Three flags on the listing, each keeping something from hiding a path the refusa
 
 Raw bytes keep a non-UTF-8 filename in the listing. merge-tree runs from the toplevel, since it prints conflicted paths relative to the cwd.
 
+## A squash proof settles a line the mainline changed later
+
+The merge proof holds while the files a squash-merged branch changed stay as it left them. Once a later PR rewrote a line the branch had changed, merging the branch back conflicts there, or re-applies a hunk the mainline has since replaced, and the gate refused a branch that had landed with `land the branch first`, which was false.
+
+So after ancestry and the merge, a third proof: the branch's squash patch is a mainline commit's patch, and that commit's tree is the branch squashed onto its parent.
+
+- **The branch's patch:** its whole change against its merge base with the mainline tip, `git diff-tree -p <merge-base> <tip> | git patch-id --stable`.
+- **The mainline's patches:** every first-parent commit since that merge base, `git rev-list --first-parent <merge-base>..<tip>`, each read against its first parent, a merge commit too, through `git diff-tree --stdin -p --diff-merges=first-parent` into the same `patch-id`. An empty commit has no patch.
+- **The tree check:** a patch id ignores where in a file a hunk sits, so the same edit to a line that recurs under the same neighbours reads as one patch. For each commit whose id matches, newest first, `git merge-tree --write-tree <commit>^ <tip>` must print that commit's own tree: a squash of the branch onto the parent gives the commit back, another edit does not.
+- **The verdict:** the step reads `landed    by squash, <branch> matches <sha> on <remote>/<mainline>`, naming the newest commit that passed both. No id match keeps the merge's refusal and adds `its patch matches no commit on <remote>/<mainline> since the merge base <sha>`. An id match with another tree adds `its patch id matches <sha> on <remote>/<mainline>` and `squashing it onto that commit's parent gives another tree`, so a reader knows what the check found.
+- **Both sides through `diff-tree`:** the plumbing detects no rename and reads none of `diff.renames`, `diff.noprefix`, `diff.context`, `diff.relative`, or `diff.ignoreSubmodules`, so those can neither spell one side differently from the other nor hide a gitlink from either. What it does read, `core.quotePath`, `diff.suppressBlankEmpty`, or a diff driver from `.gitattributes`, applies to both sides alike.
+- **A failed read is exit 3** under `the squash check could not run`, with git's words.
+- **The pre-rebase tip** of `--original-tip` gets the same three proofs.
+
+What it reads, and what it cannot:
+
+- **A squash later reverted passes,** as a merge later reverted passes by ancestry: the commit is in the mainline's history, which is what the gate proves. The merge proof alone refused it.
+- **A squash edited at merge time is another patch, or another tree,** refused by design: a conflict resolved by hand, a file or a mode change dropped, a hunk changed in review's last round, whitespace reflowed.
+- **A squash whose hunks sit beside lines another PR changed** between the merge base and the squash carries that PR's text as context, so its id differs. The merge proof passes such a branch first unless those lines moved again.
+- **A file compared by blob id,** binary by content or by a diff driver, matches only when the mainline left it alone between the merge base and the squash, since `patch-id` hashes the blob ids of such a file.
+- **A rebase merge of several commits** puts each commit's patch on the mainline and never the whole, so after a later rewrite of its lines the branch stays refused.
+- **A history with several merge bases** is read from the one `git merge-base` picks, while the merge proof reads a virtual one. A tip whose tree is that base's own has no patch and is refused.
+
 ## A shallow clone can never refuse
 
 Git treats the grafted boundary as a root, so history it cannot see reads as "not contained" with a plain exit 1. That negative is exit 3, with `git fetch --unshallow` as the remedy.

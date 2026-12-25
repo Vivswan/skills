@@ -1,13 +1,12 @@
-// The judgments retire-branch.mts prints: landed by ancestry or by three-way
-// merge, or pushed to the branch's remote ref; which worktree holds the
-// branch and whether it may go; and the re-checks before the destructive phase.
+// The judgments retire-branch.mts prints: landed by ancestry, by three-way
+// merge, or by squash, or pushed to the branch's remote ref; which worktree holds
+// the branch and whether it may go; and the re-checks before the destructive phase.
 // Every reading comes from read.mts.
 
 import { sep } from "node:path";
 import {
   type Anchor,
   broken,
-  COMMIT_ID,
   captureWorktree,
   closing,
   type Exit,
@@ -21,23 +20,31 @@ import {
   listRefs,
   listWorktrees,
   liveWriters,
+  MERGE_COULD_NOT_RUN,
+  type MergeResult,
+  mergeBaseOf,
   mergeInto,
   NAME_ONLY_DIFF,
   operationFiles,
   PRUNE_NEXT,
   type PrivateRef,
+  patchIdOf,
+  patchIdsSince,
   physicalPath,
   plural,
   type RefListing,
   type RemoteBranch,
   refsContaining,
   resolveRef,
+  resolveRevision,
+  SQUASH_COULD_NOT_RUN,
   STATUS,
   short,
   splitBytes,
   stashesOnBranch,
   sublist,
   tagObjectAnchors,
+  treeOf,
   unmeasurable,
   unterminated,
   type Worktree,
@@ -58,11 +65,13 @@ export function step(label: string, message: string): void {
 
 // --- the preservation gates ----------------------------------------------------
 
+// `at` is the remote branch the subject is judged against, `reference` its fetched tip.
 interface Proving {
   readonly root: string;
   readonly shallow: boolean;
   readonly label: string;
   readonly subject: string;
+  readonly at: RemoteBranch;
   readonly reference: string;
 }
 
@@ -70,10 +79,6 @@ interface Proving {
 // land it, a pre-rebase tip's is to look for what the rebase dropped.
 interface Landing extends Proving {
   readonly next: string;
-}
-
-interface Pushing extends Proving {
-  readonly at: RemoteBranch;
 }
 
 // The paths git named, one per line under the line that counts them.
@@ -109,13 +114,123 @@ function contained(root: string, args: { subject: string; reference: string }): 
   return false;
 }
 
+// What merging the subject into the mainline tip would still do there, or null when it
+// gives the tip's own tree back.
+function mergeRefusal(
+  root: string,
+  mainline: string,
+  merged: MergeResult,
+  why: string,
+): string[] | null {
+  if (merged.kind === "conflict") {
+    if (merged.conflicted.length === 0)
+      return ["merging it there conflicts without a file-level path, a directory rename split"];
+    return [
+      `merging it there conflicts on ${plural(merged.conflicted.length, "path")}`,
+      ...pathLines(merged.conflicted),
+    ];
+  }
+  if (merged.tree === mainline) return null;
+  const listing = git(root, [...NAME_ONLY_DIFF, "--name-only", "-z", mainline, merged.tree, "--"]);
+  if (listing.status !== 0)
+    broken(why, {
+      detail: [
+        MERGE_COULD_NOT_RUN,
+        `git diff ${short(mainline)} ${short(merged.tree)} failed`,
+        listing.err,
+      ],
+    });
+  const changed = splitBytes(listing.out);
+  if (changed.length === 0)
+    broken(why, {
+      detail: [
+        MERGE_COULD_NOT_RUN,
+        `the merged tree ${short(merged.tree)} differs from ${short(mainline)} on no listed path`,
+      ],
+    });
+  return [
+    `merging it there would still change ${plural(changed.length, "path")}`,
+    ...pathLines(changed),
+  ];
+}
+
+// What the squash proof found: the merge base, the mainline commits since it whose patch id
+// is the subject's, newest first, and the newest of those whose tree is the subject squashed
+// onto the commit's parent.
+interface Squash {
+  readonly base: string;
+  readonly matches: readonly string[];
+  readonly landed: string | null;
+}
+
+// A patch id ignores where in a file a hunk sits, so the same edit to a line that recurs
+// under the same neighbours reads as the same patch. The commit's tree settles it: a squash
+// of the subject onto the commit's parent gives that commit's tree back, another edit does not.
+// The commit has a parent: a root commit has no patch and never reaches here.
+function squashOnto(root: string, args: { commit: string; subject: string }, why: string): boolean {
+  const { commit, subject } = args;
+  const failure = { why, heading: SQUASH_COULD_NOT_RUN };
+  const parent = resolveRevision(root, `${commit}^`);
+  if (parent.kind !== "resolved")
+    broken(why, {
+      detail: [
+        SQUASH_COULD_NOT_RUN,
+        `${short(commit)}^ does not resolve to a commit`,
+        ...(parent.kind === "broken" ? [parent.reason] : []),
+      ],
+    });
+  const squashed = mergeInto(root, { reference: parent.sha, subject }, failure);
+  if (squashed.kind !== "clean") return false;
+  return squashed.tree === treeOf(root, commit, failure);
+}
+
+// The squash proof: the subject's whole change against its merge base with the mainline is
+// one patch, a mainline commit since that base carries the same one against its first parent,
+// and that commit's tree is the subject squashed onto its parent. A squash edited at merge
+// time is another patch, or another tree, and never passes, by design.
+function squashedInto(
+  root: string,
+  args: { subject: string; reference: string },
+  why: string,
+): Squash {
+  const { subject, reference } = args;
+  const base = mergeBaseOf(root, { subject, reference }, why);
+  const wanted = patchIdOf(root, { base, tip: subject }, why);
+  if (wanted === null) return { base, matches: [], landed: null };
+  const matches = patchIdsSince(root, { base, tip: reference }, why)
+    .filter((each) => each.id === wanted)
+    .map((each) => each.commit);
+  const landed = matches.find((commit) => squashOnto(root, { commit, subject }, why)) ?? null;
+  return { base, matches, landed };
+}
+
+// Why the squash proof did not pass, under the merge's lines: no mainline commit carries the
+// subject's patch, or the ones that do hold another tree.
+function squashLines(squash: Squash, name: string): string[] {
+  const [first, ...rest] = squash.matches;
+  if (first === undefined)
+    return [`its patch matches no commit on ${name} since the merge base ${short(squash.base)}`];
+  if (rest.length === 0)
+    return [
+      `its patch id matches ${short(first)} on ${name}`,
+      "squashing it onto that commit's parent gives another tree",
+    ];
+  return [
+    `its patch id matches ${short(first)} and ${rest.length} more on ${name}`,
+    "squashing it onto each one's parent gives another tree",
+  ];
+}
+
 // Squash and rebase merges never put the branch's shas on the mainline, so a
 // three-way merge settles them: merging the branch into the mainline tip must give back that
 // tip's own tree, which means the branch carries nothing the mainline lacks.
 // A two-endpoint diff against the tip is the wrong question: a later mainline
 // edit of a file the branch touched differs there while the branch is landed.
+// A later mainline edit of the lines the branch changed fails the merge too, and the
+// squash proof settles that: the branch's patch is a mainline commit's patch, and that
+// commit's tree is the branch squashed onto its parent.
 export function requireLanded(check: Landing): string {
-  const { root, label, subject, reference } = check;
+  const { root, label, subject, at, reference } = check;
   if (contained(root, { subject, reference }))
     return `by ancestry, ${label} is contained in ${short(reference)}`;
   // A shallow clone treats its grafted boundary as a root: this negative is not evidence.
@@ -124,66 +239,27 @@ export function requireLanded(check: Landing): string {
       next: "run git fetch --unshallow, then rerun",
     });
   const notContained = `${label} at ${short(subject)} is not contained in the mainline tip ${short(reference)}`;
-  const couldNotRun = "the merge check could not run";
-  const mainline = unterminated(
-    gitOrBroken(root, ["rev-parse", "--verify", "--end-of-options", `${reference}^{tree}`]),
-  );
-  if (!COMMIT_ID.test(mainline))
-    broken(notContained, {
-      detail: [couldNotRun, `rev-parse ${short(reference)}^{tree} printed ${mainline}`],
-    });
-  const merged = mergeInto(root, reference, subject, notContained);
-  if (merged.kind === "conflict") {
-    const where =
-      merged.conflicted.length > 0
-        ? [
-            `merging it there conflicts on ${plural(merged.conflicted.length, "path")}`,
-            ...pathLines(merged.conflicted),
-          ]
-        : ["merging it there conflicts without a file-level path, a directory rename split"];
-    refuse(notContained, { detail: where, next: check.next });
-  }
-  if (merged.tree !== mainline) {
-    const listing = git(root, [
-      ...NAME_ONLY_DIFF,
-      "--name-only",
-      "-z",
-      mainline,
-      merged.tree,
-      "--",
-    ]);
-    if (listing.status !== 0)
-      broken(notContained, {
-        detail: [
-          couldNotRun,
-          `git diff ${short(mainline)} ${short(merged.tree)} failed`,
-          listing.err,
-        ],
-      });
-    const changed = splitBytes(listing.out);
-    if (changed.length === 0)
-      broken(notContained, {
-        detail: [
-          couldNotRun,
-          `the merged tree ${short(merged.tree)} differs from ${short(mainline)} on no listed path`,
-        ],
-      });
-    refuse(notContained, {
-      detail: [
-        `merging it there would still change ${plural(changed.length, "path")}`,
-        ...pathLines(changed),
-      ],
-      next: check.next,
-    });
-  }
-  return `by three-way merge, ${label} merges into ${short(reference)} without changing its tree`;
+  const failure = { why: notContained, heading: MERGE_COULD_NOT_RUN };
+  const mainline = treeOf(root, reference, failure);
+  const merged = mergeInto(root, { reference, subject }, failure);
+  const unmerged = mergeRefusal(root, mainline, merged, notContained);
+  if (unmerged === null)
+    return `by three-way merge, ${label} merges into ${short(reference)} without changing its tree`;
+  const name = `${at.remote}/${at.branch}`;
+  const squash = squashedInto(root, { subject, reference }, notContained);
+  if (squash.landed !== null)
+    return `by squash, ${label} matches ${short(squash.landed)} on ${name}`;
+  return refuse(notContained, {
+    detail: [...unmerged, ...squashLines(squash, name)],
+    next: check.next,
+  });
 }
 
 // Ancestry alone. The remote branch mirrors this one, so a tip it does not contain is
 // unpushed work, counted here. The three-way merge is the mainline's question: a
 // rebased, unpushed tip would merge into the remote's old tip and be refused over the
 // files the mainline changed, not the ones this branch did.
-export function requirePushed(check: Pushing): string {
+export function requirePushed(check: Proving): string {
   const { root, label, subject, at, reference } = check;
   const name = `${at.remote}/${at.branch}`;
   if (contained(root, { subject, reference }))
@@ -301,6 +377,7 @@ export function reverify(gates: Gates): void {
       shallow,
       label,
       subject: branchTip,
+      at,
       reference: currentTip,
       next: UNLANDED_NEXT,
     }),
@@ -313,6 +390,7 @@ export function reverify(gates: Gates): void {
       shallow,
       label: "the pre-rebase tip",
       subject: proven.originalTip,
+      at,
       reference: currentTip,
       next: originalTipNext(root, proven.originalTip, branchTip),
     }),

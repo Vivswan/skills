@@ -400,12 +400,13 @@ function requireBranchTip(root: string, branchRef: string): string {
 }
 
 function landedOriginalTip(
-  root: string,
-  given: string | null,
-  shallow: boolean,
+  retiring: Retiring,
+  proof: Proof & { kind: "landed" },
   reference: string,
   branchTip: string,
 ): string | null {
+  const { root, shallow } = retiring;
+  const given = proof.originalTip;
   if (given === null) return null;
   const originalTip = resolveRevisionCommit(root, given);
   if (originalTip === null)
@@ -419,6 +420,7 @@ function landedOriginalTip(
       shallow,
       label: "the pre-rebase tip",
       subject: originalTip,
+      at: proof.mainline,
       reference,
       next: originalTipNext(root, originalTip, branchTip),
     }),
@@ -438,11 +440,12 @@ function proveLanded(retiring: Retiring, proof: Proof & { kind: "landed" }): Gat
       shallow,
       label: branch,
       subject: branchTip,
+      at: proof.mainline,
       reference,
       next: UNLANDED_NEXT,
     }),
   );
-  const originalTip = landedOriginalTip(root, proof.originalTip, shallow, reference, branchTip);
+  const originalTip = landedOriginalTip(retiring, proof, reference, branchTip);
   return {
     ...retiring,
     branchTip,
