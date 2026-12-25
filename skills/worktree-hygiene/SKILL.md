@@ -131,13 +131,14 @@ bun "<skill-dir>/scripts/retire-branch.mts" --branch feature/thing
 ```
 
 ```text
-[fetch] origin/main -> 4f2a9c... (the remote-tracking ref was already current)
-[branch] refs/heads/feature/thing is at 91bd0e...
-[landed] by three-way merge: feature/thing merges into 4f2a9c without changing its tree
-[worktree] /repo/.worktrees/thing is clean and idle
-[worktree] would remove /repo/.worktrees/thing (add --execute)
-[delete] would delete refs/heads/feature/thing at 91bd0e... (add --execute)
-REHEARSED: every gate passed for feature/thing; nothing was destroyed
+fetch     origin/main is at 4f2a9c1, the remote-tracking ref was already current
+branch    refs/heads/feature/thing is at 91bd0e1
+landed    by three-way merge, feature/thing merges into 4f2a9c1 without changing its tree
+worktree  /repo/.worktrees/thing is clean and idle
+worktree  would remove /repo/.worktrees/thing
+delete    would delete refs/heads/feature/thing at 91bd0e1
+ok: every gate passed for feature/thing, nothing was destroyed
+next: add --execute to remove /repo/.worktrees/thing and delete refs/heads/feature/thing
 ```
 
 Then for real:
@@ -153,25 +154,26 @@ bun "<skill-dir>/scripts/retire-branch.mts" --branch feature/thing --pushed
 ```
 
 ```text
-[fetch] origin/feature/thing -> 91bd0e... (the remote-tracking ref was already current)
-[branch] refs/heads/feature/thing is at 91bd0e...
-[pushed] origin/feature/thing holds 91bd0e; the remote ref stays
-[worktree] /repo/.worktrees/thing is clean and idle
-[worktree] would remove /repo/.worktrees/thing (add --execute)
-[delete] would delete refs/heads/feature/thing at 91bd0e... (add --execute)
-REHEARSED: every gate passed for feature/thing; nothing was destroyed
+fetch     origin/feature/thing is at 91bd0e1, the remote-tracking ref was already current
+branch    refs/heads/feature/thing is at 91bd0e1
+pushed    origin/feature/thing holds 91bd0e1, the remote ref stays
+worktree  /repo/.worktrees/thing is clean and idle
+worktree  would remove /repo/.worktrees/thing
+delete    would delete refs/heads/feature/thing at 91bd0e1
+ok: every gate passed for feature/thing, nothing was destroyed
+next: add --execute to remove /repo/.worktrees/thing and delete refs/heads/feature/thing
 ```
 
-Under `--execute` it ends `PUSHED: feature/thing retired at 91bd0e...; origin/feature/thing holds it`, never `LANDED`. The remote ref is never written, and after this retirement it may be the work's last durable copy: prove the landing before the lease push above, which guards against a moved ref alone.
+Under `--execute` it ends `ok: feature/thing retired at 91bd0e1, origin/feature/thing holds it`, never `it landed on`. The remote ref is never written, and after this retirement it may be the work's last durable copy: prove the landing before the lease push above, which guards against a moved ref alone.
 
-A tip ahead of the remote branch refuses, counting the unpushed commits. A branch with no remote branch is BROKEN: nothing holds it.
+A tip ahead of the remote branch refuses, counting the unpushed commits. A branch with no remote branch ends broken: nothing there holds it.
 
 What each exit means and what to do:
 
 - **Exit 0, every gate passed** (and every step ran, under `--execute`): done.
-- **Exit 1, a gate REFUSED on the evidence:** not landed, or under `--pushed` not pushed, worktree holds work, a detached HEAD no ref reaches, the ref moved. Read the refusal, which names what blocked.
+- **Exit 1, `refused:`, a gate refused on the evidence:** not landed, or under `--pushed` not pushed, worktree holds work, a detached HEAD no ref reaches, the ref moved. Read the refusal, which names what blocked.
 - **Exit 2, usage error:** fix the invocation.
-- **Exit 3, BROKEN measurement:** a ref that does not resolve, a git failure, a probe that could not run, a shallow clone. The question was never answered, so never retry with the gate removed.
+- **Exit 3, `broken:`, a broken measurement:** a ref that does not resolve, a git failure, a probe that could not run, a shallow clone. The question was never answered, so never retry with the gate removed.
 
 `bun "<skill-dir>/scripts/retire-branch.mts" --help` lists every flag and exit code.
 
@@ -179,7 +181,7 @@ What each exit means and what to do:
 
 A squash or rebase merge leaves the branch's shas off the mainline, so ancestry refuses. A three-way merge settles those: the [retire-branch reference](references/retire-branch.md#a-three-way-merge-settles-squash-and-rebase-merges) owns how `git merge-tree --write-tree` proves the branch landed. The script needs git 2.45 or newer.
 
-It prints which gate cleared it: `[landed] by ancestry`, `[landed] by three-way merge`, or `[pushed]`. Why each gate exists: [the retire-branch reference](references/retire-branch.md).
+It prints which gate cleared it: `landed    by ancestry`, `landed    by three-way merge`, or `pushed`. Why each gate exists: [the retire-branch reference](references/retire-branch.md).
 
 ## Handing Over a Worktree
 
@@ -190,13 +192,13 @@ Ownership transfers explicitly, never by inference. At any moment a worktree has
   - An acknowledgment or thank-you sent after a handover wakes the predecessor, which resumes writing into the worktree its successor now owns (a live-writer clobber).
   - The order is always: stop the actor first (TaskStop in Claude Code), and any farewell after that is unnecessary.
 - **A successor checks for a live writer** before editing.
-  - Rehearse the removal first (`bun "<skill-dir>/scripts/retire-branch.mts" --worktree <tree>`, no `--execute`): a handover tree is often dirty, so read the refusal for a `live process` line rather than the exit code (a BROKEN exit measured nothing), then hash a hot file, wait, hash again:
+  - Rehearse the removal first (`bun "<skill-dir>/scripts/retire-branch.mts" --worktree <tree>`, no `--execute`): a handover tree is often dirty, so read the refusal for a `live process` line rather than the exit code (a `broken:` exit measured nothing), then hash a hot file, wait, hash again:
 
     ```bash
     shasum <file>; sleep 5; shasum <file>
     ```
 
-  - A refusal or a BROKEN exit about the registration itself (missing, prunable, unreadable) comes before the writer probe and proves nothing about writers: stop there and resolve it first.
+  - A refusal or a `broken:` exit about the registration itself (missing, prunable, unreadable) comes before the writer probe and proves nothing about writers: stop there and resolve it first.
   - These checks gather evidence, never proof: a writer can be idle between edits or writing a different file. The ownership invariant stays the explicit stop-and-grant above.
 - **A removed tree's branch goes to whoever collects it.**
   - Stopping an actor and removing its worktree transfers its branch to the collector, and only to the collector.

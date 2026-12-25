@@ -6,6 +6,7 @@ import {
   ALLOW_NO_TREE,
   afterGates,
   BRANCH,
+  block,
   buildRepo,
   clean,
   cleanUnproven,
@@ -33,6 +34,7 @@ import {
   landTopic,
   landTopicNamed,
   lines,
+  listIgnored,
   MOVED,
   mergeCouldNotRun,
   NO_TREE,
@@ -55,6 +57,7 @@ import {
   squashLandTopic,
   tip,
   topicInTree,
+  UNLANDED_NEXT,
 } from "./harness";
 
 const { scenario, rootless } = retireHarness();
@@ -86,7 +89,7 @@ describe("retire-branch.mts landing gates", () => {
       }).toEqual({
         staleAllows: 0,
         status: EXIT_REFUSED,
-        stdout: lines(FETCH_STALE, "[branch] refs/heads/topic is at <sha3>"),
+        stdout: lines(FETCH_STALE, "branch    refs/heads/topic is at <sha3>"),
         stderr: differs("t.txt", "topic", "<sha3>"),
         branch: "unchanged",
         tree: "none",
@@ -135,7 +138,7 @@ describe("retire-branch.mts landing gates", () => {
         trackingStillStale: true,
         staleAllows: 0,
         status: EXIT_REFUSED,
-        stdout: lines(FETCH_STALE, "[branch] refs/heads/topic is at <sha3>"),
+        stdout: lines(FETCH_STALE, "branch    refs/heads/topic is at <sha3>"),
         stderr: differs("t.txt", "topic", "<sha3>"),
         branch: "unchanged",
         tree: "none",
@@ -169,7 +172,7 @@ describe("retire-branch.mts landing gates", () => {
         status: EXIT_BROKEN,
         stdout: FETCH,
         stderr:
-          "BROKEN: refs/heads/no-such-branch does not resolve to a commit: an unanswered question, not a passed gate",
+          "broken: refs/heads/no-such-branch does not resolve to a commit\n  an unanswered question, not a passed gate\nnext: fix what is named, then rerun",
         branch: "unchanged",
         tree: "none",
       });
@@ -301,7 +304,12 @@ describe("retire-branch.mts landing gates", () => {
       ).toEqual({
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH),
-        stderr: `REFUSED: ${notContained()}, and merging it there CONFLICTS without a file-level path (a directory rename split)`,
+        stderr: block(
+          "refused",
+          notContained(),
+          ["merging it there conflicts without a file-level path, a directory rename split"],
+          UNLANDED_NEXT,
+        ),
         branch: "unchanged",
         tree: "none",
       });
@@ -372,21 +380,21 @@ describe("retire-branch.mts landing gates", () => {
         failing: {
           status: EXIT_BROKEN,
           stdout: lines(FETCH, BRANCH),
-          stderr: `${mergeCouldNotRun} printed no tree (exit 1): shim: refusing merge-tree`,
+          stderr: `${mergeCouldNotRun} printed no tree, exit 1\n  shim: refusing merge-tree\nnext: fix what is named, then rerun`,
           branch: "unchanged",
           tree: "none",
         },
         old: {
           status: EXIT_BROKEN,
           stdout: lines(FETCH, BRANCH),
-          stderr: `${mergeCouldNotRun} exited 129 (${version}; 2.45 or newer is required): error: unknown option \`write-tree'`,
+          stderr: `${mergeCouldNotRun} exited 129\n  ${version}, 2.45 or newer is required\n  error: unknown option \`write-tree'\nnext: fix what is named, then rerun`,
           branch: "unchanged",
           tree: "none",
         },
         orphan: {
           status: EXIT_BROKEN,
           stdout: lines(FETCH, BRANCH),
-          stderr: `${mergeCouldNotRun} exited 128: fatal: refusing to merge unrelated histories`,
+          stderr: `${mergeCouldNotRun} exited 128\n  fatal: refusing to merge unrelated histories\nnext: fix what is named, then rerun`,
           branch: "unchanged",
           tree: "none",
         },
@@ -520,7 +528,7 @@ describe("retire-branch.mts landing gates", () => {
         status: EXIT_BROKEN,
         stdout: lines(FETCH, BRANCH),
         stderr:
-          "BROKEN: topic looks unlanded, but this is a SHALLOW repository: fetch --unshallow first",
+          "broken: topic looks unlanded, but this is a shallow repository\nnext: run git fetch --unshallow, then rerun",
         branch: "unchanged",
         tree: "none",
       });
@@ -538,7 +546,7 @@ describe("retire-branch.mts landing gates", () => {
       status: EXIT_BROKEN,
       stdout: "",
       stderr:
-        "BROKEN: git rev-parse --is-shallow-repository failed (exit 1): shim: refusing --is-shallow-repository",
+        "broken: git rev-parse exited 1\n  shim: refusing --is-shallow-repository\nnext: fix what is named, then rerun",
       branch: "unchanged",
       tree: "none",
     });
@@ -571,7 +579,13 @@ describe("retire-branch.mts landing gates", () => {
       ).toEqual({
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED),
-        stderr: differs("orig.txt", "the pre-rebase tip", "<sha3>"),
+        stderr: differs(
+          "orig.txt",
+          "the pre-rebase tip",
+          "<sha3>",
+          "<sha1>",
+          "run git range-diff <sha3>...<sha2>, the rebase may have dropped work",
+        ),
         branch: "unchanged",
         tree: "none",
       });
@@ -672,16 +686,17 @@ describe("retire-branch.mts landing gates", () => {
         FETCH,
         BRANCH,
         LANDED,
-        "[landed] by ancestry: the pre-rebase tip is contained in <sha1>",
+        "landed    by ancestry, the pre-rebase tip is contained in <sha1>",
         NO_TREE,
         MOVED,
-        `[recheck] by ancestry: ${RECHECKED} is contained in <sha3>`,
+        `recheck   by ancestry, ${RECHECKED} is contained in <sha3>`,
       ),
       stderr: differs(
         "orig.txt",
-        "the pre-rebase tip (re-checked: origin/main moved <sha1> -> <sha3> while the gates ran)",
+        "the pre-rebase tip",
         "<sha4>",
         "<sha3>",
+        "run git range-diff <sha4>...<sha2>, the rebase may have dropped work",
       ),
       branch: "unchanged",
       tree: "none",
@@ -802,8 +817,8 @@ describe("retire-branch.mts landing gates", () => {
       stdout: "",
       // The teardown's own drop fails under the same shim, and says so first.
       stderr: lines(
-        "note: refs/retire-branch/<pid>/reference was left behind in <ws>/clearfail",
-        "BROKEN: refs/retire-branch/<pid>/reference could not be cleared before fetching: shim: refusing update-ref -d --no-deref refs/retire-branch/",
+        "warning: refs/retire-branch/<pid>/reference was left behind in <ws>/clearfail",
+        "broken: refs/retire-branch/<pid>/reference could not be cleared before fetching\n  shim: refusing update-ref -d --no-deref refs/retire-branch/\nnext: fix what is named, then rerun",
       ),
       branch: "unchanged",
       tree: "none",
@@ -884,7 +899,7 @@ describe("retire-branch.mts worktree gates", () => {
     ).toEqual({
       status: EXIT_REFUSED,
       stdout: lines(FETCH, BRANCH, LANDED),
-      stderr: holdsWork("<ws>/dirty-tree", ["1 uncommitted change(s): ?? scratch.txt"]),
+      stderr: holdsWork("<ws>/dirty-tree", ["1 uncommitted change:", "  ?? scratch.txt"]),
       branch: "unchanged",
       tree: "present",
     });
@@ -906,8 +921,9 @@ describe("retire-branch.mts worktree gates", () => {
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED),
         stderr: holdsWork("<ws>/inprogress-tree", [
-          "1 uncommitted change(s): A  other.txt",
-          "an operation is in progress (MERGE_HEAD present)",
+          "1 uncommitted change:",
+          "  A  other.txt",
+          "an operation is in progress, MERGE_HEAD is present",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -968,7 +984,7 @@ describe("retire-branch.mts worktree gates", () => {
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED),
         stderr: holdsWork("<ws>/writer-tree", [
-          "a live process has its cwd inside the worktree: pid <pid> (cat) cwd <ws>/writer-tree",
+          "a live process has its cwd inside the worktree: pid <pid> cat, cwd <ws>/writer-tree",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -997,7 +1013,7 @@ describe("retire-branch.mts worktree gates", () => {
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED),
         stderr: holdsWork("<ws>/mainwt", [
-          "refs/heads/topic is checked out in the MAIN worktree; switch it to another branch first",
+          "refs/heads/topic is checked out in the main worktree, switch it to another branch first",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -1028,7 +1044,7 @@ describe("retire-branch.mts worktree gates", () => {
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED, NO_TREE, HELD),
         stderr:
-          "REFUSED: refs/heads/topic was not deleted: it is no longer at the verified <sha2> (now <sha1>). Something landed between the gate and the deletion; re-run.",
+          "refused: refs/heads/topic was not deleted, it is no longer at the verified <sha2>\n  it is now at <sha1>\n  something landed between the gate and the deletion\nnext: rerun",
         branch: "moved",
         tree: "none",
       });
@@ -1049,7 +1065,7 @@ describe("retire-branch.mts worktree gates", () => {
         stdout: lines(FETCH, BRANCH, LANDED),
         stderr: probeBroken(
           "<ws>/lsofbroken-tree",
-          "lsof returned zero cwd records: broken probe, not a quiet host",
+          "lsof returned zero cwd records, a broken probe, not a quiet host",
         ),
         branch: "unchanged",
         tree: "present",
@@ -1090,7 +1106,29 @@ describe("retire-branch.mts worktree gates", () => {
         stdout: lines(FETCH, BRANCH, LANDED),
         stderr: probeBroken(
           "<ws>/lsofpartial-tree",
-          "lsof exited 1: a partial scan is not an all-clear",
+          "lsof exited 1, a partial scan is not an all-clear",
+        ),
+        branch: "unchanged",
+        tree: "present",
+      });
+    },
+  );
+
+  scenario(
+    "BROKEN: an lsof killed by a signal is named by the signal, never an exit",
+    async (ws) => {
+      const { repo, tree } = await topicInTree(ws, "lsofkilled", "landed");
+      const env = onPath(shimDir(ws, "lsofkilled", "lsof", "kill -TERM $$"));
+      expect(
+        await retire(ws, { repo, tree }, ["--repo-root", repo, "--branch", "topic", "--execute"], {
+          env,
+        }),
+      ).toEqual({
+        status: EXIT_BROKEN,
+        stdout: lines(FETCH, BRANCH, LANDED),
+        stderr: probeBroken(
+          "<ws>/lsofkilled-tree",
+          "lsof was killed by SIGTERM, a partial scan is not an all-clear",
         ),
         branch: "unchanged",
         tree: "present",
@@ -1117,7 +1155,7 @@ describe("retire-branch.mts worktree gates", () => {
         status: EXIT_REFUSED,
         stdout: "",
         stderr:
-          "REFUSED: refs/heads/topic is checked out in 2 worktrees at once; release all but one first",
+          "refused: refs/heads/topic is checked out in 2 worktrees at once\nnext: release all but one, then rerun",
         branch: "unchanged",
         tree: "present",
         second: true,
@@ -1136,11 +1174,36 @@ describe("retire-branch.mts worktree gates", () => {
       status: EXIT_BROKEN,
       stdout: lines(FETCH, BRANCH, LANDED, NO_TREE),
       stderr:
-        "BROKEN: git stash list failed: shim: refusing stash list - a stash list that failed to be read is not an empty stash list",
+        "broken: git stash list exited 1\n  shim: refusing stash list\n  a stash list that failed to be read is not an empty stash list\nnext: fix what is named, then rerun",
       branch: "unchanged",
       tree: "none",
     });
   });
+
+  scenario(
+    "BROKEN: an lsof that outlives the probe timeout is named as timed out, not as unrun",
+    async (ws) => {
+      const { repo, tree } = await topicInTree(ws, "lsofslow", "landed");
+      // The shim becomes sleep itself, so the timeout's signal ends it and nothing lingers.
+      const env = onPath(
+        shimDir(ws, "lsofslow", "lsof", 'printf "p1\\ncsh\\nn/tmp\\n"\nexec sleep 60'),
+      );
+      expect(
+        await retire(ws, { repo, tree }, ["--repo-root", repo, "--branch", "topic", "--execute"], {
+          env,
+        }),
+      ).toEqual({
+        status: EXIT_BROKEN,
+        stdout: lines(FETCH, BRANCH, LANDED),
+        stderr: probeBroken(
+          "<ws>/lsofslow-tree",
+          "lsof timed out after 15 s, a partial scan is not an all-clear",
+        ),
+        branch: "unchanged",
+        tree: "present",
+      });
+    },
+  );
 
   rootless(
     "BROKEN: refs/stash standing over a reflog git cannot read is not an empty stash list",
@@ -1170,7 +1233,7 @@ describe("retire-branch.mts worktree gates", () => {
         status: EXIT_BROKEN,
         stdout: lines(FETCH, BRANCH, LANDED),
         stderr:
-          "BROKEN: refs/stash exists but git stash list printed nothing; its reflog cannot be read - a stash list that failed to be read is not an empty stash list",
+          "broken: refs/stash exists but git stash list printed nothing\n  its reflog cannot be read\n  a stash list that failed to be read is not an empty stash list\nnext: fix what is named, then rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -1195,8 +1258,8 @@ describe("retire-branch.mts worktree gates", () => {
       status: EXIT_REFUSED,
       stdout: lines(
         FETCH,
-        "[branch] refs/heads/renamed is at <sha2>",
-        "[landed] by ancestry: renamed is contained in <sha1>",
+        "branch    refs/heads/renamed is at <sha2>",
+        "landed    by ancestry, renamed is contained in <sha1>",
       ),
       stderr: holdsWork("<ws>/stashrename-tree", [
         "a stash belongs to this branch: stash@{0}: On topic: wip",
@@ -1221,7 +1284,7 @@ describe("retire-branch.mts worktree gates", () => {
         status: EXIT_BROKEN,
         stdout: lines(FETCH, BRANCH, LANDED, NO_TREE, HELD),
         stderr:
-          "BROKEN: refs/heads/topic is still at the verified <sha2> but the deletion failed: shim: refusing -d --no-deref --end-of-options. The lease held; the write did not.",
+          "broken: refs/heads/topic is still at the verified <sha2>, but the deletion failed\n  shim: refusing -d --no-deref --end-of-options\n  the lease held, the write did not\nnext: fix what is named, then rerun",
         branch: "unchanged",
         tree: "none",
       });
@@ -1264,14 +1327,14 @@ describe("retire-branch.mts worktree gates", () => {
           status: EXIT_OK,
           stdout: lines(
             FETCH,
-            "[branch] refs/heads/wip/a;b$(id) is at <sha2>",
-            "[landed] by ancestry: wip/a;b$(id) is contained in <sha1>",
-            "[worktree] 1 ignored entry(ies) will be destroyed with the tree, a nested repository counting once (list them with: " +
-              "git -C '<ws>/meta ;dir$(id)' -c core.ignoreCase=false -c core.fsmonitor=false status --porcelain -uall --ignore-submodules=none --ignored)",
+            "branch    refs/heads/wip/a;b$(id) is at <sha2>",
+            "landed    by ancestry, wip/a;b$(id) is contained in <sha1>",
+            "worktree  1 ignored entry will be destroyed with the tree, a nested repository counting once",
+            listIgnored("<ws>/meta ;dir$(id)"),
             clean("<ws>/meta ;dir$(id)"),
-            "[worktree] would remove <ws>/meta ;dir$(id) (add --execute)",
-            "[delete] would delete refs/heads/wip/a;b$(id) at <sha2> (add --execute)",
-            "REHEARSED: every gate passed for wip/a;b$(id); nothing was destroyed",
+            "worktree  would remove <ws>/meta ;dir$(id)",
+            "delete    would delete refs/heads/wip/a;b$(id) at <sha2>",
+            "ok: every gate passed for wip/a;b$(id), nothing was destroyed\nnext: add --execute to remove <ws>/meta ;dir$(id) and delete refs/heads/wip/a;b$(id)",
           ),
           stderr: "",
           branch: "unchanged",
@@ -1279,7 +1342,7 @@ describe("retire-branch.mts worktree gates", () => {
         },
         refused: {
           status: EXIT_REFUSED,
-          stdout: lines(FETCH, "[branch] refs/heads/wip/a;b$(id) is at <sha2>"),
+          stdout: lines(FETCH, "branch    refs/heads/wip/a;b$(id) is at <sha2>"),
           stderr: differs("u.txt", hostile),
           branch: "unchanged",
           tree: "none",
@@ -1303,7 +1366,31 @@ describe("retire-branch.mts worktree gates", () => {
       ).toEqual({
         status: EXIT_BROKEN,
         stdout: "",
-        stderr: "BROKEN: <ws>/bare-origin.git is a bare repository; a working tree is needed",
+        stderr:
+          "broken: <ws>/bare-origin.git is a bare repository, a working tree is needed\nnext: pass a working tree as --repo-root",
+        branch: "unchanged",
+        tree: "none",
+      });
+    },
+  );
+
+  scenario(
+    "BROKEN: a root inside a .git directory is no bare repository, and no working tree",
+    async (ws) => {
+      const { repo } = await buildRepo(ws, "gitdir");
+      // Here too git prints "false" and exits ZERO, and the bare question says "false".
+      expect(
+        await retire(ws, { repo, branch: "main" }, [
+          "--repo-root",
+          join(repo, ".git"),
+          "--branch",
+          "topic",
+        ]),
+      ).toEqual({
+        status: EXIT_BROKEN,
+        stdout: "",
+        stderr:
+          "broken: <ws>/gitdir/.git is inside a git directory, a working tree is needed\nnext: pass a working tree as --repo-root",
         branch: "unchanged",
         tree: "none",
       });
@@ -1351,7 +1438,7 @@ describe("retire-branch.mts worktree gates", () => {
         status: EXIT_REFUSED,
         stdout: FETCH,
         stderr:
-          "REFUSED: refs/heads/alias is a SYMBOLIC ref -> refs/heads/main; deleting it would delete that target. Resolve the symbolic ref before retrying.",
+          "refused: refs/heads/alias is a symbolic ref to refs/heads/main\n  deleting it would delete that target\nnext: resolve the symbolic ref, then rerun",
         branch: "unchanged",
         tree: "none",
         main: mainBefore,
@@ -1380,7 +1467,7 @@ describe("retire-branch.mts worktree gates", () => {
         status: EXIT_BROKEN,
         stdout: lines(FETCH, BRANCH, LANDED, NO_TREE, HELD),
         stderr:
-          "BROKEN: update-ref reported success but refs/heads/topic could not be re-read to confirm it (show-ref --exists refs/heads/topic exited 1: shim: cannot read the ref)",
+          "broken: update-ref reported success but refs/heads/topic could not be re-read to confirm it\n  show-ref --exists refs/heads/topic exited 1: shim: cannot read the ref\nnext: fix what is named, then rerun",
         branch: "absent",
         tree: "none",
       });
@@ -1406,7 +1493,7 @@ describe("retire-branch.mts worktree gates", () => {
       status: EXIT_BROKEN,
       stdout: lines(FETCH, BRANCH, LANDED, NO_TREE, HELD),
       stderr:
-        "BROKEN: update-ref reported success but refs/heads/topic could not be re-read to confirm it (refs/heads/topic is a dangling symbolic ref -> refs/heads/ghost)",
+        "broken: update-ref reported success but refs/heads/topic could not be re-read to confirm it\n  refs/heads/topic is a dangling symbolic ref to refs/heads/ghost\nnext: fix what is named, then rerun",
       branch: "moved",
       tree: "none",
       symref: "refs/heads/ghost",
@@ -1434,7 +1521,7 @@ describe("retire-branch.mts worktree gates", () => {
         status: EXIT_BROKEN,
         stdout: lines(FETCH, BRANCH, LANDED, NO_TREE, HELD),
         stderr:
-          "BROKEN: update-ref reported success but refs/heads/topic could not be re-read to confirm it (symbolic-ref could not say whether refs/heads/topic exists: shim: symbolic-ref failed)",
+          "broken: update-ref reported success but refs/heads/topic could not be re-read to confirm it\n  symbolic-ref could not say whether refs/heads/topic exists: shim: symbolic-ref failed\nnext: fix what is named, then rerun",
         branch: "absent",
         tree: "none",
       });
@@ -1467,7 +1554,7 @@ describe("retire-branch.mts worktree gates", () => {
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED, NO_TREE, HELD),
         stderr:
-          "REFUSED: refs/heads/topic acquired a worktree while the gates ran (<ws>/acquired-tree)",
+          "refused: refs/heads/topic acquired a worktree while the gates ran\n  <ws>/acquired-tree\nnext: rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -1494,7 +1581,7 @@ describe("retire-branch.mts worktree gates", () => {
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED, clean("<ws>/switched-tree"), HELD),
         stderr:
-          "REFUSED: <ws>/switched-tree no longer holds refs/heads/topic on its own (now held by: nobody)",
+          "refused: <ws>/switched-tree no longer holds refs/heads/topic on its own\n  held now by:\n    nobody\nnext: rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -1523,7 +1610,7 @@ describe("retire-branch.mts worktree gates", () => {
         stderr: holdsWork(
           "<ws>/entered-tree",
           [
-            "a live process has its cwd inside the worktree while the gates ran: pid <pid> (sleep) cwd <ws>/entered-tree",
+            "a live process has its cwd inside the worktree while the gates ran: pid <pid> sleep, cwd <ws>/entered-tree",
           ],
           " while the gates ran",
         ),
@@ -1551,8 +1638,8 @@ describe("retire-branch.mts worktree gates", () => {
       expect({
         status: result.status,
         stdout: normalize(result.stdout, ws, numbered).replace(
-          /\((sh|bash|zsh|dash)\)/,
-          "(<shell>)",
+          /pid <pid> (sh|bash|zsh|dash),/,
+          "pid <pid> <shell>,",
         ),
         stderr: normalize(result.stderr, ws, numbered),
         branch: await tip(repo, "topic"),
@@ -1561,11 +1648,11 @@ describe("retire-branch.mts worktree gates", () => {
       }).toEqual({
         status: EXIT_OK,
         stdout: lines(
-          "[anchor] --repo-root is inside the worktree being removed; the removal and the steps after it run from <ws>/parentshell",
+          "anchor    --repo-root is inside the tree being removed, the removal and later steps run from <ws>/parentshell",
           FETCH,
           BRANCH,
           LANDED,
-          "[worktree] your own shell is inside this worktree (pid <pid> (<shell>) cwd <ws>/parentshell-tree); cd out afterwards",
+          "worktree  your own shell is inside this worktree, pid <pid> <shell>, cwd <ws>/parentshell-tree, cd out afterwards",
           clean("<ws>/parentshell-tree"),
           HELD,
           removed("<ws>/parentshell-tree"),
@@ -1605,7 +1692,7 @@ describe("retire-branch.mts worktree gates", () => {
         status: EXIT_REFUSED,
         stdout: lines(FETCH, BRANCH, LANDED, clean("<ws>/committed-tree"), HELD),
         stderr:
-          "REFUSED: <ws>/committed-tree committed while the gates ran (refs/heads/topic is now at <sha3>, verified at <sha2>)",
+          "refused: <ws>/committed-tree committed while the gates ran\n  refs/heads/topic is now at <sha3>, verified at <sha2>\nnext: rerun",
         branch: "moved",
         tree: "present",
       });
@@ -1628,7 +1715,7 @@ describe("retire-branch.mts worktree gates", () => {
         stdout: lines(FETCH, BRANCH, LANDED, clean("<ws>/latework-tree"), HELD),
         stderr: holdsWork(
           "<ws>/latework-tree",
-          ["1 uncommitted change(s): ?? unsaved.txt"],
+          ["1 uncommitted change:", "  ?? unsaved.txt"],
           " while the gates ran",
         ),
         branch: "unchanged",
@@ -1678,7 +1765,7 @@ describe("retire-branch.mts worktree gates", () => {
           status: EXIT_REFUSED,
           stdout: row.stdout(`<ws>/${name}-tree`),
           stderr:
-            "REFUSED: refs/heads/topic moved to <sha1> while the final checks ran (verified at <sha2>)",
+            "refused: refs/heads/topic moved to <sha1> while the final checks ran\n  verified at <sha2>\nnext: rerun",
           branch: "moved",
           tree: "present",
         });

@@ -12,9 +12,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { PRUNE_POINTER } from "../../../skills/worktree-hygiene/scripts/retire/read.mts";
 import { park } from "../../helpers/scratch-repo";
 import {
+  block,
   buildRepo,
   clean,
   commitOnBranch,
@@ -30,12 +30,14 @@ import {
   gitShim,
   gitStatus,
   HELD_BY_LOCAL,
-  help,
   holds,
   holdsWork,
   lines,
+  listIgnored,
   type Outcome,
   onPath,
+  PRUNE_LINES,
+  PRUNE_NEXT_LINE,
   probeBroken,
   REAL_GIT,
   reachable,
@@ -50,6 +52,7 @@ import {
   spawnText,
   topicInTree,
   UNANCHORED,
+  USAGE_FORMS,
   wouldRemove,
   writerAt,
 } from "./harness";
@@ -110,7 +113,7 @@ describe("retire-branch.mts --worktree form", () => {
     expect(await retire(ws, { repo, tree }, args)).toEqual({
       status: EXIT_REFUSED,
       stdout: lines(holds("<ws>/wtdirty-tree"), reachable("refs/heads/topic")),
-      stderr: holdsWork("<ws>/wtdirty-tree", ["1 uncommitted change(s): ?? scratch.txt"]),
+      stderr: holdsWork("<ws>/wtdirty-tree", ["1 uncommitted change:", "  ?? scratch.txt"]),
       branch: "unchanged",
       tree: "present",
     });
@@ -135,8 +138,8 @@ describe("retire-branch.mts --worktree form", () => {
           status: EXIT_REFUSED,
           stdout: detachedAt("<ws>/wtdetached-tree"),
           stderr: holdsWork("<ws>/wtdetached-tree", [
-            UNANCHORED,
-            "a live process has its cwd inside the worktree: pid <pid> (cat) cwd <ws>/wtdetached-tree",
+            ...UNANCHORED,
+            "a live process has its cwd inside the worktree: pid <pid> cat, cwd <ws>/wtdetached-tree",
           ]),
           branch: "unchanged",
           tree: "present",
@@ -194,17 +197,17 @@ describe("retire-branch.mts --worktree form", () => {
         inside: {
           status: EXIT_REFUSED,
           stdout: lines(
-            "[anchor] --repo-root is inside the worktree being removed; the removal and the steps after it run from <ws>/wtlocalref",
+            "anchor    --repo-root is inside the tree being removed, the removal and later steps run from <ws>/wtlocalref",
             detachedAt("<ws>/wtlocalref-tree"),
           ),
-          stderr: holdsWork("<ws>/wtlocalref-tree", [UNANCHORED, HELD_BY_LOCAL]),
+          stderr: holdsWork("<ws>/wtlocalref-tree", [...UNANCHORED, ...HELD_BY_LOCAL]),
           branch: "unchanged",
           tree: "present",
         },
         ownHead: {
           status: EXIT_REFUSED,
           stdout: detachedAt("<ws>/wtlocalref-tree"),
-          stderr: holdsWork("<ws>/wtlocalref-tree", [UNANCHORED, HELD_BY_LOCAL]),
+          stderr: holdsWork("<ws>/wtlocalref-tree", [...UNANCHORED, ...HELD_BY_LOCAL]),
           branch: "unchanged",
           tree: "present",
         },
@@ -227,11 +230,11 @@ describe("retire-branch.mts --worktree form", () => {
         stdout: lines(
           holds("<ws>/wtnested-tree"),
           reachable("refs/heads/topic"),
-          "[worktree] 1 ignored entry(ies) will be destroyed with the tree, a nested repository counting once (list them with: " +
-            "git -C '<ws>/wtnested-tree' -c core.ignoreCase=false -c core.fsmonitor=false status --porcelain -uall --ignore-submodules=none --ignored)",
+          "worktree  1 ignored entry will be destroyed with the tree, a nested repository counting once",
+          listIgnored("<ws>/wtnested-tree"),
         ),
         stderr: holdsWork("<ws>/wtnested-tree", [
-          "another worktree lies inside this tree: <ws>/wtnested-tree/child (remove it first)",
+          "another worktree lies inside this tree, <ws>/wtnested-tree/child, remove it first",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -262,11 +265,11 @@ describe("retire-branch.mts --worktree form", () => {
         cleanTree: true,
         status: EXIT_REFUSED,
         stdout: lines(
-          "[worktree] <ws>/wtsequencer-tree holds refs/heads/other at <sha1>; the branch stays",
+          "worktree  <ws>/wtsequencer-tree holds refs/heads/other at <sha1>, the branch stays",
           reachable("refs/heads/other"),
         ),
         stderr: holdsWork("<ws>/wtsequencer-tree", [
-          "an operation is in progress (sequencer present)",
+          "an operation is in progress, sequencer is present",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -309,7 +312,7 @@ describe("retire-branch.mts --worktree form", () => {
         escaped: {
           status: EXIT_BROKEN,
           stdout: lines(
-            "[worktree] <ws>/wt\nline-tree holds refs/heads/topic at <sha1>; the branch stays",
+            "worktree  <ws>/wt\nline-tree holds refs/heads/topic at <sha1>, the branch stays",
             reachable(anchors),
           ),
           stderr: probeBroken(
@@ -337,7 +340,7 @@ describe("retire-branch.mts --worktree form", () => {
       await git(repo, "tag", "keep", await rev(tree, "HEAD"));
       const elsewhere = await rev(repo, "main");
       // The HEAD re-read is the first rev-parse of HEAD the worktree form makes; the only
-      // anchor moves there, after [head] printed and before the anchor re-read.
+      // anchor moves there, after head      printed and before the anchor re-read.
       const env = gitShim(
         ws,
         "wttagmove",
@@ -348,7 +351,7 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_REFUSED,
         stdout: lines(detachedAt("<ws>/wttagmove-tree"), reachable("refs/tags/keep")),
         stderr:
-          "REFUSED: no direct ref reaches HEAD <sha1> any more; the removal would delete its only reference",
+          "refused: no direct ref reaches HEAD <sha1> any more\n  the removal would delete its only reference\nnext: put a branch or tag on it, then rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -370,7 +373,7 @@ describe("retire-branch.mts --worktree form", () => {
           reachable("refs/heads/main, refs/heads/topic, refs/remotes/origin/main"),
         ),
         stderr: holdsWork("<ws>/wtholder-tree", [
-          "refs/worktree/hold holds <sha2>, which no branch, tag, or remote-tracking ref reaches; the ref dies with the tree",
+          "refs/worktree/hold holds <sha2>, which no branch, tag, or remote-tracking ref reaches\n  the ref dies with the tree",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -393,7 +396,9 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wthidden-tree"), reachable("refs/heads/topic")),
         stderr: holdsWork("<ws>/wthidden-tree", [
-          "2 change(s) hidden from status: base.txt (assume-unchanged, edited); t.txt (skip-worktree, edited)",
+          "2 changes hidden from status:",
+          "  base.txt, assume-unchanged, edited",
+          "  t.txt, skip-worktree, edited",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -415,8 +420,12 @@ describe("retire-branch.mts --worktree form", () => {
       expect(await retire(ws, { repo, tree }, args)).toEqual({
         status: EXIT_BROKEN,
         stdout: "",
-        stderr:
-          "BROKEN: git worktree list printed a worktree that is not valid UTF-8 (<ws>/wtbytes-tree/child\uFFFD); this process cannot name it, so nothing is judged",
+        stderr: block(
+          "broken",
+          "git worktree list printed a worktree that is not valid UTF-8",
+          ["<ws>/wtbytes-tree/child\uFFFD", "this process cannot name it, so nothing is judged"],
+          "fix what is named, then rerun",
+        ),
         branch: "unchanged",
         tree: "present",
       });
@@ -437,7 +446,7 @@ describe("retire-branch.mts --worktree form", () => {
           status: EXIT_BROKEN,
           stdout: lines(holds("<ws>/wtsealed-tree"), reachable("refs/heads/topic")),
           stderr:
-            "BROKEN: git -c core.ignoreCase=false -c core.fsmonitor=false status --porcelain -uall --ignore-submodules=none warned, so its reading is incomplete: warning: could not open directory 'sealed/': Permission denied",
+            "broken: git status warned, so its reading is incomplete\n  warning: could not open directory 'sealed/': Permission denied\nnext: fix what is named, then rerun",
           branch: "unchanged",
           tree: "present",
         });
@@ -458,7 +467,7 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_BROKEN,
         stdout: detachedAt("<ws>/wtbrokentag-tree"),
         stderr:
-          "BROKEN: git for-each-ref --contains=<sha1> --format=%(if)%(symref)%(then)%(else)%(refname) %(objectname)%(end) refs/heads/ refs/tags/ refs/remotes/ warned, so its reading is incomplete: warning: ignoring broken ref refs/tags/keep",
+          "broken: git for-each-ref warned, so its reading is incomplete\n  warning: ignoring broken ref refs/tags/keep\nnext: fix what is named, then rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -475,7 +484,8 @@ describe("retire-branch.mts --worktree form", () => {
       expect(await retire(ws, { repo, tree }, args, { env })).toEqual({
         status: EXIT_BROKEN,
         stdout: lines(holds("<ws>/wtpsempty-tree"), reachable("refs/heads/topic")),
-        stderr: "BROKEN: ps -A listed no processes: the ancestry of this run is unknown",
+        stderr:
+          "broken: ps -A listed no processes\n  the ancestry of this run is unknown\nnext: fix what is named, then rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -489,7 +499,7 @@ describe("retire-branch.mts --worktree form", () => {
     expect(await retire(ws, { repo, tree }, args, { env })).toEqual({
       status: EXIT_BROKEN,
       stdout: lines(holds("<ws>/wtps-tree"), reachable("refs/heads/topic")),
-      stderr: "BROKEN: ps -A exited 1: shim: ps failed",
+      stderr: "broken: ps -A exited 1\n  shim: ps failed\nnext: fix what is named, then rerun",
       branch: "unchanged",
       tree: "present",
     });
@@ -514,7 +524,7 @@ describe("retire-branch.mts --worktree form", () => {
       expect({ status: outcome.status, stderr: outcome.stderr, tree: outcome.tree }).toEqual({
         status: EXIT_REFUSED,
         stderr: holdsWork(`<ws>/wt${row.marker.toLowerCase()}-tree`, [
-          `an operation is in progress (${row.marker} present)`,
+          `an operation is in progress, ${row.marker} is present`,
         ]),
         tree: "present",
       });
@@ -541,7 +551,7 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wtheadmove-tree"), reachable("refs/heads/topic")),
         stderr:
-          "REFUSED: <ws>/wtheadmove-tree committed while the checks ran (HEAD is now at <sha2>, judged at <sha1>)",
+          "refused: <ws>/wtheadmove-tree committed while the checks ran\n  HEAD is now at <sha2>, judged at <sha1>\nnext: rerun",
         branch: "moved",
         tree: "present",
       });
@@ -561,7 +571,8 @@ describe("retire-branch.mts --worktree form", () => {
       expect(await retire(ws, { repo, tree }, args, { env })).toEqual({
         status: EXIT_BROKEN,
         stdout: lines(holds("<ws>/wtheadlost-tree"), reachable("refs/heads/topic")),
-        stderr: "BROKEN: the HEAD of <ws>/wtheadlost-tree could not be re-read before the removal",
+        stderr:
+          "broken: the HEAD of <ws>/wtheadlost-tree could not be re-read before the removal\n  HEAD is a dangling symbolic ref to refs/heads/topic\nnext: fix what is named, then rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -577,13 +588,24 @@ describe("retire-branch.mts --worktree form", () => {
     {
       id: "the tree remains",
       action: () => "exit 0",
-      stderr: (tree) => `BROKEN: git worktree remove reported success but ${tree} still exists`,
+      stderr: (tree) =>
+        block(
+          "broken",
+          `git worktree remove reported success but ${tree} still exists`,
+          [],
+          "fix what is named, then rerun",
+        ),
     },
     {
       id: "the registration remains",
       action: (tree) => `rm -rf "${tree}"; exit 0`,
       stderr: (tree) =>
-        `BROKEN: git worktree remove reported success but ${tree} is still registered`,
+        block(
+          "broken",
+          `git worktree remove reported success but ${tree} is still registered`,
+          [],
+          "fix what is named, then rerun",
+        ),
     },
   ];
   for (const row of falseRemovals) {
@@ -611,9 +633,16 @@ describe("retire-branch.mts --worktree form", () => {
       expect(await retire(ws, { repo, tree }, args)).toEqual({
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wtprunable-tree"), reachable("refs/heads/topic")),
-        stderr: holdsWork("<ws>/wtprunable-tree", [
-          `the registration is prunable (gitdir file points to non-existent location); nothing here can be measured; ${PRUNE_POINTER}`,
-        ]),
+        stderr: block(
+          "refused",
+          "the worktree <ws>/wtprunable-tree cannot be measured",
+          [
+            "the registration is prunable, gitdir file points to non-existent location",
+            "nothing here can be measured",
+            ...PRUNE_LINES,
+          ],
+          PRUNE_NEXT_LINE,
+        ),
         branch: "unchanged",
         tree: "present",
       });
@@ -637,7 +666,7 @@ describe("retire-branch.mts --worktree form", () => {
         expect(await retire(ws, { repo, tree: join(ws, "after", "wtsymreg-tree") }, args)).toEqual({
           status: EXIT_REFUSED,
           stdout: lines(
-            "[worktree] <ws>/before/wtsymreg-tree holds refs/heads/topic at <sha1>; the branch stays",
+            "worktree  <ws>/before/wtsymreg-tree holds refs/heads/topic at <sha1>, the branch stays",
             reachable("refs/heads/main, refs/heads/topic, refs/remotes/origin/main"),
           ),
           stderr: holdsWork("<ws>/before/wtsymreg-tree", [writerAt("<ws>/after/wtsymreg-tree")]),
@@ -668,9 +697,12 @@ describe("retire-branch.mts --worktree form", () => {
           reachable("refs/heads/main, refs/heads/topic, refs/remotes/origin/main"),
         ),
         stderr: holdsWork("<ws>/wtnamespaces-tree", [
-          "refs/bisect/hold holds <sha2>, which no branch, tag, or remote-tracking ref reaches; the ref dies with the tree",
-          "refs/rewritten/hold holds <sha2>, which no branch, tag, or remote-tracking ref reaches; the ref dies with the tree",
-          "refs/worktree/blobref holds a blob (<sha3>), not a commit; the ref dies with the tree",
+          "refs/bisect/hold holds <sha2>, which no branch, tag, or remote-tracking ref reaches",
+          "  the ref dies with the tree",
+          "refs/rewritten/hold holds <sha2>, which no branch, tag, or remote-tracking ref reaches",
+          "  the ref dies with the tree",
+          "refs/worktree/blobref holds a blob <sha3>, not a commit",
+          "  the ref dies with the tree",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -703,7 +735,7 @@ describe("retire-branch.mts --worktree form", () => {
         stderr: holdsWork(
           "<ws>/wtholdermove-tree",
           [
-            "refs/worktree/hold holds <sha2>, which no branch, tag, or remote-tracking ref reaches; the ref dies with the tree",
+            "refs/worktree/hold holds <sha2>, which no branch, tag, or remote-tracking ref reaches\n  the ref dies with the tree",
           ],
           " while the final checks ran",
         ),
@@ -730,7 +762,7 @@ describe("retire-branch.mts --worktree form", () => {
         stdout: lines(
           detachedAt("<ws>/wttagrename-tree"),
           reachable("refs/tags/old"),
-          "[head] <sha1> is now reachable from refs/tags/new (was refs/tags/old)",
+          "head      <sha1> is now reachable from refs/tags/new, it was reachable from refs/tags/old",
           clean("<ws>/wttagrename-tree"),
           removed("<ws>/wttagrename-tree"),
           removedTree("<ws>/wttagrename-tree", "refs/tags/new"),
@@ -767,7 +799,7 @@ describe("retire-branch.mts --worktree form", () => {
             status: EXIT_BROKEN,
             stdout: "",
             stderr:
-              "BROKEN: the registration child cannot be read (EACCES); git worktree list omits it silently",
+              "broken: the registration child cannot be read, EACCES\n  git worktree list omits it silently\nnext: fix what is named, then rerun",
             branch: "unchanged",
             tree: "present",
           });
@@ -795,7 +827,7 @@ describe("retire-branch.mts --worktree form", () => {
             reachable("refs/heads/main, refs/heads/topic, refs/remotes/origin/main"),
           ),
           stderr:
-            "BROKEN: <ws>/wtsealedrefs/.git/worktrees/wtsealedrefs-tree/refs/worktree cannot be read (EACCES); the private refs of <ws>/wtsealedrefs-tree are unknown",
+            "broken: <ws>/wtsealedrefs/.git/worktrees/wtsealedrefs-tree/refs/worktree cannot be read, EACCES\n  the private refs of <ws>/wtsealedrefs-tree are unknown\nnext: fix what is named, then rerun",
           branch: "unchanged",
           tree: "present",
         });
@@ -817,7 +849,7 @@ describe("retire-branch.mts --worktree form", () => {
       await git(tree, "submodule", "deinit", "-q", "-f", "sub");
       const deinitialized = await retire(ws, { repo, tree }, args);
       const STORE =
-        "the tree's git dir holds a submodule store (modules/); git refuses to remove a tree holding one";
+        "the tree's git dir holds a submodule store at modules/, which git refuses to remove with the tree";
       const refusing = (reasons: string[]): Outcome => ({
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wtsubmodule-tree"), reachable("refs/heads/topic")),
@@ -828,7 +860,7 @@ describe("retire-branch.mts --worktree form", () => {
       expect({ checkedOut, deinitialized }).toEqual({
         checkedOut: refusing([
           STORE,
-          "a submodule is checked out at sub; git refuses to remove a tree holding one",
+          "a submodule is checked out at sub, which git refuses to remove with the tree",
         ]),
         deinitialized: refusing([STORE]),
       });
@@ -883,14 +915,13 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wthiddenmore-tree"), reachable("refs/heads/topic")),
         stderr: holdsWork("<ws>/wthiddenmore-tree", [
-          [
-            "6 change(s) hidden from status: a\tb.txt (skip-worktree, edited)",
-            "bad\uFFFD.txt (skip-worktree, its name is not valid UTF-8, so it cannot be compared)",
-            "base.txt (skip-worktree, no longer a regular file)",
-            "exe.txt (assume-unchanged, mode changed)",
-            "gone.txt (assume-unchanged, deleted)",
-            "mode.txt (assume-unchanged, mode changed)",
-          ].join("; "),
+          "6 changes hidden from status:",
+          "  a\tb.txt, skip-worktree, edited",
+          "  bad\uFFFD.txt, skip-worktree, its name is not valid UTF-8, so it cannot be compared",
+          "  base.txt, skip-worktree, no longer a regular file",
+          "  exe.txt, assume-unchanged, mode changed",
+          "  gone.txt, assume-unchanged, deleted",
+          "  mode.txt, assume-unchanged, mode changed",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -923,11 +954,11 @@ describe("retire-branch.mts --worktree form", () => {
         cleanTree: true,
         status: EXIT_REFUSED,
         stdout: lines(
-          "[worktree] <ws>/wtgitlink-tree holds refs/heads/other at <sha1>; the branch stays",
+          "worktree  <ws>/wtgitlink-tree holds refs/heads/other at <sha1>, the branch stays",
           reachable("refs/heads/main, refs/heads/other"),
         ),
         stderr: holdsWork("<ws>/wtgitlink-tree", [
-          "the submodule directory sub is not initialized yet holds 1 file(s), which status never looks at",
+          "the submodule directory sub is not initialized yet holds 1 file, which status never looks at",
           "the submodule path sub2 now holds a file, not a directory, which status never looks at",
           "the submodule at sub\uFFFD has a name that is not valid UTF-8, so it cannot be inspected",
         ]),
@@ -958,7 +989,8 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wtfilter-tree"), reachable("refs/heads/topic")),
         stderr: holdsWork("<ws>/wtfilter-tree", [
-          "1 change(s) hidden from status: f (skip-worktree, edited)",
+          "1 change hidden from status:",
+          "  f, skip-worktree, edited",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -1009,7 +1041,7 @@ describe("retire-branch.mts --worktree form", () => {
           status: EXIT_BROKEN,
           stdout: detachedAt("<ws>/wtsealedtags-tree"),
           stderr:
-            "BROKEN: <ws>/wtsealedtags/.git/refs/tags cannot be read (EACCES); the refs are unknown",
+            "broken: <ws>/wtsealedtags/.git/refs/tags cannot be read, EACCES\n  the refs are unknown\nnext: fix what is named, then rerun",
           branch: "unchanged",
           tree: "present",
         });
@@ -1031,7 +1063,7 @@ describe("retire-branch.mts --worktree form", () => {
           status: EXIT_BROKEN,
           stdout: lines(holds("<ws>/wtsealedfile-tree"), reachable("refs/heads/topic")),
           stderr:
-            "BROKEN: <ws>/wtsealedfile-tree/t.txt cannot be read (EACCES); its hidden-edit check needs its bytes",
+            "broken: <ws>/wtsealedfile-tree/t.txt cannot be read, EACCES\n  its hidden-edit check needs its bytes\nnext: fix what is named, then rerun",
           branch: "unchanged",
           tree: "present",
         });
@@ -1052,7 +1084,7 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_BROKEN,
         stdout: lines(holds("<ws>/wtstale-tree"), reachable("refs/heads/topic")),
         stderr:
-          "BROKEN: <ws>/wtstale-tree answers for <ws>/wtstale-tree/.git, not for its own registration <ws>/wtstale/.git/worktrees/wtstale-tree; what stands there is not this tree, so nothing measured there is",
+          "broken: <ws>/wtstale-tree answers for <ws>/wtstale-tree/.git, not for its own registration <ws>/wtstale/.git/worktrees/wtstale-tree\n  what stands there is not this tree, so nothing measured there is\nnext: fix what is named, then rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -1092,11 +1124,11 @@ describe("retire-branch.mts --worktree form", () => {
     expect(await retire(ws, { repo, tree: repo, branch: "main" }, args)).toEqual({
       status: EXIT_REFUSED,
       stdout: lines(
-        "[worktree] <ws>/wtmain holds refs/heads/main at <sha1>; the branch stays",
+        "worktree  <ws>/wtmain holds refs/heads/main at <sha1>, the branch stays",
         reachable("refs/heads/main, refs/heads/topic, refs/remotes/origin/main"),
       ),
       stderr: holdsWork("<ws>/wtmain", [
-        "<ws>/wtmain is the MAIN worktree, which cannot be removed",
+        "<ws>/wtmain is the main worktree, which cannot be removed",
       ]),
       branch: "unchanged",
       tree: "present",
@@ -1118,10 +1150,14 @@ describe("retire-branch.mts --worktree form", () => {
       const listed = (await git(repo, "worktree", "list", "--porcelain"))
         .split("\n")
         .filter((line) => line.startsWith("worktree "))
-        .map((line) => line.slice("worktree ".length).replace(ws, "<ws>"))
-        .join(", ");
+        .map((line) => line.slice("worktree ".length).replace(ws, "<ws>"));
       const unregistered = (path: string): string =>
-        `REFUSED: ${path} is not a registered worktree of <ws>/wtnone; git worktree list names: ${listed}`;
+        block(
+          "refused",
+          `${path} is not a registered worktree of <ws>/wtnone`,
+          ["git worktree list names:", ...listed.map((name) => `  ${name}`)],
+          "pass one of them",
+        );
       expect({
         missing: await run(join(ws, "nowhere")),
         // `..` is never collapsed before the OS sees it: through a missing directory it names nothing.
@@ -1164,14 +1200,24 @@ describe("retire-branch.mts --worktree form", () => {
         gone: {
           status: EXIT_BROKEN,
           stdout: "",
-          stderr: `BROKEN: <ws>/wtnone/.worktrees/gone does not resolve to an existing directory (ENOENT); ${PRUNE_POINTER}`,
+          stderr: block(
+            "broken",
+            "<ws>/wtnone/.worktrees/gone does not resolve to an existing directory, ENOENT",
+            PRUNE_LINES,
+            PRUNE_NEXT_LINE,
+          ),
           branch: "unchanged",
           tree: "none",
         },
         relative: {
           status: EXIT_BROKEN,
           stdout: "",
-          stderr: `BROKEN: wtnone/.worktrees/gone does not resolve to an existing directory (ENOENT); ${PRUNE_POINTER}`,
+          stderr: block(
+            "broken",
+            "wtnone/.worktrees/gone does not resolve to an existing directory, ENOENT",
+            PRUNE_LINES,
+            PRUNE_NEXT_LINE,
+          ),
           branch: "unchanged",
           tree: "none",
         },
@@ -1179,7 +1225,7 @@ describe("retire-branch.mts --worktree form", () => {
           status: EXIT_BROKEN,
           stdout: "",
           stderr:
-            "BROKEN: <ws>/wtnone-unborn has an unborn HEAD (refs/heads/empty holds no commit yet); the gates have nothing to judge",
+            "broken: <ws>/wtnone-unborn has an unborn HEAD, refs/heads/empty holds no commit yet\n  the gates have nothing to judge\nnext: fix what is named, then rerun",
           branch: "unchanged",
           tree: "none",
         },
@@ -1208,7 +1254,7 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_BROKEN,
         stdout: lines(holds("<ws>/wtredirect-tree"), reachable("refs/heads/topic")),
         stderr:
-          "BROKEN: <ws>/wtredirect-tree reads the working tree <ws>/wtredirect (core.worktree redirects it), so nothing measured there is this tree",
+          "broken: <ws>/wtredirect-tree reads the working tree <ws>/wtredirect, core.worktree redirects it\n  nothing measured there is this tree\nnext: fix what is named, then rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -1236,7 +1282,7 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_BROKEN,
         stdout: lines(holds("<ws>/wtswap-tree"), reachable("refs/heads/topic")),
         stderr:
-          "BROKEN: <ws>/wtswap-tree answers for <ws>/wtswap/.git/worktrees/wtswap-other, not for its own registration <ws>/wtswap/.git/worktrees/wtswap-tree; what stands there is not this tree, so nothing measured there is",
+          "broken: <ws>/wtswap-tree answers for <ws>/wtswap/.git/worktrees/wtswap-other, not for its own registration <ws>/wtswap/.git/worktrees/wtswap-tree\n  what stands there is not this tree, so nothing measured there is\nnext: fix what is named, then rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -1265,9 +1311,9 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_REFUSED,
         stdout: detachedAt("<ws>/wtreftable-tree"),
         stderr: holdsWork("<ws>/wtreftable-tree", [
-          "an operation is in progress (CHERRY_PICK_HEAD present)",
-          UNANCHORED,
-          "refs/worktree/hold holds <sha1>, which no branch, tag, or remote-tracking ref reaches; the ref dies with the tree",
+          "an operation is in progress, CHERRY_PICK_HEAD is present",
+          ...UNANCHORED,
+          "refs/worktree/hold holds <sha1>, which no branch, tag, or remote-tracking ref reaches\n  the ref dies with the tree",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -1302,7 +1348,7 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wtstore-tree"), reachable("refs/heads/topic")),
         stderr: holdsWork("<ws>/wtstore-tree", [
-          "the tree's git dir holds a submodule store (modules/); git refuses to remove a tree holding one",
+          "the tree's git dir holds a submodule store at modules/, which git refuses to remove with the tree",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -1323,7 +1369,7 @@ describe("retire-branch.mts --worktree form", () => {
         folded: "",
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wtcase-tree"), reachable("refs/heads/topic")),
-        stderr: holdsWork("<ws>/wtcase-tree", ["1 uncommitted change(s): ?? T.txt"]),
+        stderr: holdsWork("<ws>/wtcase-tree", ["1 uncommitted change:", "  ?? T.txt"]),
         branch: "unchanged",
         tree: "present",
       });
@@ -1352,7 +1398,7 @@ describe("retire-branch.mts --worktree form", () => {
         sealed: {
           status: EXIT_BROKEN,
           stderr:
-            "BROKEN: git show-ref --exists MERGE_HEAD in <ws>/wtmarker-tree failed (exit 1): error: failed to look up reference: Permission denied",
+            "broken: git show-ref --exists MERGE_HEAD in <ws>/wtmarker-tree exited 1\n  error: failed to look up reference: Permission denied\nnext: fix what is named, then rerun",
         },
         sameName: {
           status: EXIT_OK,
@@ -1392,7 +1438,7 @@ describe("retire-branch.mts --worktree form", () => {
           status: EXIT_BROKEN,
           stdout: detachedAt("<ws>/wtclaim-tree"),
           stderr:
-            "BROKEN: <ws>/wtclaim/.git/worktrees/wtclaim-tree/refs/worktree cannot be read (EACCES); the private refs of <ws>/wtclaim-tree are unknown",
+            "broken: <ws>/wtclaim/.git/worktrees/wtclaim-tree/refs/worktree cannot be read, EACCES\n  the private refs of <ws>/wtclaim-tree are unknown\nnext: fix what is named, then rerun",
           branch: "unchanged",
           tree: "present",
         });
@@ -1502,11 +1548,12 @@ describe("retire-branch.mts --worktree form", () => {
           stdout: lines(
             holds(`<ws>/${name}-tree`),
             reachable("refs/heads/topic"),
-            `[worktree] 1 ignored entry(ies) will be destroyed with the tree, a nested repository counting once (list them with: ` +
-              `git -C '<ws>/${name}-tree' -c core.ignoreCase=false -c core.fsmonitor=false status --porcelain -uall --ignore-submodules=none --ignored)`,
+            "worktree  1 ignored entry will be destroyed with the tree, a nested repository counting once",
+            listIgnored(`<ws>/${name}-tree`),
           ),
           stderr: holdsWork(`<ws>/${name}-tree`, [
-            "1 change(s) hidden from status: dir/file.txt (skip-worktree, its parent is no longer a directory)",
+            "1 change hidden from status:",
+            "  dir/file.txt, skip-worktree, its parent is no longer a directory",
           ]),
           branch: "unchanged",
           tree: "present",
@@ -1524,7 +1571,7 @@ describe("retire-branch.mts --worktree form", () => {
       writeFileSync(join(tree, "T.txt"), "ignored, beside the tracked t.txt\n");
       const outcome = await retire(ws, { repo, tree }, ["--repo-root", repo, "--worktree", tree]);
       // The printed hint, run as printed: it must list the file the count counted.
-      const hint = /list them with: (.*)\)$/m.exec(outcome.stdout)?.[1] ?? "";
+      const hint = /list them with: (.*)$/m.exec(outcome.stdout)?.[1] ?? "";
       const listed = await spawnText(["sh", "-c", hint.replaceAll("<ws>", ws)], {
         timeoutMs: 30_000,
       });
@@ -1533,8 +1580,8 @@ describe("retire-branch.mts --worktree form", () => {
         stdout: lines(
           holds("<ws>/wthint-tree"),
           reachable("refs/heads/topic"),
-          "[worktree] 1 ignored entry(ies) will be destroyed with the tree, " +
-            "a nested repository counting once (list them with: git -C '<ws>/wthint-tree' -c core.ignoreCase=false -c core.fsmonitor=false status --porcelain -uall --ignore-submodules=none --ignored)",
+          "worktree  1 ignored entry will be destroyed with the tree, a nested repository counting once",
+          listIgnored("<ws>/wthint-tree"),
           clean("<ws>/wthint-tree"),
           wouldRemove("<ws>/wthint-tree"),
           rehearsedTree("<ws>/wthint-tree"),
@@ -1568,7 +1615,7 @@ describe("retire-branch.mts --worktree form", () => {
         exact: "",
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wtnegation-tree"), reachable("refs/heads/topic")),
-        stderr: holdsWork("<ws>/wtnegation-tree", ["1 uncommitted change(s): ?? IMPORTANT.txt"]),
+        stderr: holdsWork("<ws>/wtnegation-tree", ["1 uncommitted change:", "  ?? IMPORTANT.txt"]),
         branch: "unchanged",
         tree: "present",
       });
@@ -1627,7 +1674,7 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wtlinkroot-tree"), reachable("refs/heads/topic")),
         stderr: holdsWork("<ws>/wtlinkroot-tree", [
-          "the registered path is a symbolic link; git worktree remove would empty its target and leave the link, so put the directory back in its place first",
+          "the registered path is a symbolic link\n  git worktree remove would empty its target and leave the link\n  put the directory back in its place first",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -1662,7 +1709,7 @@ describe("retire-branch.mts --worktree form", () => {
         relative: pointer.startsWith(".."),
         status: outcome.status,
         refused: outcome.stderr.includes(
-          "the registered path is a symbolic link; git worktree remove would empty its target and leave the link, so put the directory back in its place first",
+          "the registered path is a symbolic link\n    git worktree remove would empty its target and leave the link\n    put the directory back in its place first",
         ),
         branch: outcome.branch,
         kept: existsSync(join(real, "t.txt")),
@@ -1699,7 +1746,7 @@ describe("retire-branch.mts --worktree form", () => {
           reachable("refs/heads/main, refs/heads/topic, refs/remotes/origin/main"),
         ),
         stderr: holdsWork("<ws>/wtorighead-tree", [
-          "SAVED_HEAD holds <sha2>, which no branch, tag, or remote-tracking ref reaches; the ref dies with the tree",
+          "SAVED_HEAD holds <sha2>, which no branch, tag, or remote-tracking ref reaches\n  the ref dies with the tree",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -1762,9 +1809,9 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wtnotes-tree"), reachable("refs/heads/topic")),
         stderr: holdsWork("<ws>/wtnotes-tree", [
-          "an operation is in progress (NOTES_MERGE_WORKTREE present)",
-          "an operation is in progress (NOTES_MERGE_PARTIAL present)",
-          "an operation is in progress (NOTES_MERGE_REF present)",
+          "an operation is in progress, NOTES_MERGE_WORKTREE is present",
+          "an operation is in progress, NOTES_MERGE_PARTIAL is present",
+          "an operation is in progress, NOTES_MERGE_REF is present",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -1798,7 +1845,12 @@ describe("retire-branch.mts --worktree form", () => {
           expect(await retire(ws, { repo, tree }, args)).toEqual({
             status: EXIT_BROKEN,
             stdout: lines(holds("<ws>/wtsealedroot-tree"), reachable("refs/heads/topic")),
-            stderr: `BROKEN: ${dir.replace(repo, "<ws>/wtsealedroot")} cannot be read (EACCES); the private refs of <ws>/wtsealedroot-tree are unknown`,
+            stderr: block(
+              "broken",
+              `${dir.replace(repo, "<ws>/wtsealedroot")} cannot be read, EACCES`,
+              ["the private refs of <ws>/wtsealedroot-tree are unknown"],
+              "fix what is named, then rerun",
+            ),
             branch: "unchanged",
             tree: "present",
           });
@@ -1827,7 +1879,7 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_BROKEN,
         stdout: "",
         stderr:
-          "BROKEN: <ws>/chosen resolves to a path that is not valid UTF-8; this process cannot name it, so nothing is judged",
+          "broken: <ws>/chosen resolves to a path that is not valid UTF-8\n  this process cannot name it, so nothing is judged\nnext: fix what is named, then rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -1858,12 +1910,16 @@ describe("retire-branch.mts --worktree form", () => {
         sealed: { status: sealed.status, stderr: sealed.stderr },
       }).toEqual({
         readable: holdsWork("<ws>/wtrawdir-tree", [
-          "refs/worktree/\uFFFD/hold holds <sha2>, which no branch, tag, or remote-tracking ref reaches; the ref dies with the tree",
+          "refs/worktree/\uFFFD/hold holds <sha2>, which no branch, tag, or remote-tracking ref reaches\n  the ref dies with the tree",
         ]),
         sealed: {
           status: EXIT_BROKEN,
-          stderr:
-            "BROKEN: <ws>/wtrawdir/.git/worktrees/wtrawdir-tree/refs/worktree/\uFFFD cannot be read (EACCES); the private refs of <ws>/wtrawdir-tree are unknown",
+          stderr: block(
+            "broken",
+            "<ws>/wtrawdir/.git/worktrees/wtrawdir-tree/refs/worktree/\uFFFD cannot be read, EACCES",
+            ["the private refs of <ws>/wtrawdir-tree are unknown"],
+            "fix what is named, then rerun",
+          ),
         },
       });
     },
@@ -1894,8 +1950,12 @@ describe("retire-branch.mts --worktree form", () => {
         draft: true,
         status: EXIT_BROKEN,
         stdout: lines(holds("<ws>/wtrawtop-tree\uFFFD"), reachable("refs/heads/topic")),
-        stderr:
-          "BROKEN: git rev-parse --path-format=absolute --show-toplevel printed a path that is not valid UTF-8 (<ws>/wtrawtop-tree\uFFFD); this process cannot name it, so nothing is judged",
+        stderr: block(
+          "broken",
+          "git rev-parse printed a path that is not valid UTF-8",
+          ["<ws>/wtrawtop-tree\uFFFD", "this process cannot name it, so nothing is judged"],
+          "fix what is named, then rerun",
+        ),
         branch: "unchanged",
         tree: "present",
       });
@@ -1952,7 +2012,7 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_BROKEN,
         stdout: lines(holds("<ws>/wtlinkrefs-tree"), reachable("refs/heads/topic")),
         stderr:
-          "BROKEN: <ws>/wtlinkrefs/.git/worktrees/wtlinkrefs-tree/refs/worktree cannot be read (EACCES); the private refs of <ws>/wtlinkrefs-tree are unknown",
+          "broken: <ws>/wtlinkrefs/.git/worktrees/wtlinkrefs-tree/refs/worktree cannot be read, EACCES\n  the private refs of <ws>/wtlinkrefs-tree are unknown\nnext: fix what is named, then rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -1981,11 +2041,12 @@ describe("retire-branch.mts --worktree form", () => {
         assumed: {
           status: EXIT_REFUSED,
           stdout: lines(
-            "[worktree] <ws>/wtgitlinkgone-tree holds refs/heads/other at <sha1>; the branch stays",
-            "[head] <sha1> is reachable from refs/heads/main, refs/heads/other",
+            "worktree  <ws>/wtgitlinkgone-tree holds refs/heads/other at <sha1>, the branch stays",
+            "head      <sha1> is reachable from refs/heads/main, refs/heads/other",
           ),
           stderr: holdsWork("<ws>/wtgitlinkgone-tree", [
-            "1 change(s) hidden from status: sub (assume-unchanged, deleted)",
+            "1 change hidden from status:",
+            "  sub, assume-unchanged, deleted",
           ]),
           branch: "unchanged",
           tree: "present",
@@ -1993,11 +2054,11 @@ describe("retire-branch.mts --worktree form", () => {
         sparse: {
           status: EXIT_OK,
           stdout: lines(
-            "[worktree] <ws>/wtgitlinkgone-tree holds refs/heads/other at <sha1>; the branch stays",
-            "[head] <sha1> is reachable from refs/heads/main, refs/heads/other",
+            "worktree  <ws>/wtgitlinkgone-tree holds refs/heads/other at <sha1>, the branch stays",
+            "head      <sha1> is reachable from refs/heads/main, refs/heads/other",
             clean("<ws>/wtgitlinkgone-tree"),
             removed("<ws>/wtgitlinkgone-tree"),
-            "REMOVED: <ws>/wtgitlinkgone-tree; its HEAD <sha1> stays reachable from refs/heads/main, refs/heads/other",
+            "ok: removed <ws>/wtgitlinkgone-tree, its HEAD <sha1> stays reachable from refs/heads/main, refs/heads/other",
           ),
           stderr: "",
           branch: "unchanged",
@@ -2033,7 +2094,7 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_BROKEN,
         stdout: "",
         stderr:
-          "BROKEN: <ws>/wtsealedparent-parent/tree cannot be resolved (EACCES); whether it exists is unknown, so nothing is judged and nothing should be pruned",
+          "broken: <ws>/wtsealedparent-parent/tree cannot be resolved, EACCES\n  whether it exists is unknown, so nothing is judged and nothing should be pruned\nnext: fix what is named, then rerun",
         branch: "unchanged",
         tree: "none",
         kept: true,
@@ -2059,10 +2120,10 @@ describe("retire-branch.mts --worktree form", () => {
         native: "",
         status: EXIT_REFUSED,
         stdout: lines(
-          "[worktree] <ws>/wtsubignored-tree holds refs/heads/other at <sha1>; the branch stays",
-          "[head] <sha1> is reachable from refs/heads/main, refs/heads/other",
+          "worktree  <ws>/wtsubignored-tree holds refs/heads/other at <sha1>, the branch stays",
+          "head      <sha1> is reachable from refs/heads/main, refs/heads/other",
         ),
-        stderr: holdsWork("<ws>/wtsubignored-tree", ["1 uncommitted change(s):  D sub"]),
+        stderr: holdsWork("<ws>/wtsubignored-tree", ["1 uncommitted change:", "   D sub"]),
         branch: "unchanged",
         tree: "present",
       });
@@ -2097,7 +2158,8 @@ describe("retire-branch.mts --worktree form", () => {
           status: EXIT_REFUSED,
           stdout: lines(holds("<ws>/wtfoldignored-tree"), reachable("refs/heads/topic")),
           stderr: holdsWork("<ws>/wtfoldignored-tree", [
-            "1 uncommitted change(s): ?? IMPORTANT.txt",
+            "1 uncommitted change:",
+            "  ?? IMPORTANT.txt",
           ]),
           branch: "unchanged",
           tree: "present",
@@ -2138,7 +2200,8 @@ describe("retire-branch.mts --worktree form", () => {
           status: EXIT_REFUSED,
           stdout: lines(holds("<ws>/wtrenamefield-tree"), reachable("refs/heads/topic")),
           stderr: holdsWork("<ws>/wtrenamefield-tree", [
-            '1 uncommitted change(s): R  "!! old.txt" -> new.txt',
+            "1 uncommitted change:",
+            '  R  "!! old.txt" -> new.txt',
           ]),
           branch: "unchanged",
           tree: "present",
@@ -2147,7 +2210,8 @@ describe("retire-branch.mts --worktree form", () => {
           status: EXIT_REFUSED,
           stdout: lines(holds("<ws>/wtquotedkept-tree"), reachable("refs/heads/topic")),
           stderr: holdsWork("<ws>/wtquotedkept-tree", [
-            '1 uncommitted change(s): ?? "IMPORTANT \\"1\\".txt"',
+            "1 uncommitted change:",
+            '  ?? "IMPORTANT \\"1\\".txt"',
           ]),
           branch: "unchanged",
           tree: "present",
@@ -2194,9 +2258,9 @@ describe("retire-branch.mts --worktree form", () => {
           status: EXIT_REFUSED,
           stdout: lines(holds("<ws>/wtnestedrepo-tree"), reachable("refs/heads/topic")),
           stderr: holdsWork("<ws>/wtnestedrepo-tree", [
-            "a repository is nested at dir (.git directory); its history and stashes die with the tree",
-            "a repository is nested at dir2 (.git file to a git directory elsewhere); the nested checkout is removed with the tree, and the pointer with it",
-            "a repository is nested at dir3 (.git link to a git directory elsewhere); the nested checkout is removed with the tree, and the pointer with it",
+            "a repository is nested at dir\n  its .git directory, with its history and stashes, dies with the tree",
+            "a repository is nested at dir2\n  its .git file points to a git directory elsewhere\n  the nested checkout and the pointer go with the tree",
+            "a repository is nested at dir3\n  its .git link points to a git directory elsewhere\n  the nested checkout and the pointer go with the tree",
           ]),
           branch: "unchanged",
           tree: "present",
@@ -2229,11 +2293,16 @@ describe("retire-branch.mts --worktree form", () => {
         chmodSync(join(tree, "sub"), 0o755);
       }
       const holdsOther =
-        "[worktree] <ws>/wtgitlinkunread-tree holds refs/heads/other at <sha1>; the branch stays";
+        "worktree  <ws>/wtgitlinkunread-tree holds refs/heads/other at <sha1>, the branch stays";
       const brokenRead = (code: string): Outcome => ({
         status: EXIT_BROKEN,
         stdout: lines(holdsOther, reachable("refs/heads/main, refs/heads/other")),
-        stderr: `BROKEN: <ws>/wtgitlinkunread-tree/sub/.git cannot be examined (${code}); whether a submodule is checked out at sub is unknown`,
+        stderr: block(
+          "broken",
+          `<ws>/wtgitlinkunread-tree/sub/.git cannot be examined, ${code}`,
+          ["whether a submodule is checked out at sub is unknown"],
+          "fix what is named, then rerun",
+        ),
         branch: "unchanged",
         tree: "present",
       });
@@ -2282,7 +2351,8 @@ describe("retire-branch.mts --worktree form", () => {
           status: EXIT_REFUSED,
           stdout: lines(holds("<ws>/wtcolonignored-tree"), reachable("refs/heads/topic")),
           stderr: holdsWork("<ws>/wtcolonignored-tree", [
-            "1 uncommitted change(s): ?? :IMPORTANT.txt",
+            "1 uncommitted change:",
+            "  ?? :IMPORTANT.txt",
           ]),
           branch: "unchanged",
           tree: "present",
@@ -2349,7 +2419,7 @@ describe("retire-branch.mts --worktree form", () => {
         native: "",
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wtfsmon-tree"), reachable("refs/heads/topic")),
-        stderr: holdsWork("<ws>/wtfsmon-tree", ["1 uncommitted change(s):  M t.txt"]),
+        stderr: holdsWork("<ws>/wtfsmon-tree", ["1 uncommitted change:", "   M t.txt"]),
         branch: "unchanged",
         tree: "present",
       });
@@ -2373,7 +2443,7 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_BROKEN,
         stdout: "",
         stderr:
-          "BROKEN: <ws>/wtrawroot-tree/root cannot be resolved to a physical path (not valid UTF-8); the commands after the removal would run there, so nothing is judged",
+          "broken: <ws>/wtrawroot-tree/root cannot be resolved to a physical path, not valid UTF-8\n  the commands after the removal would run there, so nothing is judged\nnext: fix what is named, then rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -2402,7 +2472,7 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_REFUSED,
         stdout: lines(holds("<ws>/wttagobject-tree"), reachable("refs/heads/topic")),
         stderr: holdsWork("<ws>/wttagobject-tree", [
-          "refs/worktree/note holds the annotated tag <sha2> (commit <sha1>), which no ref outside the tree points at; the tag object dies with the tree",
+          "refs/worktree/note holds the annotated tag <sha2> of commit <sha1>\n  no ref outside the tree points at the tag object, so it dies with the tree",
         ]),
         branch: "unchanged",
         tree: "present",
@@ -2437,7 +2507,7 @@ describe("retire-branch.mts --worktree form", () => {
         status: EXIT_BROKEN,
         stdout: lines(holds("<ws>/wteloop-tree"), reachable("refs/heads/topic")),
         stderr:
-          "BROKEN: <ws>/wteloop/.git/worktrees/wteloop-tree/BISECT_LOG cannot be examined (ELOOP); whether an operation is in progress is unknown",
+          "broken: <ws>/wteloop/.git/worktrees/wteloop-tree/BISECT_LOG cannot be examined, ELOOP\n  whether an operation is in progress is unknown\nnext: fix what is named, then rerun",
         branch: "unchanged",
         tree: "present",
       });
@@ -2470,9 +2540,15 @@ describe("retire-branch.mts --worktree form", () => {
         fromCwd: {
           status: EXIT_USAGE,
           stdout: "",
-          stderr:
-            "the current directory (the default --repo-root) holds U+FFFD, which also stands for bytes the runtime could not decode, " +
-            `so it is ambiguous; give a spelling without it (a directory through a symbolic link with a plain name)\n\n${await help()}`,
+          stderr: block(
+            "usage",
+            "the current directory as --repo-root holds U+FFFD",
+            [
+              "U+FFFD also stands for bytes the runtime could not decode, so the spelling is ambiguous",
+              ...USAGE_FORMS,
+            ],
+            "give a spelling without it, a directory through a symbolic link with a plain name",
+          ),
           branch: "unchanged",
           tree: "present",
         },

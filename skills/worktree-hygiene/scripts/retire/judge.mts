@@ -9,6 +9,7 @@ import {
   broken,
   COMMIT_ID,
   captureWorktree,
+  closing,
   type Exit,
   emit,
   exitWith,
@@ -23,8 +24,10 @@ import {
   mergeInto,
   NAME_ONLY_DIFF,
   operationFiles,
+  PRUNE_NEXT,
   type PrivateRef,
   physicalPath,
+  plural,
   type RefListing,
   type RemoteBranch,
   refsContaining,
@@ -33,6 +36,7 @@ import {
   short,
   splitBytes,
   stashesOnBranch,
+  sublist,
   tagObjectAnchors,
   unmeasurable,
   unterminated,
@@ -41,8 +45,15 @@ import {
 
 const EXIT_REFUSED = 1;
 
-export const refuse: Exit = (message) => exitWith(EXIT_REFUSED, `REFUSED: ${message}`);
-export const step = (label: string, message: string): void => emit(1, `[${label}] ${message}`);
+export const refuse: Exit = (fact, block = {}) =>
+  exitWith(
+    EXIT_REFUSED,
+    closing("refused", fact, { next: "settle what is named, then rerun", ...block }),
+  );
+
+// A step line: the gate's label in one column, then one fact.
+export const step = (label: string, message: string): void =>
+  emit(1, `${label.padEnd(9)} ${message}`);
 
 // --- the preservation gates ----------------------------------------------------
 
@@ -54,21 +65,36 @@ interface Proving {
   readonly reference: string;
 }
 
+// A landed proof carries the way out of a tip the mainline does not hold: the branch's is to
+// land it, a pre-rebase tip's is to look for what the rebase dropped.
+interface Landing extends Proving {
+  readonly next: string;
+}
+
 interface Pushing extends Proving {
   readonly at: RemoteBranch;
 }
 
-const showPaths = (paths: Buffer[]): string =>
-  paths
-    .slice(0, 10)
-    .map((path) => path.toString("utf-8"))
-    .join(", ");
+// The paths git named, one per line under the line that counts them.
+const pathLines = (paths: Buffer[]): string[] =>
+  sublist(paths.map((path) => path.toString("utf-8")));
+
+// The way out of a tree that holds work, for both forms.
+const HOLDS_WORK_NEXT = "clear what is listed, or keep the worktree";
+
+// The way out of a branch the mainline does not hold.
+export const UNLANDED_NEXT = "land the branch first, or remove its worktree alone with --worktree";
+
+// The way out of a pre-rebase tip the mainline does not hold.
+export const originalTipNext = (originalTip: string, branchTip: string): string =>
+  `run git range-diff ${short(originalTip)}...${short(branchTip)}, the rebase may have dropped work`;
 
 // Named arguments: the swapped order exits 0 on exactly the unlanded work the gates protect.
 function contained(root: string, args: { subject: string; reference: string }): boolean {
   const status = isContainedIn(root, args);
   if (status === 0) return true;
-  if (status !== 1) broken(`merge-base --is-ancestor exited ${status}: unanswered question`);
+  if (status !== 1)
+    broken(`merge-base --is-ancestor exited ${status}`, { detail: ["an unanswered question"] });
   return false;
 }
 
@@ -77,27 +103,34 @@ function contained(root: string, args: { subject: string; reference: string }): 
 // tip's own tree, which means the branch carries nothing the mainline lacks.
 // A two-endpoint diff against the tip is the wrong question: a later mainline
 // edit of a file the branch touched differs there while the branch is landed.
-export function requireLanded(check: Proving): string {
+export function requireLanded(check: Landing): string {
   const { root, label, subject, reference } = check;
   if (contained(root, { subject, reference }))
-    return `by ancestry: ${label} is contained in ${short(reference)}`;
+    return `by ancestry, ${label} is contained in ${short(reference)}`;
   // A shallow clone treats its grafted boundary as a root: this negative is not evidence.
   if (check.shallow)
-    broken(`${label} looks unlanded, but this is a SHALLOW repository: fetch --unshallow first`);
-  const notContained = `${label} (${short(subject)}) is NOT contained in the mainline tip (${short(reference)})`;
-  const couldNotRun = `${notContained}, and the merge check could not run:`;
+    broken(`${label} looks unlanded, but this is a shallow repository`, {
+      next: "run git fetch --unshallow, then rerun",
+    });
+  const notContained = `${label} at ${short(subject)} is not contained in the mainline tip ${short(reference)}`;
+  const couldNotRun = "the merge check could not run";
   const mainline = unterminated(
     gitOrBroken(root, ["rev-parse", "--verify", "--end-of-options", `${reference}^{tree}`]),
   );
   if (!COMMIT_ID.test(mainline))
-    broken(`${couldNotRun} rev-parse ${short(reference)}^{tree} printed ${mainline}`);
-  const merged = mergeInto(root, reference, subject, couldNotRun);
+    broken(notContained, {
+      detail: [couldNotRun, `rev-parse ${short(reference)}^{tree} printed ${mainline}`],
+    });
+  const merged = mergeInto(root, reference, subject, notContained);
   if (merged.kind === "conflict") {
     const where =
       merged.conflicted.length > 0
-        ? `on ${merged.conflicted.length} path(s): ${showPaths(merged.conflicted)}`
-        : "without a file-level path (a directory rename split)";
-    refuse(`${notContained}, and merging it there CONFLICTS ${where}`);
+        ? [
+            `merging it there conflicts on ${plural(merged.conflicted.length, "path")}`,
+            ...pathLines(merged.conflicted),
+          ]
+        : ["merging it there conflicts without a file-level path, a directory rename split"];
+    refuse(notContained, { detail: where, next: check.next });
   }
   if (merged.tree !== mainline) {
     const listing = git(root, [
@@ -109,17 +142,30 @@ export function requireLanded(check: Proving): string {
       "--",
     ]);
     if (listing.status !== 0)
-      broken(`${couldNotRun} git diff ${short(mainline)} ${short(merged.tree)}: ${listing.err}`);
+      broken(notContained, {
+        detail: [
+          couldNotRun,
+          `git diff ${short(mainline)} ${short(merged.tree)} failed`,
+          listing.err,
+        ],
+      });
     const changed = splitBytes(listing.out);
     if (changed.length === 0)
-      broken(
-        `${couldNotRun} the merged tree ${short(merged.tree)} differs from ${short(mainline)} on no listed path`,
-      );
-    refuse(
-      `${notContained}, and merging it there would still change ${changed.length} path(s): ${showPaths(changed)}`,
-    );
+      broken(notContained, {
+        detail: [
+          couldNotRun,
+          `the merged tree ${short(merged.tree)} differs from ${short(mainline)} on no listed path`,
+        ],
+      });
+    refuse(notContained, {
+      detail: [
+        `merging it there would still change ${plural(changed.length, "path")}`,
+        ...pathLines(changed),
+      ],
+      next: check.next,
+    });
   }
-  return `by three-way merge: ${label} merges into ${short(reference)} without changing its tree`;
+  return `by three-way merge, ${label} merges into ${short(reference)} without changing its tree`;
 }
 
 // Ancestry alone. The remote branch mirrors this one, so a tip it does not contain is
@@ -130,15 +176,20 @@ export function requirePushed(check: Pushing): string {
   const { root, label, subject, at, reference } = check;
   const name = `${at.remote}/${at.branch}`;
   if (contained(root, { subject, reference }))
-    return `${name} holds ${short(subject)}; the remote ref stays`;
+    return `${name} holds ${short(subject)}, the remote ref stays`;
   if (check.shallow)
-    broken(`${label} looks unpushed, but this is a SHALLOW repository: fetch --unshallow first`);
-  const count = unterminated(
-    gitOrBroken(root, ["rev-list", "--count", "--end-of-options", `${reference}..${subject}`]),
+    broken(`${label} looks unpushed, but this is a shallow repository`, {
+      next: "run git fetch --unshallow, then rerun",
+    });
+  const ahead = Number(
+    unterminated(
+      gitOrBroken(root, ["rev-list", "--count", "--end-of-options", `${reference}..${subject}`]),
+    ),
   );
-  return refuse(
-    `${label} (${short(subject)}) is NOT held by ${name} (${short(reference)}): ${count} commit(s) are not pushed there. Push them first.`,
-  );
+  return refuse(`${label} at ${short(subject)} is not held by ${name} at ${short(reference)}`, {
+    detail: [`${plural(ahead, "commit")} ${ahead === 1 ? "is" : "are"} not pushed there`],
+    next: ahead === 1 ? "push it first" : "push them first",
+  });
 }
 
 // --- the worktree gate ---------------------------------------------------------
@@ -162,7 +213,7 @@ export function containment(inner: string, outer: string): Containment {
 
 export function cleanVerdict(path: string, wantWriterCheck: boolean): string {
   if (wantWriterCheck) return `${path} is clean and idle`;
-  return `${path} is clean; idle is unproven (live-writer probe skipped)`;
+  return `${path} is clean, idle unproven with the live-writer probe skipped`;
 }
 
 // The branch under retirement, as the proofs receive it.
@@ -214,15 +265,17 @@ type Phase = "first" | "final";
 // force-pushed, while the gates ran recreates the stale-reference false-allow.
 export function reverify(gates: Gates): void {
   const { root, branch, shallow, branchTip, at, reference, proven } = gates;
-  const currentTip = fetchRemoteBranch(root, at);
+  const currentTip = fetchRemoteBranch(root, at, proven.kind);
   const name = `${at.remote}/${at.branch}`;
   if (currentTip === reference) {
-    step("recheck", `${name} did not move; the gates still hold`);
+    step("recheck", `${name} did not move, the gates still hold`);
     return;
   }
-  const moved = `${name} moved ${short(reference)} -> ${short(currentTip)} while the gates ran`;
-  step("recheck", moved);
-  const label = `${branch} (re-checked: ${moved})`;
+  step(
+    "recheck",
+    `${name} moved from ${short(reference)} to ${short(currentTip)} while the gates ran`,
+  );
+  const label = branch;
   if (proven.kind === "pushed") {
     step(
       "recheck",
@@ -232,18 +285,25 @@ export function reverify(gates: Gates): void {
   }
   step(
     "recheck",
-    requireLanded({ root, shallow, label, subject: branchTip, reference: currentTip }),
+    requireLanded({
+      root,
+      shallow,
+      label,
+      subject: branchTip,
+      reference: currentTip,
+      next: UNLANDED_NEXT,
+    }),
   );
   if (proven.originalTip === null) return;
-  const original = `the pre-rebase tip (re-checked: ${moved})`;
   step(
     "recheck",
     requireLanded({
       root,
       shallow,
-      label: original,
+      label: "the pre-rebase tip",
       subject: proven.originalTip,
       reference: currentTip,
+      next: originalTipNext(proven.originalTip, branchTip),
     }),
   );
 }
@@ -252,8 +312,11 @@ function requireSoleHolder(root: string, holder: Worktree, pin: BranchPin, late:
   const holders = listWorktrees(root).filter((tree) => holdsBranch(tree, pin.ref));
   const held = holders[0];
   if (holders.length !== 1 || held === undefined || held.path !== holder.path) {
-    const now = holders.map((tree) => tree.path).join(", ") || "nobody";
-    refuse(`${holder.path} no longer holds ${pin.ref} on its own (now held by: ${now})`);
+    const now = holders.length > 0 ? sublist(holders.map((tree) => tree.path)) : ["  nobody"];
+    refuse(`${holder.path} no longer holds ${pin.ref} on its own`, {
+      detail: ["held now by:", ...now],
+      next: "rerun",
+    });
   }
   // The removal is authorized for a checkout of the branch at the verified tip and
   // nothing else: a tree holding it through an operation record alone has another
@@ -261,14 +324,16 @@ function requireSoleHolder(root: string, holder: Worktree, pin: BranchPin, late:
   if (held.branch !== pin.ref) {
     const headNow = held.branch ?? "detached";
     const records = operationFiles(held.adminDir).join(", ") || "its record";
-    refuse(
-      `${holder.path} holds ${pin.ref} through an operation in progress (${records}) while its HEAD is ${headNow}; finish or abort the operation first`,
-    );
+    refuse(`${holder.path} holds ${pin.ref} through an operation in progress`, {
+      detail: [`the operation: ${records}`, `its HEAD is ${headNow}`],
+      next: "finish or abort the operation, then rerun",
+    });
   }
   if (held.head !== null && held.head !== pin.tip) {
-    refuse(
-      `${holder.path} committed${late} (${pin.ref} is now at ${short(held.head)}, verified at ${short(pin.tip)})`,
-    );
+    refuse(`${holder.path} committed${late}`, {
+      detail: [`${pin.ref} is now at ${short(held.head)}, verified at ${short(pin.tip)}`],
+      next: "rerun",
+    });
   }
   return held;
 }
@@ -278,8 +343,8 @@ function requireSoleHolder(root: string, holder: Worktree, pin: BranchPin, late:
 function mainWorktreeRefusal(tree: Worktree, pin: Pin): string[] {
   if (!tree.isMain) return [];
   if (pin.kind === "branch")
-    return [`${pin.ref} is checked out in the MAIN worktree; switch it to another branch first`];
-  return [`${tree.path} is the MAIN worktree, which cannot be removed`];
+    return [`${pin.ref} is checked out in the main worktree, switch it to another branch first`];
+  return [`${tree.path} is the main worktree, which cannot be removed`];
 }
 
 // What each form alone can lose. Deleting the branch orphans a stash that belongs
@@ -294,7 +359,9 @@ function formRefusals(root: string, survivor: string, pin: Pin): string[] {
   // Read now, from the survivor: the opening read preceded the writer probe.
   if (refsContaining(survivor, pin.sha).length > 0) return [];
   return [
-    `no branch, tag, or remote-tracking ref outside this tree reaches HEAD ${short(pin.sha)}; the removal would delete its only reference. Put a branch or tag on it first.`,
+    `no branch, tag, or remote-tracking ref outside this tree reaches HEAD ${short(pin.sha)}`,
+    "  the removal would delete its only reference",
+    "  put a branch or tag on it first",
   ];
 }
 
@@ -309,9 +376,9 @@ function listingRefusals(root: string, held: Worktree): string[] {
   const refusals: string[] = [];
   const holding = physicalPath(held.path);
   if (holding.kind === "unresolved")
-    broken(
-      `${held.path} cannot be resolved (${holding.reason}), so nothing can be judged against it`,
-    );
+    broken(`${held.path} cannot be resolved, ${holding.reason}`, {
+      detail: ["nothing can be judged against it"],
+    });
   for (const tree of listWorktrees(root)) {
     if (tree.path === held.path) {
       if (tree.locked !== null) refusals.push(`the worktree is locked: ${tree.locked}`);
@@ -319,11 +386,11 @@ function listingRefusals(root: string, held: Worktree): string[] {
     }
     const where = containment(tree.path, held.path);
     if (where.kind === "within")
-      refusals.push(`another worktree lies inside this tree: ${tree.path} (remove it first)`);
+      refusals.push(`another worktree lies inside this tree, ${tree.path}, remove it first`);
     if (where.kind === "unresolved" && where.reason !== "ENOENT" && where.reason !== "ENOTDIR")
-      broken(
-        `the registered worktree ${tree.path} cannot be resolved (${where.reason}), so it cannot be judged against ${held.path}`,
-      );
+      broken(`the registered worktree ${tree.path} cannot be resolved, ${where.reason}`, {
+        detail: [`it cannot be judged against ${held.path}`],
+      });
   }
   return refusals;
 }
@@ -348,14 +415,15 @@ function privateRefRefusals(
 ): { refusals: string[]; keepers: Keeper[] } {
   const refusals: string[] = [];
   const keepers: Keeper[] = [];
-  const nobody = except === null ? "" : " (the retiring branch does not count)";
+  const nobody = except === null ? [] : ["  the retiring branch aside"];
   for (const ref of refs) {
     if (ref.type === "tag") {
       // The annotation is the tag object: only a ref pointing at that object keeps it.
       const at = tagObjectAnchors(survivor, ref.sha);
       if (at.length === 0)
         refusals.push(
-          `${ref.name} holds the annotated tag ${short(ref.sha)} (${ref.peeled?.type ?? "unknown"} ${short(ref.peeled?.sha ?? "")}), which no ref outside the tree points at; the tag object dies with the tree`,
+          `${ref.name} holds the annotated tag ${short(ref.sha)} of ${ref.peeled?.type ?? "unknown"} ${short(ref.peeled?.sha ?? "")}`,
+          "  no ref outside the tree points at the tag object, so it dies with the tree",
         );
       const keeps = `the tag object ${short(ref.sha)} of ${ref.name}`;
       keepers.push(...at.map((anchor) => ({ anchor, keeps })));
@@ -363,16 +431,19 @@ function privateRefRefusals(
     }
     if (ref.type !== "commit") {
       refusals.push(
-        `${ref.name} holds a ${ref.type} (${short(ref.sha)}), not a commit; the ref dies with the tree`,
+        `${ref.name} holds a ${ref.type} ${short(ref.sha)}, not a commit`,
+        "  the ref dies with the tree",
       );
       continue;
     }
     const reaching = refsContaining(survivor, ref.sha, except);
     if (reaching.length === 0)
       refusals.push(
-        `${ref.name} holds ${short(ref.sha)}, which no branch, tag, or remote-tracking ref reaches${nobody}; the ref dies with the tree`,
+        `${ref.name} holds ${short(ref.sha)}, which no branch, tag, or remote-tracking ref reaches`,
+        ...nobody,
+        "  the ref dies with the tree",
       );
-    const keeps = `${ref.name} (${short(ref.sha)})`;
+    const keeps = `${ref.name} at ${short(ref.sha)}`;
     keepers.push(...reaching.map((anchor) => ({ anchor, keeps })));
   }
   return { refusals, keepers };
@@ -388,7 +459,7 @@ function writerRefusals(holder: Worktree, phase: Phase, late: string): string[] 
     if (phase === "first")
       step(
         "worktree",
-        `your own shell is inside this worktree (${writer.description}); cd out afterwards`,
+        `your own shell is inside this worktree, ${writer.description}, cd out afterwards`,
       );
   }
   return refusals;
@@ -401,16 +472,20 @@ function requireAnchoredHead(removal: Removal, sha: string): Anchor[] {
   const { survivor, tree } = removal;
   const headNow = resolveRef(tree.path, "HEAD");
   if (headNow.kind !== "resolved")
-    broken(`the HEAD of ${tree.path} could not be re-read before the removal`);
+    broken(`the HEAD of ${tree.path} could not be re-read before the removal`, {
+      detail: [headNow.kind === "broken" ? headNow.reason : "HEAD is gone"],
+    });
   if (headNow.sha !== sha)
-    refuse(
-      `${tree.path} committed while the checks ran (HEAD is now at ${short(headNow.sha)}, judged at ${short(sha)})`,
-    );
+    refuse(`${tree.path} committed while the checks ran`, {
+      detail: [`HEAD is now at ${short(headNow.sha)}, judged at ${short(sha)}`],
+      next: "rerun",
+    });
   const anchors = refsContaining(survivor, sha);
   if (anchors.length === 0)
-    refuse(
-      `no direct ref reaches HEAD ${short(sha)} any more; the removal would delete its only reference`,
-    );
+    refuse(`no direct ref reaches HEAD ${short(sha)} any more`, {
+      detail: ["the removal would delete its only reference"],
+      next: "put a branch or tag on it, then rerun",
+    });
   return anchors;
 }
 
@@ -434,20 +509,30 @@ function requireClosingListing(
 ): void {
   if (closing.head === null) broken(`the closing listing of ${tree.path} did not report HEAD`);
   if (pin.kind === "head" && closing.head.sha !== pin.sha)
-    refuse(
-      `${tree.path} committed while the final checks ran (HEAD is now at ${short(closing.head.sha)}, judged at ${short(pin.sha)})`,
-    );
+    refuse(`${tree.path} committed while the final checks ran`, {
+      detail: [`HEAD is now at ${short(closing.head.sha)}, judged at ${short(pin.sha)}`],
+      next: "rerun",
+    });
   if (pin.kind === "branch" && (closing.head.symref !== pin.ref || closing.head.sha !== pin.tip))
-    refuse(
-      `${tree.path} no longer has ${pin.ref} checked out at the verified ${short(pin.tip)} while the final checks ran (HEAD is now ${closing.head.symref || "detached"} at ${short(closing.head.sha)})`,
-    );
+    refuse(`${tree.path} no longer has ${pin.ref} checked out at the verified ${short(pin.tip)}`, {
+      detail: [
+        "it changed while the final checks ran",
+        `HEAD is now ${closing.head.symref || "detached"} at ${short(closing.head.sha)}`,
+      ],
+      next: "rerun",
+    });
   if (!sameListing(judged, closing.privateRefs))
-    refuse(`the private refs of ${tree.path} changed while the final checks ran`);
+    refuse(`the private refs of ${tree.path} changed while the final checks ran`, {
+      next: "rerun",
+    });
   for (const { anchor, keeps } of keepers) {
     const now = closing.direct.get(anchor.name);
     if (now === anchor.sha) continue;
     const fate = now === undefined ? "vanished" : `moved to ${short(now)}`;
-    refuse(`${anchor.name} ${fate} while the final checks ran; ${keeps} was reachable from it`);
+    refuse(`${anchor.name} ${fate} while the final checks ran`, {
+      detail: [`${keeps} was reachable from it`],
+      next: "rerun",
+    });
   }
 }
 
@@ -457,11 +542,15 @@ function requireUnmoved(removal: Removal, late: string): string[] {
   const keepers: Keeper[] = [];
   if (pin.kind === "branch") {
     const tipNow = resolveRef(root, pin.ref);
-    if (tipNow.kind !== "resolved") broken(`${pin.ref} could not be re-read before the removal`);
+    if (tipNow.kind !== "resolved")
+      broken(`${pin.ref} could not be re-read before the removal`, {
+        detail: [tipNow.kind === "broken" ? tipNow.reason : "the ref is gone"],
+      });
     if (tipNow.sha !== pin.tip)
-      refuse(
-        `${pin.ref} moved to ${short(tipNow.sha)} while the final checks ran (verified at ${short(pin.tip)})`,
-      );
+      refuse(`${pin.ref} moved to ${short(tipNow.sha)} while the final checks ran`, {
+        detail: [`verified at ${short(pin.tip)}`],
+        next: "rerun",
+      });
     // The holder again, late: the probes above are several subprocesses, and the tree
     // can detach and commit between the first listing and here.
     requireSoleHolder(root, tree, pin, late);
@@ -472,9 +561,10 @@ function requireUnmoved(removal: Removal, late: string): string[] {
   }
   const except = pin.kind === "branch" ? pin.ref : null;
   const holdsWork = (reasons: string[]): never =>
-    refuse(
-      `the worktree ${tree.path} holds work while the final checks ran:\n  - ${reasons.join("\n  - ")}`,
-    );
+    refuse(`the worktree ${tree.path} holds work while the final checks ran`, {
+      detail: reasons,
+      next: HOLDS_WORK_NEXT,
+    });
   // The private refs, then their anchors (several reads from the survivor).
   const judged = listRefs(tree);
   const privately = privateRefRefusals(survivor, judged.privateRefs, except);
@@ -506,7 +596,7 @@ function measuredRefusals(
   // below follows it, so a write made while it runs is read, not raced.
   const writers = wantWriterCheck ? writerRefusals(held, phase, late) : [];
   if (!wantWriterCheck && phase === "first")
-    step("worktree", "live-writer probe SKIPPED (--no-writer-check): no evidence either way");
+    step("worktree", "live-writer probe skipped by --no-writer-check, no evidence either way");
   const capture = captureWorktree(held);
   const refusals = [
     ...capture.refusals,
@@ -528,18 +618,29 @@ export function judgeWorktree(removal: Removal, phase: Phase): string[] {
   const late = phase === "final" ? " while the gates ran" : "";
   const held = pin.kind === "branch" ? requireSoleHolder(root, tree, pin, late) : tree;
   const holdsWork = (reasons: string[]): never =>
-    refuse(`the worktree ${held.path} holds work${late}:\n  - ${reasons.join("\n  - ")}`);
+    refuse(`the worktree ${held.path} holds work${late}`, {
+      detail: reasons,
+      next: HOLDS_WORK_NEXT,
+    });
   const gone = unmeasurable(held);
-  if (gone !== null) holdsWork([gone, ...formRefusals(root, removal.survivor, pin)]);
+  if (gone !== null)
+    refuse(`the worktree ${held.path} cannot be measured${late}`, {
+      detail: [...gone, ...formRefusals(root, removal.survivor, pin)],
+      next: PRUNE_NEXT,
+    });
   const { refusals, ignoredCount } = measuredRefusals(removal, held, phase, late);
   if (ignoredCount > 0) {
-    // Quoted for a POSIX shell by git itself: the hint is pasted.
+    // Quoted for a POSIX shell by git itself: the hint is pasted, and it is the read this run made,
+    // configuration pairs included, so a shorter command cannot list another set. One line, past
+    // the width other lines keep, like a quoted git message.
     const quoted = gitOrBroken(root, ["rev-parse", "--sq-quote", held.path]).trim();
     const list = `git -C ${quoted} ${STATUS.join(" ")} --ignored`;
+    const entries = ignoredCount === 1 ? "1 ignored entry" : `${ignoredCount} ignored entries`;
     step(
       "worktree",
-      `${ignoredCount} ignored entry(ies) will be destroyed with the tree, a nested repository counting once (list them with: ${list})`,
+      `${entries} will be destroyed with the tree, a nested repository counting once`,
     );
+    step("worktree", `list them with: ${list}`);
   }
   if (refusals.length > 0) holdsWork(refusals);
   return requireUnmoved(removal, late);

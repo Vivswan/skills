@@ -26,7 +26,7 @@ export const EXIT_REFUSED = 1;
 export const EXIT_USAGE = 2;
 export const EXIT_BROKEN = 3;
 
-/** The command's own --help, read once: a usage error ends with whatever the script prints there. */
+/** The command's own --help, read once. */
 let helpText: Promise<string> | undefined;
 export function help(): Promise<string> {
   helpText ??= spawnText([process.execPath, SCRIPT, "--help"], { timeoutMs: 30_000 }).then((run) =>
@@ -210,18 +210,17 @@ export interface Outcome {
 }
 
 // Placeholders let a whole transcript be pinned: the workspace path (as given and
-// as git canonicalises it), process ids, and commit ids numbered by first
-// appearance, so one commit reads the same at both widths and swaps are visible.
+// as git canonicalises it), process ids, and seven-hex commit ids numbered by first
+// appearance, so swaps are visible and a longer id stays in the transcript as a fault.
 export function normalize(text: string, ws: string, numbered = new Map<string, string>()): string {
   return text
     .replaceAll(realpathSync(ws), "<ws>")
     .replaceAll(ws, "<ws>")
     .replace(/\bpid \d+\b/g, "pid <pid>")
     .replace(/refs\/retire-branch\/\d+\//g, "refs/retire-branch/<pid>/")
-    .replace(/\b[0-9a-f]{12}(?:[0-9a-f]{28})?\b/g, (hex) => {
-      const key = hex.slice(0, 12);
-      const name = numbered.get(key) ?? `<sha${numbered.size + 1}>`;
-      numbered.set(key, name);
+    .replace(/\b[0-9a-f]{7}\b/g, (hex) => {
+      const name = numbered.get(hex) ?? `<sha${numbered.size + 1}>`;
+      numbered.set(hex, name);
       return name;
     })
     .trimEnd();
@@ -267,46 +266,112 @@ export async function retire(
 // Placeholders name commits by first appearance: <sha1> the fetched mainline, <sha2> the branch tip.
 
 export const lines = (...text: string[]): string => text.join("\n");
-export const FETCH = "[fetch] origin/main -> <sha1> (the remote-tracking ref was already current)";
-export const FETCH_STALE =
-  "[fetch] origin/main -> <sha1> (the pre-fetch origin/main was STALE at <sha2>)";
-export const BRANCH = "[branch] refs/heads/topic is at <sha2>";
-export const LANDED = "[landed] by ancestry: topic is contained in <sha1>";
-export const NO_TREE = "[worktree] no worktree holds refs/heads/topic";
-export const HELD = "[recheck] origin/main did not move; the gates still hold";
-export const MOVED = "[recheck] origin/main moved <sha1> -> <sha3> while the gates ran";
-export const RECHECKED =
-  "topic (re-checked: origin/main moved <sha1> -> <sha3> while the gates ran)";
-export const DELETED = "[delete] deleted refs/heads/topic (was <sha2>)";
-export const RETIRED = "LANDED: topic retired at <sha2>";
-export const SKIPPED =
-  "[worktree] live-writer probe SKIPPED (--no-writer-check): no evidence either way";
+/** A step line as the script prints it: the gate's label in one column, then one fact. */
+export const step = (label: string, fact: string): string => `${label.padEnd(9)} ${fact}`;
+/** A closing block: the verdict and fact, the detail indented, `next:` last when there is one. */
+export const block = (
+  verdict: string,
+  fact: string,
+  detail: string[] = [],
+  next?: string,
+): string =>
+  lines(
+    `${verdict}: ${fact}`,
+    ...detail.flatMap((item) => item.split("\n")).map((line) => `  ${line}`),
+    ...(next === undefined ? [] : [`next: ${next}`]),
+  );
+export const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
+export const FETCH = step(
+  "fetch",
+  "origin/main is at <sha1>, the remote-tracking ref was already current",
+);
+export const FETCH_STALE = step(
+  "fetch",
+  "origin/main is at <sha1>, the pre-fetch origin/main was stale at <sha2>",
+);
+export const BRANCH = step("branch", "refs/heads/topic is at <sha2>");
+export const LANDED = step("landed", "by ancestry, topic is contained in <sha1>");
+export const NO_TREE = step("worktree", "no worktree holds refs/heads/topic");
+export const HELD = step("recheck", "origin/main did not move, the gates still hold");
+export const MOVED = step("recheck", "origin/main moved from <sha1> to <sha3> while the gates ran");
+// After a move the re-check names the branch again; the moved line above it says why.
+export const RECHECKED = "topic";
+export const DELETED = step("delete", "deleted refs/heads/topic, it was at <sha2>");
+export const RETIRED = block("ok", "topic retired at <sha2>, it landed on origin/main");
+export const SKIPPED = step(
+  "worktree",
+  "live-writer probe skipped by --no-writer-check, no evidence either way",
+);
 export const ALLOW_NO_TREE = lines(FETCH, BRANCH, LANDED, NO_TREE, HELD, DELETED, RETIRED);
+export const UNLANDED_NEXT = "land the branch first, or remove its worktree alone with --worktree";
+export const USAGE_FORMS = [
+  "retire-branch.mts --branch <name> [options]",
+  "retire-branch.mts --branch <name> --pushed [options]",
+  "retire-branch.mts --worktree <path> [options]",
+];
+/** The hint under an ignored-entries count: the command that lists them. */
+export const listIgnored = (tree: string): string =>
+  step(
+    "worktree",
+    `list them with: git -C '${tree}' -c core.ignoreCase=false -c core.fsmonitor=false status --porcelain -uall --ignore-submodules=none --ignored`,
+  );
+export const HOLDS_WORK_NEXT = "clear what is listed, or keep the worktree";
 
 export const landedByMerge = (label = "topic"): string =>
-  `[landed] by three-way merge: ${label} merges into <sha1> without changing its tree`;
+  step("landed", `by three-way merge, ${label} merges into <sha1> without changing its tree`);
 export const notContained = (label = "topic", subject = "<sha2>", reference = "<sha1>"): string =>
-  `${label} (${subject}) is NOT contained in the mainline tip (${reference})`;
+  `${label} at ${subject} is not contained in the mainline tip ${reference}`;
 export const differs = (
   paths: string,
   label = "topic",
   subject = "<sha2>",
   reference = "<sha1>",
-): string =>
-  `REFUSED: ${notContained(label, subject, reference)}, and merging it there would still change ${paths.split(", ").length} path(s): ${paths}`;
-export const conflicts = (paths: string): string =>
-  `REFUSED: ${notContained()}, and merging it there CONFLICTS on ${paths.split(", ").length} path(s): ${paths}`;
-export const mergeCouldNotRun = `BROKEN: ${notContained()}, and the merge check could not run: git merge-tree --write-tree <sha1> <sha2>`;
-export const clean = (tree: string): string => `[worktree] ${tree} is clean and idle`;
+  next = UNLANDED_NEXT,
+): string => {
+  const list = paths.split(", ");
+  return block(
+    "refused",
+    notContained(label, subject, reference),
+    [
+      `merging it there would still change ${count(list.length, "path")}`,
+      ...list.map((p) => `  ${p}`),
+    ],
+    next,
+  );
+};
+export const conflicts = (paths: string): string => {
+  const list = paths.split(", ");
+  return block(
+    "refused",
+    notContained(),
+    [`merging it there conflicts on ${count(list.length, "path")}`, ...list.map((p) => `  ${p}`)],
+    UNLANDED_NEXT,
+  );
+};
+export const mergeCouldNotRun = `broken: ${notContained()}\n  the merge check could not run\n  git merge-tree --write-tree <sha1> <sha2>`;
+/** The prune pointer's lines, as the script prints them under a tree that is gone. */
+export const PRUNE_LINES = [
+  "a missing worktree is pruned, not removed",
+  "its steps are to enumerate the sweep, anchor the refs, and keep the registration",
+  "after those, anchor its objects and prune",
+  "a failed write-tree stops you, resolve what it reports first",
+];
+export const PRUNE_NEXT_LINE = "follow Pruning a stale entry in the skill's SKILL.md";
+export const clean = (tree: string): string => step("worktree", `${tree} is clean and idle`);
 export const cleanUnproven = (tree: string): string =>
-  `[worktree] ${tree} is clean; idle is unproven (live-writer probe skipped)`;
-export const removed = (tree: string): string => `[worktree] removed ${tree}`;
+  step("worktree", `${tree} is clean, idle unproven with the live-writer probe skipped`);
+export const removed = (tree: string): string => step("worktree", `removed ${tree}`);
 export const allowWithTree = (tree: string): string =>
   lines(FETCH, BRANCH, LANDED, clean(tree), HELD, removed(tree), DELETED, RETIRED);
 export const holdsWork = (tree: string, reasons: string[], late = ""): string =>
-  `REFUSED: the worktree ${tree} holds work${late}:\n  - ${reasons.join("\n  - ")}`;
+  block("refused", `the worktree ${tree} holds work${late}`, reasons, HOLDS_WORK_NEXT);
 export const probeBroken = (tree: string, why: string): string =>
-  `BROKEN: the live-writer probe on ${tree} could not run (${why}); re-run where lsof works, or pass --no-writer-check to proceed without this evidence`;
+  block(
+    "broken",
+    `the live-writer probe on ${tree} failed`,
+    [why],
+    "rerun where lsof works, or pass --no-writer-check to go on without this evidence",
+  );
 
 // --- fixtures ---------------------------------------------------------------
 
@@ -464,21 +529,31 @@ export function duringRefetch(
 // --- the --worktree form ------------------------------------------------------
 
 export const holds = (tree: string): string =>
-  `[worktree] ${tree} holds refs/heads/topic at <sha1>; the branch stays`;
-export const reachable = (refs: string): string => `[head] <sha1> is reachable from ${refs}`;
-export const wouldRemove = (tree: string): string =>
-  `[worktree] would remove ${tree} (add --execute)`;
+  step("worktree", `${tree} holds refs/heads/topic at <sha1>, the branch stays`);
+export const reachable = (refs: string): string => step("head", `<sha1> is reachable from ${refs}`);
+export const wouldRemove = (tree: string): string => step("worktree", `would remove ${tree}`);
 export const rehearsedTree = (tree: string): string =>
-  `REHEARSED: every gate passed for ${tree}; nothing was destroyed`;
+  block(
+    "ok",
+    `every gate passed for ${tree}, nothing was destroyed`,
+    [],
+    "add --execute to remove it",
+  );
 export const removedTree = (tree: string, refs: string): string =>
-  `REMOVED: ${tree}; its HEAD <sha1> stays reachable from ${refs}`;
-export const detachedAt = (tree: string): string => `[worktree] ${tree} is DETACHED at <sha1>`;
-export const UNANCHORED =
-  "no branch, tag, or remote-tracking ref outside this tree reaches HEAD <sha1>; the removal would delete its only reference. Put a branch or tag on it first.";
-export const HELD_BY_LOCAL =
-  "refs/worktree/local holds <sha1>, which no branch, tag, or remote-tracking ref reaches; the ref dies with the tree";
+  block("ok", `removed ${tree}, its HEAD <sha1> stays reachable from ${refs}`);
+export const detachedAt = (tree: string): string =>
+  step("worktree", `${tree} is detached at <sha1>`);
+export const UNANCHORED = [
+  "no branch, tag, or remote-tracking ref outside this tree reaches HEAD <sha1>",
+  "  the removal would delete its only reference",
+  "  put a branch or tag on it first",
+];
+export const HELD_BY_LOCAL = [
+  "refs/worktree/local holds <sha1>, which no branch, tag, or remote-tracking ref reaches",
+  "  the ref dies with the tree",
+];
 export const writerAt = (tree: string): string =>
-  `a live process has its cwd inside the worktree: pid <pid> (cat) cwd ${tree}`;
+  `a live process has its cwd inside the worktree: pid <pid> cat, cwd ${tree}`;
 
 /** A detached worktree named `<name>-tree` holding one commit reachable through its private HEAD alone. */
 export async function detachedWithWork(
