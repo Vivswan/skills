@@ -11,6 +11,7 @@ import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { ghRunner, loginOf, Stop, SystemFailure } from "./sweep/gh.mts";
+import { localIso, renderRepo, renderUpstream } from "./sweep/lines.mts";
 import { sweepRepo } from "./sweep/repo.mts";
 import {
   isIsoDate,
@@ -21,7 +22,6 @@ import {
   watermarkPath,
   writeWatermark,
 } from "./sweep/state.mts";
-import { localIso, renderRepo, renderUpstream } from "./sweep/table.mts";
 import { type Closing, closing, listed, plural } from "./sweep/text.mts";
 import { sweepUpstream } from "./sweep/upstream.mts";
 
