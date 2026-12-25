@@ -23,7 +23,16 @@ const USAGE = [
 const LABEL_WIDTH = 10;
 const PLAIN_SHELL_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/;
 const FIX_THEN_RERUN = "fix what that reports, then rerun";
-const CHECK_FLAGS = ["-o", "BatchMode=yes"];
+
+// Every ssh the bridge or a check opens; a shared master would hold the forwards past teardown.
+const CONNECTION_FLAGS = [
+  "-o",
+  "ControlPath=none",
+  "-o",
+  "BatchMode=yes",
+  "-o",
+  "ConnectTimeout=10", // bounds each handshake; ServerAliveInterval only covers an open session
+];
 
 type SessionRecord = {
   pid: number;
@@ -43,17 +52,11 @@ const args = parseArgs(process.argv.slice(2));
 const localSocket = requireSessionSocket();
 const ssh = [
   "ssh",
-  // With connection sharing in the user's ssh config the forwards would belong to a shared
-  // master that outlives this process, so teardown could not remove them.
-  "-o",
-  "ControlPath=none",
-  ...CHECK_FLAGS,
+  ...CONNECTION_FLAGS,
   "-o",
   "ExitOnForwardFailure=yes",
   "-o",
   "ServerAliveInterval=30",
-  "-o",
-  "ConnectTimeout=10", // bounds each handshake; ServerAliveInterval only covers an open session
   ...args.sshOptions,
 ];
 const sshCommand = [
@@ -70,7 +73,7 @@ let socketTaken: boolean;
 try {
   socketTaken = socketPresent(remoteSocket);
 } catch (error) {
-  exitWith("broken", { fact: `cannot read ${remoteSocket}`, detail: [String(error)] });
+  exitWith("broken", unreadableSocket(error));
 }
 if (socketTaken) {
   exitWith("refused", {
@@ -201,11 +204,7 @@ for path in (os.path.join(sessions, n) for n in names):
   if (result.exitCode !== 0) {
     exitWith("broken", {
       fact: `could not read the session registry on ${args.destination}, exit ${result.exitCode}`,
-      detail: [
-        ...warnings,
-        "to check ssh and python3 there:",
-        `  ${sshHint(CHECK_FLAGS, "python3 --version")}`,
-      ],
+      detail: [...warnings, "to check ssh and python3 there:", `  ${sshHint("python3 --version")}`],
       next: "fix what is reported above, then rerun",
     });
   }
@@ -339,7 +338,7 @@ async function localSocketBound(): Promise<boolean> {
   try {
     return socketPresent(remoteSocket);
   } catch (error) {
-    return shutdown({ fact: `cannot read ${remoteSocket}`, detail: [String(error)] }, 1);
+    return shutdown(unreadableSocket(error), 1);
   }
 }
 
@@ -466,16 +465,25 @@ function shellQuote(path: string): string {
   return `'${path.replace(/'/g, `'\\''`)}'`;
 }
 
-// A command the reader can paste into their own shell. The caller's ssh options ride along, so a
-// port or a key given after `--` reaches the diagnostic too. Each word is quoted where that shell
-// would split it, and the remote command whole, since ssh joins its words with spaces before the
-// remote shell parses them again. A check carries CHECK_FLAGS, the bridge's own non-interactive
-// setting, so it fails where the bridge failed.
-function sshHint(flags: string[], remoteCommand: string): string {
+// A command the reader can paste into their own shell. It opens the bridge's own connection, and
+// the caller's ssh options ride along, so a port or a key given after `--` reaches the diagnostic
+// too. Each word is quoted where that shell would split it, and the remote command whole, since
+// ssh joins its words with spaces before the remote shell parses them again.
+function sshHint(remoteCommand: string, flags: string[] = []): string {
   const own = [...args.sshOptions, args.destination].map(shellWord);
   const plain = remoteCommand.split(" ").every((word) => PLAIN_SHELL_WORD.test(word));
   const command = plain ? remoteCommand : `"${remoteCommand.replace(/(["$`\\])/g, "\\$1")}"`;
-  return ["ssh", ...flags, ...own, command].join(" ");
+  return ["ssh", ...flags, ...CONNECTION_FLAGS, ...own, command].join(" ");
+}
+
+// lstat failed on the remote socket's path: a parent directory the bridge may not search, or a
+// symlink loop. The error names which.
+function unreadableSocket(error: unknown): Verdict {
+  return {
+    fact: `cannot read ${remoteSocket}`,
+    detail: [String(error)],
+    next: "fix what the error names, then rerun",
+  };
 }
 
 function shellWord(word: string): string {
@@ -483,11 +491,11 @@ function shellWord(word: string): string {
 }
 
 function connectionCheck(label = "to check the connection:"): string[] {
-  return [label, `  ${sshHint(["-v", ...CHECK_FLAGS], "true")}`];
+  return [label, `  ${sshHint("true", ["-v"])}`];
 }
 
 function directoryListing(): string {
-  return sshHint([], `ls -ld ${shellWord(dirname(localSocket))}`);
+  return sshHint(`ls -ld ${shellWord(dirname(localSocket))}`);
 }
 
 function stderrLines(stderr: Buffer): string[] {
