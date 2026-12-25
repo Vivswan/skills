@@ -1,0 +1,29 @@
+{
+  "name": "upstream-sweep",
+  "description": "What changed upstream since we last looked: our fixes that landed in repositories we do not own, and new releases of what a repository pins and wraps, each judged for what it retires or unlocks here.",
+  "author": {
+    "name": "Vivswan Shah",
+    "email": "58091053+Vivswan@users.noreply.github.com",
+    "url": "https://vivswan.github.io/"
+  },
+  "homepage": "https://github.com/Vivswan/skills/tree/main/skills/upstream-sweep",
+  "repository": "https://github.com/Vivswan/skills",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "keywords": ["agent-skills", "upstream", "forks", "releases", "dependencies", "plugin-ready"],
+  "skills": "./",
+  "interface": {
+    "displayName": "Upstream Sweep",
+    "shortDescription": "What changed upstream, and what it retires or unlocks here.",
+    "longDescription": "Invoked by the user to learn what changed upstream since we last looked. The upstream command reads the account's pull requests and issues closed since the watermark in repositories it does not own, why each closed, where its fix ships, and where our own code names it, then every fork branch by branch. The repo command reads what a repository pins and wraps against the latest, and every upstream item a comment names. The script collects with controls; the agent judges each row: a breaking change to adapt, a workaround to retire, a feature to adopt, a fork branch to prune; the report ranks the actions and a thread per repository runs on the owner's word.",
+    "developerName": "Vivswan",
+    "category": "Developer Tools",
+    "capabilities": ["Read", "Bash", "Git"],
+    "websiteURL": "https://github.com/Vivswan/skills/tree/main/skills/upstream-sweep",
+    "defaultPrompt": [
+      "What changed upstream since we last looked?",
+      "Did my fix land, and is it in a release yet?",
+      "What is this repository behind on, and what does each new release retire here?"
+    ],
+    "brandColor": "#1D4ED8"
+  }
+}

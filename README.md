@@ -68,6 +68,7 @@ Load only when you invoke them (`/skill-name` in Claude Code, `$skill-name` in C
 - [/claude-remote-peers](./skills/claude-remote-peers/SKILL.md) - Message a Claude Code session on another machine over ssh: two socket forwards, no copies, pushed replies
 - [/natural-writing](./skills/natural-writing/SKILL.md) - Prose without AI writing tells
 - [/orchestrator-mode](./skills/orchestrator-mode/SKILL.md) - Parallel worktree subagents with gated landings, direct or PR-based
+- [/upstream-sweep](./skills/upstream-sweep/SKILL.md) - What changed upstream since we last looked: our fixes that landed, new releases of what a repo pins and wraps, and what each retires or unlocks here
 
 ### Upstream skills
 
@@ -114,6 +115,7 @@ graph LR
   nt["/never-twice"]
   tit["/think-in-trees"]
   tlt["/think-long-term"]
+  usw["/upstream-sweep"]
   vwc["/verify-with-controls"]
   csm["/craft-skills-and-memories"]
   wgh["/watch-github"]
@@ -181,6 +183,12 @@ graph LR
   wl --> us
   rdr --> wt
   rdr --> ut
+  pid <--> usw
+  usw --> vwc
+  usw --> rdr
+  usw --> wgh
+  usw --> wh
+  usw --> tlt
 
   click wt "./skills/working-text/SKILL.md"
   click ut "./skills/understanding-text/SKILL.md"
@@ -197,6 +205,7 @@ graph LR
   click nt "./skills/never-twice/SKILL.md"
   click tit "./skills/think-in-trees/SKILL.md"
   click tlt "./skills/think-long-term/SKILL.md"
+  click usw "./skills/upstream-sweep/SKILL.md"
   click vwc "./skills/verify-with-controls/SKILL.md"
   click csm "./skills/craft-skills-and-memories/SKILL.md"
   click wgh "./skills/watch-github/SKILL.md"
