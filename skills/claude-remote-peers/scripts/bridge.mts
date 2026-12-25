@@ -16,8 +16,21 @@ const USAGE = [
   `usage: ${SYNOPSIS}`,
   "  run from a shell inside a Claude Code session, which sets CLAUDE_CODE_MESSAGING_SOCKET",
   "  stays up until ssh exits or a signal arrives",
-  "  --help, -h  as the first argument",
-  "prints: SendMessage to: uds:<remote socket>, once both forwards are confirmed",
+  "  <ssh-destination>       anything ssh accepts",
+  "  [remote-pid]            a live session's pid there, else the newest live session",
+  "  -- <extra ssh options>  for every ssh call the bridge makes",
+  "  --help, -h              as the first argument",
+  "prints: session   the remote session by name, host, and pid",
+  "        bridge    this process's pid",
+  "        send      the uds: address to give SendMessage, once both forwards are confirmed",
+  "        reply     the uds: address they reply to, this session's inbox forwarded there",
+  "        ok: bridge up, with kill <pid> as the next step",
+  "        teardown  why the bridge stopped, once it stops",
+  "        ok: bridge down, both socket paths clear, on a clean shutdown",
+  "        broken: bridge down, both socket paths clear, on a tunnel failure",
+  "        broken: bridge down, cleanup failed, naming any socket path to remove by hand",
+  "        a failing block, at setup or teardown, goes to stderr with its next step",
+  "        a warning on stderr for each registry record the lookup could not read or inspect",
   "exits:  0  clean shutdown: a signal, or ssh exited 0",
   "        1  a setup, tunnel, or cleanup failure",
 ].join("\n");
@@ -95,8 +108,8 @@ process.on("SIGTERM", () => shutdown({ fact: "stopped by SIGTERM" }, 0));
 await waitForForwards();
 step("session", `${remote.name} on ${args.destination}, pid ${remote.pid}`);
 step("bridge", `pid ${process.pid}`);
-console.log(`SendMessage to: uds:${remoteSocket}`);
-console.log(`they reply to:  uds:${localSocket}`);
+step("send", `SendMessage to uds:${remoteSocket}`);
+step("reply", `they reply to uds:${localSocket}`);
 console.log(
   closing("ok", {
     fact: "bridge up, both forwards confirmed",
