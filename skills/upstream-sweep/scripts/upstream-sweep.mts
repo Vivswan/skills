@@ -28,7 +28,6 @@ import { sweepUpstream } from "./sweep/upstream.mts";
 const EXIT_USAGE = 2;
 const EXIT_BLIND = 3;
 
-/** The command forms, as the help and every usage block print them. */
 const SYNOPSIS = {
   upstream:
     "upstream-sweep.mts upstream [--since <iso>] [--trace <dir>]... [--pre-release] [--json]",
@@ -82,13 +81,13 @@ const MARK_FLAGS = {
   help: { type: "boolean", short: "h" },
 } as const;
 
+type Command = keyof typeof SYNOPSIS;
+
 /** The step after a watermark that cannot be used: mark writes the file whole without reading it. */
 const MARK_REWRITES = "rewrite it with upstream-sweep.mts mark <iso>, or delete it";
 
 /** The advice parseArgs appends to an unknown option: every command here refuses a positional, so it never applies. */
 const POSITIONAL_ADVICE = /\. To specify a positional argument starting with a '-'.*$/s;
-
-type Command = keyof typeof SYNOPSIS;
 
 /** The flags a command declares: parseArgs's option shape, with the short alias and the repeat allowed. */
 type FlagTable = Readonly<

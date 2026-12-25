@@ -15,27 +15,10 @@ import { tempDirs } from "../../helpers/temp-dirs";
 
 const SCRIPT = join(ROOT, "skills", "upstream-sweep", "scripts", "upstream-sweep.mts");
 const SINCE = "2026-12-01T00:00:00Z";
-
-/** The saved start as mark shows it: in the process's zone, which the tests fix at UTC. */
-const SINCE_SHOWN = "2026-12-01T00:00:00+00:00";
 const SEARCH_FIELDS = "repository,number,title,url,closedAt";
 const VIEW_FIELDS = "state,mergedAt,mergeCommit,baseRefName";
 const RELEASE_FIELDS = "tagName,publishedAt,isPrerelease,isDraft";
 const NOT_FOUND = { status: 1, stderr: "gh: Not Found (HTTP 404)\n" };
-
-/** The command forms, as every usage block prints them. */
-const FORMS = {
-  upstream:
-    "upstream-sweep.mts upstream [--since <iso>] [--trace <dir>]... [--pre-release] [--json]",
-  repo: "upstream-sweep.mts repo [--root <dir>] [--pre-release] [--json]",
-  mark: "upstream-sweep.mts mark <iso> [--waiting <owner/repo#N>]...",
-};
-
-/** The run's start in the mark command, in the process's zone, which the tests fix at UTC. */
-const START = /mark \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 /;
-
-/** The closing block's next step, with the start masked. */
-const MARK_NEXT = "next: once accepted, upstream-sweep.mts mark <start> [--waiting <key>]...";
 
 const temps = tempDirs();
 
@@ -73,6 +56,23 @@ interface Run {
   readonly stderr: string;
   readonly calls: string[][];
 }
+
+/** The saved start as mark shows it: in the process's zone, which the tests fix at UTC. */
+const SINCE_SHOWN = "2026-12-01T00:00:00+00:00";
+
+/** The command forms, as every usage block prints them. */
+const FORMS = {
+  upstream:
+    "upstream-sweep.mts upstream [--since <iso>] [--trace <dir>]... [--pre-release] [--json]",
+  repo: "upstream-sweep.mts repo [--root <dir>] [--pre-release] [--json]",
+  mark: "upstream-sweep.mts mark <iso> [--waiting <owner/repo#N>]...",
+};
+
+/** The run's start in the mark command, in the process's zone, which the tests fix at UTC. */
+const START = /mark \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 /;
+
+/** The closing block's next step, with the start masked. */
+const MARK_NEXT = "next: once accepted, upstream-sweep.mts mark <start> [--waiting <key>]...";
 
 function run(args: string[], plan: PlannedCall[], env: Record<string, string> = {}): Run {
   const gh = fakeGh(temps.dir("upstream-sweep-"), plan);
