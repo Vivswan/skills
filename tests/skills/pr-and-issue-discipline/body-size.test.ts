@@ -283,9 +283,11 @@ describe("the input forms", () => {
 });
 
 describe("usage", () => {
-  // The script's own refusals are pinned whole. A refusal parseArgs words is pinned by the token
-  // it names and by its one-line shape, since the wording is the runtime's.
-  test.each<[string[], string, "whole" | "token"]>([
+  // The script's own refusals are pinned whole. A refusal parseArgs words is the runtime's: one
+  // naming a token is pinned to end on that token, so a cut inside it or an explanation after it
+  // fails; one about an option's value is pinned by the option and by its one-line shape,
+  // without the runtime's period.
+  test.each<[string[], string, "whole" | "token" | "ends"]>([
     [["--pr", "abc"], "--pr needs a pull request number, got 'abc'", "whole"],
     [["--repo", "octocat/repo"], "--repo goes with --pr", "whole"],
     [["--pr", "12", "--repo", ""], "--repo needs [host/]owner/repo, got ''", "whole"],
@@ -298,9 +300,11 @@ describe("usage", () => {
     [["--file", ""], "--file needs a path", "whole"],
     [["--pr"], "--pr", "token"],
     [["--pr", "--measured"], "--pr", "token"],
-    [["--file", "a", "b"], "'b'", "token"],
-    [["--file", "a", "Part 1. Draft.md"], "'Part 1. Draft.md'", "token"],
-    [["--bogus"], "--bogus", "token"],
+    [["--file", "a", "b"], "'b'", "ends"],
+    [["--file", "a", "Part 1. Draft.md"], "'Part 1. Draft.md'", "ends"],
+    [["--file", "a", "Part'. Draft.md"], "'Part'. Draft.md'", "ends"],
+    [["--bogus"], "'--bogus'", "ends"],
+    [["--Part'. Draft.md"], "'--Part'. Draft.md'", "ends"],
   ])(
     "%j exits 2 with the reason, the synopsis, and --help, never the whole help",
     (args, reason, pin) => {
@@ -308,9 +312,11 @@ describe("usage", () => {
       expect([result.status, result.stdout]).toEqual([2, ""]);
       const [verdict, ...rest] = result.stderr.split("\n");
       if (pin === "whole") expect(verdict).toBe(`usage: ${reason}`);
+      else if (pin === "ends")
+        expect(verdict?.startsWith("usage: ") && verdict.endsWith(reason)).toBe(true);
       else {
         expect(verdict?.startsWith("usage: ") && verdict.includes(reason)).toBe(true);
-        expect(verdict).not.toMatch(/'\. [A-Z]/); // the runtime's advice after the quoted token is gone
+        expect(verdict?.endsWith(".")).toBe(false); // the runtime's sentence lost its period
       }
       expect(rest).toEqual([
         "  body-size.mts [--pr <n> [--repo <[host/]owner/repo>] | --file <path>] [--measured]",

@@ -134,12 +134,20 @@ function fsReason(error: unknown): string {
 }
 
 /**
- * The first sentence of what parseArgs said: it ends at a quoted token's closing quote or at a
- * newline, so a token that itself holds ". " stays whole, and the explanation after it goes.
+ * What parseArgs said without the explanation its error code appends: that text is fixed, so
+ * cutting by it keeps a token holding any punctuation whole. Positionals are refused here, so an
+ * unknown option carries no advice to cut.
  */
-function firstSentence(message: string): string {
-  const end = message.search(/(?<=')\. |\.\n/);
-  return end === -1 ? message : message.slice(0, end);
+function firstSentence(error: unknown): string {
+  const message = describe(error);
+  const code = typeof error === "object" && error !== null && "code" in error ? error.code : "";
+  if (code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") {
+    return (message.split("\n")[0] ?? message).replace(/\.$/, "");
+  }
+  if (code === "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL") {
+    return message.replace(/\. This command does not take positional arguments$/, "");
+  }
+  return message;
 }
 
 function readFlags(argv: readonly string[]): Flags {
@@ -147,7 +155,7 @@ function readFlags(argv: readonly string[]): Flags {
     return parseArgs({ args: [...argv], options: FLAGS, allowPositionals: false, strict: true })
       .values;
   } catch (error) {
-    usage(firstSentence(describe(error)));
+    usage(firstSentence(error));
   }
 }
 
