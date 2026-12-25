@@ -12,43 +12,61 @@ import { tempDirs } from "../../helpers/temp-dirs";
 // hand-written in the shapes the REST endpoints and gh's piped output document, for invented
 // repositories.
 
+/** The command under test, run as the real entry point. */
 const SCRIPT = join(ROOT, "skills", "pr-and-issue-discipline", "scripts", "fork-upstream.mts");
 
+/** The invented upstream repository. */
 const UPSTREAM = "octo-org/widgets";
+
+/** The invented account's fork of it. */
 const FORK = "example-user/widgets";
+
+/** gh's reply for an endpoint that answers 404. */
 const NOT_FOUND = { status: 1, stderr: "gh: Not Found (HTTP 404)\n" };
 
 /** The retried clone waits a second before its second attempt. */
 const RETRY_TIMEOUT_MS = 15_000;
 
+/** The scratch directories each case makes, removed when the file ends. */
 const temps = tempDirs();
 
+/** The login read that starts an --all run, before the fork list. */
 const LOGIN: PlannedCall = { args: ["api", "user", "--jq", ".login"], stdout: "example-user\n" };
 
+/** The clone waits until every setting is confirmed off, so --clone=false here. */
 const FORK_CALL = ["repo", "fork", UPSTREAM, "--default-branch-only", "--clone=false"];
 
-/** Piped, gh prints a new fork's URL on stdout and an old fork's name on stderr. */
+/** Piped, gh prints a new fork's URL on stdout. */
 const CREATED: PlannedCall = { args: FORK_CALL, stdout: `https://github.com/${FORK}\n` };
+
+/** Piped, gh prints an old fork's name on stderr. */
 const EXISTS: PlannedCall = { args: FORK_CALL, stderr: `${FORK} already exists\n` };
 
+/** The actions read of a fork whose Actions are on. */
 const ACTIONS_ON: PlannedCall = {
   args: ["api", `repos/${FORK}/actions/permissions`],
   stdout: '{"enabled":true,"allowed_actions":"all"}',
 };
+
+/** The actions read of a fork whose Actions are off. */
 const ACTIONS_OFF: PlannedCall = {
   args: ["api", `repos/${FORK}/actions/permissions`],
   stdout: '{"enabled":false}',
 };
+
+/** The write that switches Actions off. */
 const ACTIONS_WRITE: PlannedCall = {
   args: ["api", "-X", "PUT", `repos/${FORK}/actions/permissions`, "-F", "enabled=false"],
 };
 
+/** The report lines of the three endpoints the fixtures leave off. */
 const REST_OFF_LINES = [
   "  dependabot alerts: already off",
   "  dependabot security updates: already off",
   "  pages: none",
 ];
 
+/** The report lines of a fork with every setting already off. */
 const ALL_OFF_LINES = [
   "  actions: already off",
   "  issues: already off",
