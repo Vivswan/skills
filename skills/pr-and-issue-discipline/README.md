@@ -6,6 +6,9 @@
   - The flow, then the real capture.
   - A diagram, table, or contract shape where nothing runs.
   - The reader skims it and gets the change.
+- **Someone else's repository starts with a hardened fork.** [The fork](SKILL.md#someone-elses-repository-starts-with-a-hardened-fork) owns the step.
+  - [`scripts/fork-upstream.mts`](scripts/fork-upstream.mts) forks with the default branch only, switches off Actions, issues, wiki, projects, discussions, and Dependabot, and reads each back.
+  - `--all` hardens every fork of the account; Pages is reported and left alone.
 - **Shaped to the change.** Four copy-ready PR templates under `references/shape-*.md`, picked in [The shapes](SKILL.md#the-shapes).
   - Before/after (or what-this-changes for a pure refactor), what-this-adds, problem/fix/reasoning/results for a measured change, and what-this-specifies.
   - Flow first, then the capture, inside each of Before and After, each shown only when the change moved it.
