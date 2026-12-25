@@ -1,3 +1,8 @@
+// --pushed swaps the preservation proof: the branch tip must be held by <remote>/<name>,
+// the remote being where `git push` sends the branch, fetched fresh, and that ref stays.
+// Without it a pushed, unlanded branch can only be retired by hand, with the
+// `git branch -D` the skill forbids.
+
 import { describe, expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -24,11 +29,6 @@ import {
 } from "./harness";
 
 const { scenario } = retireHarness();
-
-// --pushed swaps the preservation proof: the branch tip must be held by <remote>/<name>,
-// the remote being where `git push` sends the branch, fetched fresh, and that ref stays.
-// Without it a pushed, unlanded branch can only be retired by hand, with the
-// `git branch -D` the skill forbids.
 
 const fetched = (name: string): string =>
   `[fetch] ${name} -> <sha1> (the remote-tracking ref was already current)`;
