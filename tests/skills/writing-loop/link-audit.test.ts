@@ -17,6 +17,31 @@ const SCRIPT = join(ROOT, "skills", "writing-loop", "scripts", "link-audit.mts")
 // A spawned audit's first run installs and bundles, which passes bun's 5 s default under a loaded machine.
 const CLI_TIMEOUT = 60_000;
 
+// The command form every usage block prints under its fact.
+const SYNOPSIS = "link-audit.mts --owners <map.md> [--root <dir>] <page.md | dir>...";
+
+// The help: the skill page points at it instead of quoting it, so only this pin notices a line that broke the shape.
+const HELP = [
+  `usage: ${SYNOPSIS}`,
+  "  a directory names every .md under it, less hidden entries, node_modules, and the map",
+  "  --owners <map.md>  the owner map: a table with Concept, Aliases, and Owner columns",
+  "  --root <dir>       the root for page labels, owner paths, and leading-slash links (default: cwd)",
+  "  --help, -h         as the first argument",
+  "prints: ok: <n> pages clean",
+  "        a hit per line as page:line: kind: fact, then refused: <n> hits",
+  "        a concept with no term to match, as map: fact",
+  "exits:  0  every page is clean",
+  "        1  hits",
+  "        2  usage, an unreadable page, or a map that names no owner",
+  "",
+].join("\n");
+
+/** A usage block as the command prints it: the fact, the detail, the synopsis, and the way to the help. */
+function usage(fact: string, ...detail: string[]): string {
+  const indented = [...detail, SYNOPSIS].map((line) => `  ${line}`);
+  return [`usage: ${fact}`, ...indented, "next: rerun with --help", ""].join("\n");
+}
+
 // Called at top level: bun:test binds the afterAll that removes the fixtures to the registering file.
 const temp = tempDirs();
 
@@ -113,7 +138,7 @@ describe("the owner map", () => {
         "q.md",
         3,
         "missing",
-        '"scaling law" names scaling law, which //example.com/scaling owns; no link on the page',
+        '"scaling law" is named with no link on the page to its owner //example.com/scaling',
       ],
     ]);
   });
@@ -201,20 +226,22 @@ describe("termPattern", () => {
 });
 
 describe("hits", () => {
-  test("a concept named with no link to its owner is missing, at the first mention's line; the owner page's own mention is not", () => {
+  test("a concept named with no link to its owner is missing, at the first mention's line, an alias saying which concept it names; the owner page's own mention is not", () => {
     const root = repo({});
     expect(
       hitsOf(root, {
         "serve.md":
           "# Serving\n\nIntro.\n\nThe KV cache grows with the sequence.\n\nThe kv-cache again.\n",
+        "alias.md": "# Eval\n\nThe PPL fell.\n",
         "kv.md": "# KV cache\n\nThe KV cache holds keys and values.\n",
       }),
     ).toEqual([
+      ["serve.md", 5, "missing", '"KV cache" is named with no link on the page to its owner kv.md'],
       [
-        "serve.md",
-        5,
+        "alias.md",
+        3,
         "missing",
-        '"KV cache" names KV cache, which kv.md owns; no link on the page',
+        '"PPL" names perplexity with no link on the page to its owner eval/ppl.md',
       ],
     ]);
   });
@@ -228,13 +255,8 @@ describe("hits", () => {
           "# T\n\nSee [KV cache](https://example.com/kv).\n\nLater see [KV cache](kv.md).\n",
       }),
     ).toEqual([
-      ["only.md", 3, "missing", '"KV cache" names KV cache, which kv.md owns; no link on the page'],
-      [
-        "then.md",
-        3,
-        "late",
-        '"KV cache" is named here before its owner link; kv.md is linked at line 5',
-      ],
+      ["only.md", 3, "missing", '"KV cache" is named with no link on the page to its owner kv.md'],
+      ["then.md", 3, "late", '"KV cache" is named before its owner kv.md is linked at line 5'],
     ]);
   });
 
@@ -251,13 +273,13 @@ describe("hits", () => {
         "two.md",
         3,
         "missing",
-        '"paged attention" names paged attention, which kv.md owns; no link on the page',
+        '"paged attention" is named with no link on the page to its owner kv.md',
       ],
       [
         "late.md",
         3,
         "late",
-        '"paged attention" is named here before its owner link; kv.md is linked at line 5',
+        '"paged attention" is named before its owner kv.md is linked at line 5',
       ],
     ]);
   });
@@ -270,12 +292,7 @@ describe("hits", () => {
         "clean.md": "# T\n\nThe [KV cache](kv.md#top) grows.\n\nThe KV cache again, plain.\n",
       }),
     ).toEqual([
-      [
-        "late.md",
-        3,
-        "late",
-        '"KV cache" is named here before its owner link; kv.md is linked at line 5',
-      ],
+      ["late.md", 3, "late", '"KV cache" is named before its owner kv.md is linked at line 5'],
     ]);
   });
 
@@ -292,24 +309,14 @@ describe("hits", () => {
         "same.md": "# T\n\nSee the [KV cache](kv.md), then the KV cache again.\n",
       }),
     ).toEqual([
-      [
-        "bold.md",
-        3,
-        "late",
-        '"KV cache" is named here before its owner link; kv.md is linked at line 3',
-      ],
-      [
-        "break.md",
-        3,
-        "missing",
-        '"KV cache" names KV cache, which kv.md owns; no link on the page',
-      ],
-      ["html.md", 5, "missing", '"KV cache" names KV cache, which kv.md owns; no link on the page'],
+      ["bold.md", 3, "late", '"KV cache" is named before its owner kv.md is linked at line 3'],
+      ["break.md", 3, "missing", '"KV cache" is named with no link on the page to its owner kv.md'],
+      ["html.md", 5, "missing", '"KV cache" is named with no link on the page to its owner kv.md'],
       [
         "html.md",
         5,
         "missing",
-        '"perplexity" names perplexity, which eval/ppl.md owns; no link on the page',
+        '"perplexity" is named with no link on the page to its owner eval/ppl.md',
       ],
     ]);
   });
@@ -326,30 +333,10 @@ describe("hits", () => {
         "nested.md": "# T\n\nSee[^a].\n\n> [^a]: [KV cache](kv.md)\n\nThe KV cache grows.\n",
       }),
     ).toEqual([
-      [
-        "fn.md",
-        7,
-        "late",
-        '"KV cache" is named here before its owner link; kv.md is linked at line 5',
-      ],
-      [
-        "order.md",
-        7,
-        "late",
-        '"KV cache" is named here before its owner link; kv.md is linked at line 5',
-      ],
-      [
-        "twice.md",
-        5,
-        "missing",
-        '"KV cache" names KV cache, which kv.md owns; no link on the page',
-      ],
-      [
-        "nested.md",
-        7,
-        "late",
-        '"KV cache" is named here before its owner link; kv.md is linked at line 5',
-      ],
+      ["fn.md", 7, "late", '"KV cache" is named before its owner kv.md is linked at line 5'],
+      ["order.md", 7, "late", '"KV cache" is named before its owner kv.md is linked at line 5'],
+      ["twice.md", 5, "missing", '"KV cache" is named with no link on the page to its owner kv.md'],
+      ["nested.md", 7, "late", '"KV cache" is named before its owner kv.md is linked at line 5'],
     ]);
   });
 
@@ -358,7 +345,7 @@ describe("hits", () => {
     const page =
       "# T\n\n| Method |\n| --- |\n| Baseline | [KV cache](kv.md) |\n\nThe KV cache grows.\n";
     expect(hitsOf(root, { "cell.md": page })).toEqual([
-      ["cell.md", 7, "missing", '"KV cache" names KV cache, which kv.md owns; no link on the page'],
+      ["cell.md", 7, "missing", '"KV cache" is named with no link on the page to its owner kv.md'],
     ]);
   });
 
@@ -379,7 +366,7 @@ describe("hits", () => {
     expect(hitsOf(root, { "h.md": page })).toEqual([]);
     expect(hitsOf(root, { "hl.md": "# [KV cache](kv.md)\n\nThe KV cache grows.\n" })).toEqual([
       ["hl.md", 1, "heading", "a link in a heading"],
-      ["hl.md", 3, "missing", '"KV cache" names KV cache, which kv.md owns; no link on the page'],
+      ["hl.md", 3, "missing", '"KV cache" is named with no link on the page to its owner kv.md'],
     ]);
     expect(
       hitsOf(root, { "hb.md": "# [KV cache](kv.md)\n\nThe [KV cache](kv.md) grows.\n" }),
@@ -407,41 +394,36 @@ describe("hits", () => {
           "# T\n\nThe [KV cache](kv.md) grows.\n\nSee the [KV `x` cache](https://example.com/chart) chart.\n",
       }),
     ).toEqual([
+      ["plain.md", 3, "late", '"KV cache" is named before its owner kv.md is linked at line 5'],
       [
         "plain.md",
         3,
         "late",
-        '"KV cache" is named here before its owner link; kv.md is linked at line 5',
-      ],
-      [
-        "plain.md",
-        3,
-        "late",
-        '"KV cache" is first named here; the source https://example.com/kv is linked at line 5',
+        '"KV cache" is named before its source https://example.com/kv is linked at line 5',
       ],
       [
         "linked.md",
         3,
         "late",
-        '"KV cache" is first named here; the source https://example.com/kv is linked at line 5',
+        '"KV cache" is named before its source https://example.com/kv is linked at line 5',
       ],
       [
         "kv.md",
         3,
         "late",
-        '"KV cache" is first named here; the source https://example.com/kv is linked at line 5',
+        '"KV cache" is named before its source https://example.com/kv is linked at line 5',
       ],
       [
         "two.md",
         3,
         "late",
-        '"KV cache" is first named here; the source https://example.com/a is linked at line 5',
+        '"KV cache" is named before its source https://example.com/a is linked at line 5',
       ],
       [
         "two.md",
         3,
         "late",
-        '"KV cache" is first named here; the source https://example.com/b is linked at line 7',
+        '"KV cache" is named before its source https://example.com/b is linked at line 7',
       ],
       ["hs.md", 5, "heading", "a link in a heading"],
     ]);
@@ -456,7 +438,7 @@ describe("hits", () => {
         "u.md",
         3,
         "late",
-        '"scaling law" is named here before its owner link; https://example.com/scaling is linked at line 5',
+        '"scaling law" is named before its owner https://example.com/scaling is linked at line 5',
       ],
     ]);
   });
@@ -488,8 +470,8 @@ describe("hits", () => {
       "[k]: kv.md#top",
     ].join("\n");
     expect(hitsOf(root, { "d.md": page })).toEqual([
-      ["d.md", 3, "duplicate", "second link to kv.md (first at line 3)"],
-      ["d.md", 5, "duplicate", "second link to https://example.com/p (first at line 5)"],
+      ["d.md", 3, "duplicate", "a second link to kv.md, after the first at line 3"],
+      ["d.md", 5, "duplicate", "a second link to https://example.com/p, after the first at line 5"],
     ]);
   });
 
@@ -628,11 +610,11 @@ describe("hits", () => {
         "dest.md": '# T\n\n[page](\n  other.md) and "www.example.com" for the KV cache.\n',
       }),
     ).toEqual([
-      ["www.md", 5, "missing", '"KV cache" names KV cache, which kv.md owns; no link on the page'],
-      ["same.md", 5, "missing", '"KV cache" names KV cache, which kv.md owns; no link on the page'],
-      ["hard.md", 4, "missing", '"KV cache" names KV cache, which kv.md owns; no link on the page'],
-      ["span.md", 4, "missing", '"KV cache" names KV cache, which kv.md owns; no link on the page'],
-      ["dest.md", 4, "missing", '"KV cache" names KV cache, which kv.md owns; no link on the page'],
+      ["www.md", 5, "missing", '"KV cache" is named with no link on the page to its owner kv.md'],
+      ["same.md", 5, "missing", '"KV cache" is named with no link on the page to its owner kv.md'],
+      ["hard.md", 4, "missing", '"KV cache" is named with no link on the page to its owner kv.md'],
+      ["span.md", 4, "missing", '"KV cache" is named with no link on the page to its owner kv.md'],
+      ["dest.md", 4, "missing", '"KV cache" is named with no link on the page to its owner kv.md'],
     ]);
   });
 
@@ -648,26 +630,28 @@ describe("hits", () => {
 
 describe("the CLI", () => {
   test(
-    "clean pages exit 0 with the count line; hits exit 1 as page:line: kind: detail under --root, and the map itself is never a page",
+    "clean pages exit 0 on the ok line; hits exit 1 as page:line: kind: fact under --root, then the refused block, and the map itself is never a page",
     () => {
       const root = repo({
         "docs/kv.md": "# KV cache\n\nKeys and values.\n",
+        "docs/plain.md": "# Plain\n\nNo concept here.\n",
         "docs/s.md": "# S\n\nThe KV cache grows.\n",
         "docs/owners.md": OWNERS,
       });
       const docs = join(root, "docs");
-      const clean = runAudit(docs, "--owners", "owners.md", "kv.md", "owners.md");
-      expect([clean.status, clean.stdout, clean.stderr]).toEqual([
-        0,
-        "link-audit: 1 page(s) clean\n",
-        "",
-      ]);
+      const clean = runAudit(docs, "--owners", "owners.md", "kv.md", "plain.md", "owners.md");
+      expect([clean.status, clean.stdout, clean.stderr]).toEqual([0, "ok: 2 pages clean\n", ""]);
       // Labels are relative to --root, not to the working directory.
       const found = runAudit(docs, "--owners", "owners.md", "--root", root, "s.md");
       expect([found.status, found.stdout, found.stderr]).toEqual([
         1,
         "",
-        'link-audit: 1 hit(s)\n  docs/s.md:3: missing: "KV cache" names KV cache, which docs/kv.md owns; no link on the page\n',
+        [
+          'docs/s.md:3: missing: "KV cache" is named with no link on the page to its owner docs/kv.md',
+          "refused: 1 hit",
+          "next: fix each hit, or note why it stays",
+          "",
+        ].join("\n"),
       ]);
     },
     CLI_TIMEOUT,
@@ -694,10 +678,11 @@ describe("the CLI", () => {
         1,
         "",
         [
-          "link-audit: 3 hit(s)",
-          '  docs/a.md:3: missing: "KV cache" names KV cache, which docs/kv.md owns; no link on the page',
-          '  docs/archive.md/chapter.md:3: missing: "KV cache" names KV cache, which docs/kv.md owns; no link on the page',
-          '  docs/topics/cache/deep.md:3: missing: "KV cache" names KV cache, which docs/kv.md owns; no link on the page',
+          'docs/a.md:3: missing: "KV cache" is named with no link on the page to its owner docs/kv.md',
+          'docs/archive.md/chapter.md:3: missing: "KV cache" is named with no link on the page to its owner docs/kv.md',
+          'docs/topics/cache/deep.md:3: missing: "KV cache" is named with no link on the page to its owner docs/kv.md',
+          "refused: 3 hits",
+          "next: fix each hit, or note why it stays",
           "",
         ].join("\n"),
       ]);
@@ -706,7 +691,7 @@ describe("the CLI", () => {
   );
 
   test(
-    "a concept with no term long enough to match is said on stderr and the run goes on",
+    "a concept with no term long enough to match is said on stderr under the map's label, and the run goes on",
     () => {
       const root = repo({
         "a.md": "# A\n\nPlain.\n",
@@ -715,34 +700,103 @@ describe("the CLI", () => {
       const result = runAudit(root, "--owners", "short.md", "a.md");
       expect([result.status, result.stdout, result.stderr]).toEqual([
         0,
-        "link-audit: 1 page(s) clean\n",
-        'link-audit: note: "d" has no term to match (a term is 3 or more characters, or an acronym)\n',
+        "ok: 1 page clean\n",
+        'short.md: "d" has no term long enough to match\n',
       ]);
     },
     CLI_TIMEOUT,
   );
 
-  test.each([
-    ["no --owners", ["a.md"], /usage: link-audit\.mts/],
-    ["no pages", ["--owners", "owners.md"], /usage: link-audit\.mts/],
-    ["only the map as a page", ["--owners", "owners.md", "owners.md"], /no page to audit/],
-    [
-      "a map that is no map",
-      ["--owners", "a.md", "docs/x.md"],
-      /no table with Concept and Owner columns/,
-    ],
-    ["a directory with no page", ["--owners", "owners.md", "empty"], /no page to audit/],
+  test(
+    "--help prints the help whole on stdout and exits 0",
+    () => {
+      const result = runAudit(repo({}), "--help");
+      expect([result.status, result.stdout, result.stderr]).toEqual([0, HELP, ""]);
+    },
+    CLI_TIMEOUT,
+  );
+
+  const noPage = () =>
+    usage(
+      "no page to audit",
+      "a directory names every .md under it, less hidden entries, node_modules, and the map",
+    );
+  test.each<[string, string[], (root: string) => string]>([
+    ["no --owners", ["a.md"], () => usage("--owners is required")],
+    ["no pages", ["--owners", "owners.md"], () => usage("a page is required")],
+    ["only the map as a page", ["--owners", "owners.md", "owners.md"], noPage],
+    ["a directory with no page", ["--owners", "owners.md", "empty"], noPage],
     [
       "an unknown option",
       ["--owners", "owners.md", "--papers", "a.md"],
-      /Unknown option '--papers'/,
+      () => usage("Unknown option '--papers'"),
+    ],
+    [
+      "a --root that is not a directory",
+      ["--owners", "owners.md", "--root", "a.md", "a.md"],
+      (root) => usage(`--root ${join(root, "a.md")} is not a directory`),
+    ],
+    [
+      "a map that does not exist",
+      ["--owners", "none.md", "a.md"],
+      (root) => usage(`--owners ${join(root, "none.md")} is not a readable file`),
+    ],
+    // A path through a regular file is ENOTDIR to the filesystem, and nothing is at it all the same.
+    [
+      "a map named through a file",
+      ["--owners", "a.md/none.md", "a.md"],
+      (root) => usage(`--owners ${join(root, "a.md", "none.md")} is not a readable file`),
+    ],
+    [
+      "a --root named through a file",
+      ["--owners", "owners.md", "--root", "a.md/sub", "a.md"],
+      (root) => usage(`--root ${join(root, "a.md", "sub")} is not a directory`),
     ],
   ])(
-    "%s exits 2 and says why",
-    (_name, args, message) => {
+    "%s exits 2 on the usage block: the fact, the synopsis, and the way to the help, never the flag table",
+    (_name, args, expected) => {
       const root = repo({ "a.md": "# A\n\nPlain.\n", "docs/x.md": "", "empty/notes.txt": "" });
       const result = runAudit(root, ...args);
-      expect([result.status, message.test(result.stderr)]).toEqual([2, true]);
+      expect([result.status, result.stdout, result.stderr]).toEqual([2, "", expected(root)]);
+    },
+    CLI_TIMEOUT,
+  );
+
+  test.each([
+    [
+      "a map that names no owner",
+      ["--owners", "a.md", "docs/x.md"],
+      [
+        "broken: a.md names no owner",
+        "  an owner map is a table with Concept and Owner columns",
+        "  a row whose Owner cell is blank or dashes names none",
+        "next: point --owners at the owner map",
+        "",
+      ].join("\n"),
+    ],
+    [
+      "a page that does not exist",
+      ["--owners", "owners.md", "none.md"],
+      "broken: none.md is not a readable file\nnext: name a page that exists, or a directory of pages\n",
+    ],
+    // A page path through a file, or a file named with a trailing slash, keeps the runtime's ENOTDIR:
+    // the audit never reads `a.md/` as `a.md`.
+    [
+      "a page named through a file",
+      ["--owners", "owners.md", "a.md/none.md"],
+      "broken: ENOTDIR: not a directory, stat 'a.md/none.md'\nnext: fix what the error names, then rerun\n",
+    ],
+    [
+      "a page named with a trailing slash",
+      ["--owners", "owners.md", "a.md/"],
+      "broken: ENOTDIR: not a directory, stat 'a.md/'\nnext: fix what the error names, then rerun\n",
+    ],
+  ])(
+    "%s exits 2 on the broken block",
+    (_name, args, expected) => {
+      const root = repo({ "a.md": "# A\n\nPlain.\n", "docs/x.md": "" });
+      const result = runAudit(root, ...args);
+      expect([result.status, result.stdout, result.stderr]).toEqual([2, "", expected]);
     },
     CLI_TIMEOUT,
   );
