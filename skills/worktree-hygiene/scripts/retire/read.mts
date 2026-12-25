@@ -107,6 +107,7 @@ export const broken: Exit = (fact, block = {}) =>
 // Seven hex digits: tests/skills/worktree-hygiene/harness.ts normalizes a sha at this width.
 export const short = (sha: string): string => sha.slice(0, 7);
 
+// A count and its noun, inflected.
 export const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 // Up to ten items, one line each, indented under the line that counts them, then how many more there are.
@@ -1349,15 +1350,18 @@ export function tagObjectAnchors(survivor: string, tagId: string): Anchor[] {
     );
 }
 
-// Where the prune procedure lives: the page owns it, the script points at it.
-// The way out of a tree that is gone: the steps the skill's page walks, and the page to follow.
+// The steps the skill's page walks for a tree that is gone, as the refusal lists them.
 export const PRUNE_STEPS = [
   "a missing worktree is pruned, not removed",
   "its steps are to enumerate the sweep, anchor the refs, and keep the registration",
   "after those, anchor its objects and prune",
   "a failed write-tree stops you, resolve what it reports first",
 ];
+
+// The page that owns the prune procedure, as the refusal's next line names it.
 export const PRUNE_NEXT = "follow Pruning a stale entry in the skill's SKILL.md";
+
+// The block a missing tree's refusal ends on.
 export const PRUNE_POINTER: Block = { detail: PRUNE_STEPS, next: PRUNE_NEXT };
 
 // A tree nothing run inside it can measure: the refusal says why, and no probe runs

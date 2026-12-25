@@ -25,10 +25,10 @@ import {
 } from "./retire/judge.mts";
 import {
   armTeardown,
+  type Block,
   broken,
   COMMIT_ID,
   closing,
-  type Exit,
   emit,
   exitWith,
   FETCH_TIMEOUT_MS,
@@ -89,14 +89,15 @@ const USAGE = [
 ].join("\n");
 
 // The usage block: the fact, any detail, the three forms, and the way out.
-const usage: Exit = (fact, block = {}) =>
-  exitWith(
+function usage(fact: string, block: Block = {}): never {
+  return exitWith(
     EXIT_USAGE,
     closing("usage", fact, {
       detail: [...(block.detail ?? []), ...SYNOPSIS],
       next: block.next ?? "rerun with --help",
     }),
   );
+}
 
 const OPTIONS = {
   branch: { type: "string" },
@@ -419,7 +420,7 @@ function landedOriginalTip(
       label: "the pre-rebase tip",
       subject: originalTip,
       reference,
-      next: originalTipNext(originalTip, branchTip),
+      next: originalTipNext(root, originalTip, branchTip),
     }),
   );
   return originalTip;

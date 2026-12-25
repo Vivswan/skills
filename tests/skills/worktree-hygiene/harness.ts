@@ -264,11 +264,10 @@ export async function retire(
 }
 
 // Placeholders name commits by first appearance: <sha1> the fetched mainline, <sha2> the branch tip.
+// After a move the re-check names the branch again, RECHECKED, and the moved line above it says why.
 
 export const lines = (...text: string[]): string => text.join("\n");
-/** A step line as the script prints it: the gate's label in one column, then one fact. */
 export const step = (label: string, fact: string): string => `${label.padEnd(9)} ${fact}`;
-/** A closing block: the verdict and fact, the detail indented, `next:` last when there is one. */
 export const block = (
   verdict: string,
   fact: string,
@@ -294,7 +293,6 @@ export const LANDED = step("landed", "by ancestry, topic is contained in <sha1>"
 export const NO_TREE = step("worktree", "no worktree holds refs/heads/topic");
 export const HELD = step("recheck", "origin/main did not move, the gates still hold");
 export const MOVED = step("recheck", "origin/main moved from <sha1> to <sha3> while the gates ran");
-// After a move the re-check names the branch again; the moved line above it says why.
 export const RECHECKED = "topic";
 export const DELETED = step("delete", "deleted refs/heads/topic, it was at <sha2>");
 export const RETIRED = block("ok", "topic retired at <sha2>, it landed on origin/main");
@@ -309,7 +307,6 @@ export const USAGE_FORMS = [
   "retire-branch.mts --branch <name> --pushed [options]",
   "retire-branch.mts --worktree <path> [options]",
 ];
-/** The hint under an ignored-entries count: the command that lists them. */
 export const listIgnored = (tree: string): string =>
   step(
     "worktree",
@@ -349,7 +346,6 @@ export const conflicts = (paths: string): string => {
   );
 };
 export const mergeCouldNotRun = `broken: ${notContained()}\n  the merge check could not run\n  git merge-tree --write-tree <sha1> <sha2>`;
-/** The prune pointer's lines, as the script prints them under a tree that is gone. */
 export const PRUNE_LINES = [
   "a missing worktree is pruned, not removed",
   "its steps are to enumerate the sweep, anchor the refs, and keep the registration",

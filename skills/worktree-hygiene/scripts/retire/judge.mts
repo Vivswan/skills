@@ -52,8 +52,9 @@ export const refuse: Exit = (fact, block = {}) =>
   );
 
 // A step line: the gate's label in one column, then one fact.
-export const step = (label: string, message: string): void =>
+export function step(label: string, message: string): void {
   emit(1, `${label.padEnd(9)} ${message}`);
+}
 
 // --- the preservation gates ----------------------------------------------------
 
@@ -85,9 +86,13 @@ const HOLDS_WORK_NEXT = "clear what is listed, or keep the worktree";
 // The way out of a branch the mainline does not hold.
 export const UNLANDED_NEXT = "land the branch first, or remove its worktree alone with --worktree";
 
-// The way out of a pre-rebase tip the mainline does not hold.
-export const originalTipNext = (originalTip: string, branchTip: string): string =>
-  `run git range-diff ${short(originalTip)}...${short(branchTip)}, the rebase may have dropped work`;
+// The way out of a pre-rebase tip the mainline does not hold: a command pasted from anywhere,
+// so it names the repository, quoted for a POSIX shell by git itself.
+export function originalTipNext(root: string, originalTip: string, branchTip: string): string {
+  const quoted = gitOrBroken(root, ["rev-parse", "--sq-quote", root]).trim();
+  const range = `${short(originalTip)}...${short(branchTip)}`;
+  return `run git -C ${quoted} range-diff ${range}, the rebase may have dropped work`;
+}
 
 // Named arguments: the swapped order exits 0 on exactly the unlanded work the gates protect.
 function contained(root: string, args: { subject: string; reference: string }): boolean {
@@ -303,7 +308,7 @@ export function reverify(gates: Gates): void {
       label: "the pre-rebase tip",
       subject: proven.originalTip,
       reference: currentTip,
-      next: originalTipNext(proven.originalTip, branchTip),
+      next: originalTipNext(root, proven.originalTip, branchTip),
     }),
   );
 }
