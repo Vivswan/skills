@@ -81,7 +81,20 @@ export function ownerFiles(dir: string, owner: Owner, source: string): Files {
   };
 }
 
-export class RuntimeDirError extends Error {}
+/** No runtime directory, or a bad one named: the block names it and the way out; exit 2. */
+export class RuntimeDirError extends Error {
+  constructor(
+    message: string,
+    readonly next?: string,
+  ) {
+    super(message);
+  }
+}
+
+/** A state file that is not the daemon's own shape: moving it aside starts fresh; exit 2. */
+export class StateFileError extends Error {
+  readonly next = "move it aside to start fresh";
+}
 
 /**
  * Whether a socket is reachable at `path`, following a link: a symlinked inbox is reachable only
@@ -152,7 +165,8 @@ export function runtimeDir(env: NodeJS.ProcessEnv = process.env): string {
   }
 
   throw new RuntimeDirError(
-    `no usable runtime directory; set SESSION_EVENTS_DIR to a private directory\n  ${refused.join("\n  ")}`,
+    `no usable runtime directory\n${refused.join("\n")}`,
+    "set SESSION_EVENTS_DIR to a private directory",
   );
 }
 
@@ -187,11 +201,11 @@ function readSavedState<Target>(files: Files): State<Target> {
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error(`${files.state} is not JSON; move it aside to start fresh`);
+    throw new StateFileError(`${files.state} is not JSON`);
   }
   const state = parsed as Partial<State<Target>> | null;
   if (typeof state !== "object" || state === null || Array.isArray(state)) {
-    throw new Error(`${files.state} is not an object; move it aside to start fresh`);
+    throw new StateFileError(`${files.state} is not an object`);
   }
   return {
     targets: Object.assign(noTargets<Target>(), state.targets),

@@ -113,7 +113,7 @@ describe("session-events.mts", () => {
     await s.start({ inbox: box.path });
     const r = s.run(["watch", "t1"], { inbox: box.path });
     expect(r.code).toBe(0);
-    expect(r.stdout).toBe(`watching t1 for session ${process.pid}; 1 target(s)\n`);
+    expect(r.stdout).toBe(`ok: watching t1 for session ${process.pid}\n  1 target watched\n`);
     const frames = await box.frames(1);
     expect(frames).toHaveLength(1);
     const frame = parseFrame(frames[0] as string);
@@ -144,7 +144,7 @@ describe("session-events.mts", () => {
     const [event] = s.events();
     expect(Object.keys(event as object)).toEqual(["id", "at", "target", "kind", "text", "url"]);
     expect(event).toMatchObject({ id: 1, target: "t1", kind: "changed", text: "t1: hello" });
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toBe("polled; 1 event(s)\n");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toBe("ok: polled, 1 event\n");
     expect(text((await box.frames(2))[1] as string)).toBe(
       ["t1: plain", "https://example.com/t1", CLOSING].join("\n"),
     );
@@ -178,13 +178,14 @@ describe("session-events.mts", () => {
       [1, "note", "t1: all quiet"],
       [2, "alert", "t2: broken"],
     ]);
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toBe("polled; 1 event(s)\n");
-    expect(s.log()).toContain("poll: 1 event(s), quiet");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toBe("ok: polled, 1 event\n");
+    expect(s.log()).toContain("poll: 1 event, quiet");
     expect(s.log()).toContain("event #3 changed: t1: still quiet");
     const status = s.run(["status"], { inbox: box.path }).stdout.trim().split("\n");
-    expect(status.at(-1)).toMatch(/^last event: #3 at \S+ changed: t1: still quiet$/);
+    expect(status.at(-2)).toMatch(/^last event {2}#3 at \S+ changed$/);
+    expect(status.at(-1)).toBe("  t1: still quiet");
     // The control for "the note sent nothing": the next frame is the unlevelled event's.
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toBe("polled; 1 event(s)\n");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toBe("ok: polled, 1 event\n");
     expect(headlines(await box.frames(2))).toEqual(["t2: broken", "t2: fixed"]);
     const all = s.run(["wait", "--since", "0", "--timeout", "1"], { inbox: box.path });
     expect(all.code).toBe(0);
@@ -228,7 +229,7 @@ describe("session-events.mts", () => {
     expect(await daemon.exited).toBe(0);
   }, 30000);
 
-  test("a usage mistake (no session and no --id, a bad --id, --pid on a session, an unknown command, option, interval, mode, or target) exits 2 before any socket or frame, the usage block after the reason", async () => {
+  test("a usage mistake (no session and no --id, a bad --id, --pid on a session, an unknown command, option, interval, mode, or target) exits 2 before any socket or frame, a usage block, never the whole help", async () => {
     const s = new Fake("usage");
     const box = await s.inbox("a");
     const cases: Array<[string[], RunOptions, string]> = [
@@ -262,16 +263,17 @@ describe("session-events.mts", () => {
       [["unwatch"], { inbox: box.path }, "missing <target> or --all"],
       [["unwatch", "t1", "--all"], { inbox: box.path }, "--all takes no target"],
       [["wait", "--since", "x"], { inbox: box.path }, "--since must be a whole number"],
-      [["status"], { inbox: join(s.dir, "inbox.sock") }, "cannot tell the session's pid"],
+      [["status"], { inbox: join(s.dir, "inbox.sock") }, "the session's pid is unknown"],
     ];
     for (const [args, options, reason] of cases) {
       const r = s.run(args, options);
       expect([args.join(" "), r.code]).toEqual([args.join(" "), 2]);
+      // The usage block: the reason, the command forms, the way out; never the whole help.
+      expect(r.stderr.startsWith("usage: ")).toBe(true);
       expect(r.stderr).toContain(reason);
-      // The usage block follows the reason.
-      expect(r.stderr.indexOf("usage: fake-source.mts <command> [options]")).toBeGreaterThan(
-        r.stderr.indexOf(reason),
-      );
+      expect(r.stderr).toContain("\n  fake-source.mts <command> [options]\n");
+      expect(r.stderr).not.toContain("prints:");
+      expect(r.stderr.split("\n").at(-2)?.startsWith("next: ")).toBe(true);
     }
     expect(existsSync(s.socketPath())).toBe(false);
     expect(await box.frames(0)).toEqual([]);
@@ -283,7 +285,7 @@ describe("session-events.mts", () => {
       env: { FAKE_SOURCE_NAME: 'fake"events' },
     });
     expect(badName.code).toBe(2);
-    expect(badName.stderr).toContain("the source's name must match");
+    expect(badName.stderr).toContain("broken: the source's name must match");
     const brokenDir = s.run(["status"], {
       inbox: box.path,
       env: { SESSION_EVENTS_DIR: `${s.dir}/a\nb` },
@@ -326,7 +328,7 @@ describe("session-events.mts", () => {
       t1: { name: "t1", polls: 2 },
       t2: { name: "t2", polls: 2 },
     });
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 events");
     expect(s.log()).toContain("poll failed (1 in a row): boom");
     s.stop({ inbox: box.path });
     // The stop saved the state once more: still the cursors the failed poll never moved.
@@ -347,7 +349,7 @@ describe("session-events.mts", () => {
 
     const one = s.run(["unwatch", "t1/a"], { inbox: box.path });
     expect(one.code).toBe(0);
-    expect(one.stdout).toBe(`unwatched t1/a for session ${process.pid}\n`);
+    expect(one.stdout).toBe(`ok: unwatched t1/a for session ${process.pid}\n`);
     expect(s.state().targets).toEqual({ t1: { name: "t1", polls: 1, muted: ["a"] } });
 
     const held = s.spawn(["poll"], { inbox: box.path });
@@ -378,12 +380,14 @@ describe("session-events.mts", () => {
     ]) {
       const r = s.run(args, { inbox: box.path });
       expect(r.code).toBe(3);
-      expect(r.stderr).toContain(`no ${NAME} daemon answers for session ${process.pid}`);
-      expect(r.stderr).toContain(`\n  ${START}\n`);
+      expect(r.stderr).toContain(
+        `broken: no ${NAME} daemon answers for session ${process.pid}\n  socket `,
+      );
+      expect(r.stderr).toContain(`\nnext: ${START}\n`);
     }
     const named = s.run(["status", "--id", "codex-12"]);
     expect(named.code).toBe(3);
-    expect(named.stderr).toContain(`\n  ${START} --id codex-12\n`);
+    expect(named.stderr).toContain(`\nnext: ${START} --id codex-12\n`);
     const stopped = s.run(["stop"], { inbox: box.path });
     expect(stopped.code).toBe(0);
     expect(stopped.stdout).toContain("no daemon running");
@@ -407,7 +411,7 @@ describe("session-events.mts", () => {
     expect([result.exitCode, result.stderr.toString()]).toEqual([
       3,
       expect.stringContaining(
-        ` on ${join(ccTmp, `session-events-${uid}`, `${process.pid}.${NAME}.sock`)};`,
+        `\n  socket ${join(ccTmp, `session-events-${uid}`, `${process.pid}.${NAME}.sock`)}\n`,
       ),
     ]);
   }, 30000);
@@ -465,10 +469,10 @@ describe("session-events.mts", () => {
     expect(exit).toBe(0);
     const lastWords = await new Response(daemon.stderr as ReadableStream).text();
     const sink = `daemon --id sink-${process.pid} --pid ${process.pid}`;
-    expect(lastWords).toContain(`${box.path}, is gone: no message can reach this session`);
+    expect(lastWords).toContain(`${box.path}, is gone\n  no message can reach this session`);
     expect(lastWords).toContain(sink);
     // The sink starts with no targets and no cursor: the words name what was watched and where to read from.
-    expect(lastWords).toContain("with the flags it was given: a,");
+    expect(lastWords).toContain("with the flags it was given: a\n");
     expect(lastWords).toContain(`wait --id sink-${process.pid} --since 0`);
     expect(lastWords).toContain(`events through #0 are in ${events}`);
     expect(existsSync(socket)).toBe(false);
@@ -529,7 +533,7 @@ describe("session-events.mts", () => {
     );
     expect(first.exitCode).toBeNull();
     expect(s.run(["status"], { inbox: box.path }).stdout).toContain(
-      `daemon: running (pid ${first.pid})`,
+      `daemon      running, pid ${first.pid},`,
     );
     const stateBefore = readFileSync(s.files().state, "utf-8");
     const logLines = s.log().split("\n").length;
@@ -570,7 +574,7 @@ describe("session-events.mts", () => {
     held.write(
       `${JSON.stringify({ cmd: "watch", key: "t3", target: { name: "t3", polls: 0 } })}\n`,
     );
-    expect(await replied).toBe('{"ok":false,"error":"daemon stopping; retry"}\n');
+    expect(await replied).toBe('{"ok":false,"error":"daemon stopping","next":"retry"}\n');
     expect(Object.keys(s.state().targets)).toEqual(["t1", "t2"]);
   }, 30000);
 
@@ -623,7 +627,7 @@ describe("session-events.mts", () => {
     const owner = { pid: process.pid, inbox: dead };
     expect(refused.events(owner).map((e) => [e.id, e.kind])).toEqual([[1, "changed"]]);
     expect(refused.log(owner)).toContain(`delivery of #1 to ${dead} failed: ECONNREFUSED`);
-    expect(refused.run(["status"], { inbox: dead }).stdout).toContain("daemon: running");
+    expect(refused.run(["status"], { inbox: dead }).stdout).toContain("daemon      running");
     refused.stop({ inbox: dead });
   }, 30000);
 
@@ -646,7 +650,7 @@ describe("session-events.mts", () => {
     expect(s.events().map((e) => e.id)).toEqual([1, 2]);
     expect(s.state().targets).toEqual({ t1: { name: "t1", polls: 2 } });
     // The key is the text the user typed; a second watch of it replaces the target, cursor and all.
-    expect(s.run(["watch", "t1"], { inbox: box.path }).stdout).toContain("1 target(s)");
+    expect(s.run(["watch", "t1"], { inbox: box.path }).stdout).toContain("1 target watched");
     expect(s.state().targets).toEqual({ t1: { name: "t1", polls: 1 } });
     s.stop({ inbox: box.path });
 
@@ -676,7 +680,7 @@ describe("session-events.mts", () => {
     );
     await s.start({ id: "probe" });
     expect(s.run(["watch", "t1", ...id]).code).toBe(0);
-    expect(s.run(["poll", ...id]).stdout).toContain("1 event(s)");
+    expect(s.run(["poll", ...id]).stdout).toContain("1 event\n");
     const since1 = s.run(["wait", "--since", "1", "--timeout", "1", ...id]);
     expect(since1.code).toBe(0);
     const lines = since1.stdout.trim().split("\n");
@@ -685,10 +689,10 @@ describe("session-events.mts", () => {
     expect(lines[1]).toBe("cursor: 2");
     const timedOut = s.run(["wait", "--since", "2", "--timeout", "1", ...id]);
     expect(timedOut.code).toBe(4);
-    expect(timedOut.stdout).toContain("cursor: 2");
+    expect(timedOut.stdout).toBe("no event after 1 s\ncursor: 2\n");
     const blocking = s.spawn(["wait", "--since", "2", "--timeout", "20", ...id]);
     await Bun.sleep(300);
-    expect(s.run(["poll", ...id]).stdout).toContain("1 event(s)");
+    expect(s.run(["poll", ...id]).stdout).toContain("1 event\n");
     expect(await blocking.exited).toBe(0);
     const unblocked = (await new Response(blocking.stdout as ReadableStream).text())
       .trim()
@@ -708,13 +712,18 @@ describe("session-events.mts", () => {
     expect(await orphaned.exited).toBe(3);
     expect(Date.now() - stoppedAt).toBeLessThan(5000);
     expect(await new Response(orphaned.stdout as ReadableStream).text()).toContain("cursor: 3");
+    const orphanedWords = await new Response(orphaned.stderr as ReadableStream).text();
+    expect(orphanedWords).toContain(
+      "daemon for file sink probe stopped while this wait was running\n  socket ",
+    );
+    expect(orphanedWords).toContain("\nnext: bun ");
     expect(s.run(["wait", "--since", "3", "--timeout", "1", ...id]).code).toBe(3);
     // An event appended in the same second the daemon stops is read before the stop is declared:
     // the reader gets the line and the cursor past it, not exit 3 with the old cursor.
     await s.start({ id: "probe" });
     const lastWords = s.spawn(["wait", "--since", "3", "--timeout", "20", ...id]);
     await Bun.sleep(300);
-    expect(s.run(["poll", ...id]).stdout).toContain("1 event(s)");
+    expect(s.run(["poll", ...id]).stdout).toContain("1 event\n");
     s.stop({ id: "probe" });
     expect(await lastWords.exited).toBe(0);
     const last = (await new Response(lastWords.stdout as ReadableStream).text()).trim().split("\n");
@@ -733,27 +742,19 @@ describe("session-events.mts", () => {
     const counts: string[] = [];
     for (let i = 0; i < 8; i += 1) counts.push(s.run(["poll"], { inbox: box.path }).stdout.trim());
     expect(counts).toEqual([
-      "polled; 0 event(s)",
-      "polled; 0 event(s)",
-      "polled; 1 event(s)",
-      "polled; 0 event(s)",
-      "polled; 0 event(s)",
-      "polled; 0 event(s)",
-      "polled; 0 event(s)",
-      "polled; 1 event(s)",
+      "ok: polled, 0 events",
+      "ok: polled, 0 events",
+      "ok: polled, 1 event",
+      "ok: polled, 0 events",
+      "ok: polled, 0 events",
+      "ok: polled, 0 events",
+      "ok: polled, 0 events",
+      "ok: polled, 1 event",
     ]);
     const frames = await box.frames(2);
     expect(frames.map(text)).toEqual([
-      [
-        `${NAME}: the last 3 polls failed; read the daemon log for the reason`,
-        s.files().log,
-        CLOSING,
-      ].join("\n"),
-      [
-        `${NAME}: the last 3 polls failed; read the daemon log for the reason`,
-        s.files().log,
-        CLOSING,
-      ].join("\n"),
+      [`${NAME}: the last 3 polls failed, see the daemon log`, s.files().log, CLOSING].join("\n"),
+      [`${NAME}: the last 3 polls failed, see the daemon log`, s.files().log, CLOSING].join("\n"),
     ]);
     const [trouble] = s.events();
     expect(Object.keys(trouble as object)).toEqual(["id", "at", "kind", "text", "url"]);
@@ -773,7 +774,7 @@ describe("session-events.mts", () => {
     ]);
     // A failed poll saves nothing: the cursor still counts the polls that returned.
     expect(s.state().targets).toEqual({ t1: { name: "t1", polls: 2 } });
-    expect(s.run(["status"], { inbox: box.path }).stdout).toContain("daemon: running");
+    expect(s.run(["status"], { inbox: box.path }).stdout).toContain("daemon      running");
     s.stop({ inbox: box.path });
   }, 40000);
 
@@ -799,7 +800,7 @@ describe("session-events.mts", () => {
     expect(four).toBeLessThan(7900);
     expect(five).toBeGreaterThanOrEqual(900);
     expect(five).toBeLessThan(2500);
-    expect(s.log()).toContain("poll: 0 event(s), quiet; next in 2 s");
+    expect(s.log()).toContain("poll: 0 events, quiet; next in 2 s");
     s.stop({ inbox: box.path });
 
     const slow = new Fake("intervals-flag");
@@ -820,29 +821,32 @@ describe("session-events.mts", () => {
     s.polls({ events: [changed("t1", "first line\nsecond line")] }, { events: [] });
     const daemon = await s.start({ inbox: box.path });
     expect(s.run(["watch", "t1"], { inbox: box.path }).code).toBe(0);
-    expect(s.run(["watch", "t2"], { inbox: box.path }).stdout).toContain("2 target(s)");
+    expect(s.run(["watch", "t2"], { inbox: box.path }).stdout).toContain("2 targets watched");
     // A key is any text the user typed, the one that names an object's prototype included.
-    expect(s.run(["watch", "__proto__"], { inbox: box.path }).stdout).toContain("3 target(s)");
+    expect(s.run(["watch", "__proto__"], { inbox: box.path }).stdout).toContain(
+      "3 targets watched",
+    );
     expect(Object.keys(s.state().targets)).toEqual(["t1", "t2", "__proto__"]);
     const { socket, log, events } = s.files();
     const status = s.run(["status"], { inbox: box.path }).stdout.split("\n");
     expect(status.slice(0, 8)).toEqual([
-      `daemon: running (pid ${daemon.pid}) for session ${process.pid}`,
-      `socket: ${socket}`,
-      `log: ${log}`,
-      `events: ${events}`,
-      "targets: 3",
+      `daemon      running, pid ${daemon.pid}, for session ${process.pid}`,
+      `socket      ${socket}`,
+      `log         ${log}`,
+      `events      ${events}`,
+      "targets     3",
       "  t1",
       "  t2",
       "  __proto__",
     ]);
-    expect(status[8]).toMatch(/^last event: #1 at \S+ changed: first line$/);
+    expect(status[8]).toMatch(/^last event {2}#1 at \S+ changed$/);
+    expect(status[9]).toBe("  first line");
     // A source with a summary gets its lines under each target: what stands right now. A key
     // naming a prototype property lists nothing, like any target the summary leaves out.
     s.fixtures({ summary: JSON.stringify({ t1: ["review requested", "2 checks pending"] }) });
     const summarised = s.run(["status"], { inbox: box.path }).stdout.split("\n");
     expect(summarised.slice(4, 11)).toEqual([
-      "targets: 3",
+      "targets     3",
       "  t1",
       "    review requested",
       "    2 checks pending",
@@ -853,17 +857,63 @@ describe("session-events.mts", () => {
     expect(s.run(["unwatch", "__proto__"], { inbox: box.path }).code).toBe(0);
     const one = s.run(["unwatch", "t1"], { inbox: box.path });
     expect(one.code).toBe(0);
-    expect(one.stdout).toBe(`unwatched t1 for session ${process.pid}\n`);
-    expect(s.run(["status"], { inbox: box.path }).stdout).toContain("targets: 1\n  t2\n");
+    expect(one.stdout).toBe(`ok: unwatched t1 for session ${process.pid}\n`);
+    expect(s.run(["status"], { inbox: box.path }).stdout).toContain("targets     1\n  t2\n");
     const unknown = s.run(["unwatch", "t9"], { inbox: box.path });
     expect(unknown.code).toBe(2);
     expect(unknown.stderr).toContain("daemon: t9 is not watched");
     const all = s.run(["unwatch", "--all"], { inbox: box.path });
     expect(all.code).toBe(0);
-    expect(all.stdout).toBe(`unwatched everything for session ${process.pid}\n`);
-    expect(s.run(["status"], { inbox: box.path }).stdout).toContain("targets: 0");
+    expect(all.stdout).toBe(`ok: unwatched everything for session ${process.pid}\n`);
+    expect(s.run(["status"], { inbox: box.path }).stdout).toContain("targets     0");
     s.stop({ inbox: box.path });
   }, 30000);
+
+  test("--help and -h win from any position, and the help lists prints and exits one item per line", () => {
+    const s = new Fake("help");
+    const help = s.run(["--help"]);
+    expect([help.code, help.stderr]).toEqual([0, ""]);
+    expect(help.stdout.startsWith("usage: fake-source.mts <command> [options]\n")).toBe(true);
+    expect(help.stdout).toContain("\nprints: one message per poll with alerts");
+    expect(help.stdout).toContain("\n        status and daemon: one line per fact\n");
+    expect(help.stdout).toContain(
+      "\n        watch, unwatch, poll, stop: a closing block, ok or broken\n        a wrong invocation: a usage block\n",
+    );
+    expect(
+      help.stdout.split("\n").filter((line) => /^(exits: {2}| {8})[0-4] {2}/.test(line)),
+    ).toHaveLength(5);
+    expect(
+      help.stdout.endsWith("        4  wait alone: the timeout passed with no newer line\n"),
+    ).toBe(true);
+    for (const line of help.stdout.split("\n")) expect(line.length).toBeLessThan(100);
+    for (const args of [
+      ["watch", "t1", "--help"],
+      ["status", "-h"],
+    ]) {
+      expect(s.run(args)).toEqual(help);
+    }
+  });
+
+  test("the daemon starts on five step lines, and the log keeps the same facts as one record", async () => {
+    const s = new Fake("banner");
+    const daemon = await s.start({ id: "banner" });
+    s.stop({ id: "banner" });
+    expect(await daemon.exited).toBe(0);
+    const { socket, log } = s.files({ id: "banner" });
+    expect(s.log({ id: "banner" })).toContain(
+      `${NAME} daemon ${daemon.pid} for file sink banner; socket ${socket}; log ${log}; poll every 1 s busy, doubling to 4 s idle; mode bypass`,
+    );
+    expect(await new Response(daemon.stdout as ReadableStream).text()).toBe(
+      [
+        `daemon      ${NAME}, pid ${daemon.pid}, for file sink banner`,
+        `socket      ${socket}`,
+        `log         ${log}`,
+        "poll        every 1 s busy, doubling to 4 s idle",
+        "mode        bypass",
+        "",
+      ].join("\n"),
+    );
+  });
 });
 
 describe("the example source", () => {
@@ -875,7 +925,7 @@ describe("the example source", () => {
     const file = join(s.dir, "build.log");
     writeFileSync(file, "");
     const id = ["--id", "example"];
-    await s.start({ id: "example" });
+    const daemon = await s.start({ id: "example" });
     expect(s.run(["watch", "relative.log", ...id]).stderr).toContain(
       "watch needs an absolute path",
     );
@@ -887,16 +937,23 @@ describe("the example source", () => {
       `watching ${file} for file sink example`,
     );
     // No summary on this source: the target line stands alone.
-    expect(s.run(["status", ...id]).stdout).toContain(`targets: 1\n  ${file}\nlast event: none\n`);
+    expect(s.run(["status", ...id]).stdout).toContain(
+      `targets     1\n  ${file}\nlast event  none\n`,
+    );
     const line = "error[E0425]: cannot find value `conf`\n";
     appendFileSync(file, line);
-    expect(s.run(["poll", ...id]).stdout).toContain("1 event(s)");
+    expect(s.run(["poll", ...id]).stdout).toContain("1 event\n");
     rmSync(file);
-    expect(s.run(["poll", ...id]).stdout).toContain("1 event(s)");
+    expect(s.run(["poll", ...id]).stdout).toContain("1 event\n");
     expect(s.events({ id: "example" }).map((e) => [e.kind, e.text, e.url])).toEqual([
       ["changed", `${file}: 0 to ${Buffer.byteLength(line)} bytes`, `file://${file}`],
       ["gone", `${file}: gone`, `file://${file}`],
     ]);
     s.stop({ id: "example" });
+    // Equal busy and idle intervals: the banner names one interval, no doubling.
+    expect(await daemon.exited).toBe(0);
+    expect(await new Response(daemon.stdout as ReadableStream).text()).toContain(
+      "poll        every 5 s\n",
+    );
   }, 30000);
 });

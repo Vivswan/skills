@@ -69,7 +69,7 @@ Six fields are optional:
 - **`idleInterval`:** the longest wait between polls.
   - A quiet poll doubles the wait from `interval` up to it.
   - The file source leaves it unset, so `5`.
-- **`usage`:** the source's own lines in `--help`, between the shared flags and the files: the target's forms and the source's own flags. The file source gives one line: the target is an absolute file path.
+- **`usage`:** the source's own lines in `--help`, between the shared flags and the `serves:` and `files:` lines: the target's forms and the source's own flags. The file source gives one line: the target is an absolute file path.
 - **`entry`:** the script the usage line and the start command name.
   - A source run as a bundle names the script it was built from.
   - The file source leaves it unset, so the running file.
@@ -223,7 +223,7 @@ A file-sink daemon runs until `stop`. `--pid <pid>` ends it with that process in
 **A `trouble` event naming the daemon log**
 
 ```text
-<name>: the last 3 polls failed; read the daemon log for the reason
+<name>: the last 3 polls failed, see the daemon log
 ```
 
 - **Means:** three polls in a row failed. The daemon keeps polling.

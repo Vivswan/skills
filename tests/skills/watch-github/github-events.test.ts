@@ -74,7 +74,7 @@ describe("github-events.mts", () => {
     expect(s.run(["watch", MAIN], { inbox: box.path }).code).toBe(0);
     expect(s.run(["watch", `${FORK}#3`], { inbox: box.path }).code).toBe(0);
     const before = s.rowsCalls().length;
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 events\n");
     expect(s.rowsCalls().slice(before)).toEqual(["example", "fork"]);
     const [example, fork] = s
       .ghCalls()
@@ -101,7 +101,7 @@ describe("github-events.mts", () => {
       `branch ${MAIN}: CI green on ${SHORT_A}: 0 workflows`,
     ]);
     expect(s.run(["status"], { inbox: box.path }).stdout).toContain(
-      `targets: 4\n  ${PR7}\n  ${REPO}#8\n  ${MAIN}\n  ${FORK}#3\n`,
+      `targets     4\n  ${PR7}\n  ${REPO}#8\n  ${MAIN}\n  ${FORK}#3\n`,
     );
     expect(s.violations()).toBe("");
     s.stop({ inbox: box.path });
@@ -137,9 +137,9 @@ describe("github-events.mts", () => {
     await s.start({ inbox: box.path });
     expect(s.run(["watch", PR7], { inbox: box.path }).code).toBe(0);
     expect(s.run(["watch", `${REPO}#8`], { inbox: box.path }).code).toBe(0);
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("2 event(s)");
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 event(s)");
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("2 events\n");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 events\n");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 events\n");
     const frames = await box.frames(1);
     expect(frames.map(text)).toEqual([
       [
@@ -201,7 +201,7 @@ describe("github-events.mts", () => {
     expect(s.run(["watch", PR7], { inbox: box.path }).code).toBe(0);
     expect(s.run(["watch", `${REPO}#8`], { inbox: box.path }).code).toBe(0);
     expect(s.run(["watch", `${REPO}#9`], { inbox: box.path }).code).toBe(0);
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("3 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("3 events\n");
     const frames = await box.frames(4);
     expect(text(frames[3] as string)).toBe(
       [
@@ -216,7 +216,7 @@ describe("github-events.mts", () => {
         CLOSING,
       ].join("\n"),
     );
-    expect(s.run(["status"], { inbox: box.path }).stdout).toContain("targets: 0");
+    expect(s.run(["status"], { inbox: box.path }).stdout).toContain("targets     0");
     expect(s.violations()).toBe("");
     s.stop({ inbox: box.path });
   }, 30000);
@@ -253,10 +253,10 @@ describe("github-events.mts", () => {
     });
     await s.start({ inbox: box.path });
     expect(s.run(["watch", PR7], { inbox: box.path }).code).toBe(0);
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("3 event(s)");
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("2 event(s)");
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("3 event(s)");
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("3 events\n");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("2 events\n");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("3 events\n");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event\n");
     expect(s.state().targets[PR7]).toMatchObject({
       seen: { row: { labels: ["needs-rebase", "urgent"] } },
     });
@@ -364,12 +364,16 @@ describe("github-events.mts", () => {
     await s.start({ inbox: box.path });
     expect(s.run(["watch", PR7], { inbox: box.path }).code).toBe(0);
     for (const count of [0, 1, 0]) {
-      expect(s.run(["poll"], { inbox: box.path }).stdout).toContain(`${count} event(s)`);
+      expect(s.run(["poll"], { inbox: box.path }).stdout).toContain(
+        `${count} event${count === 1 ? "" : "s"}\n`,
+      );
     }
     // UNKNOWN moves nothing: the conflict line still stands after it.
     expect(s.state().targets[PR7]).toMatchObject({ seen: { conflict: "told" } });
     for (const count of [0, 1, 2, 1, 1, 1, 2]) {
-      expect(s.run(["poll"], { inbox: box.path }).stdout).toContain(`${count} event(s)`);
+      expect(s.run(["poll"], { inbox: box.path }).stdout).toContain(
+        `${count} event${count === 1 ? "" : "s"}\n`,
+      );
     }
     expect(s.run(["watch", `${REPO}#8`], { inbox: box.path }).code).toBe(0);
     const conflicts = [`PR ${PR7}: conflicts with main; rebase needed`, PR7_URL, CLOSING].join(
@@ -479,7 +483,7 @@ describe("github-events.mts", () => {
     });
     await s.start({ inbox: box.path });
     expect(s.run(["watch", PR7], { inbox: box.path }).code).toBe(0);
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("2 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("2 events\n");
     const frames = await box.frames(2);
     expect(text(frames[1] as string)).toBe(
       [
@@ -529,7 +533,7 @@ describe("github-events.mts", () => {
         ],
       }),
     });
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event\n");
     expect(text((await box.frames(3))[2] as string)).toBe(
       [
         `PR ${PR7}: 1 new comment by hubot at src/x.ts:41`,
@@ -577,7 +581,7 @@ describe("github-events.mts", () => {
           ],
         }),
       });
-      expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
+      expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event\n");
     }
     expect(headlines(await box.frames(5)).slice(3)).toEqual([
       `PR ${PR7}: 2 new comments by hubot at src/x.ts:41`,
@@ -628,8 +632,8 @@ describe("github-events.mts", () => {
     });
     await s.start({ inbox: box.path });
     expect(s.run(["watch", MAIN, "--expect-workflow", "ci"], { inbox: box.path }).code).toBe(0);
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 event(s)");
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 events\n");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event\n");
     expect((await box.frames(2)).map(text)).toEqual([
       [
         `branch ${MAIN}: CI red on ${SHORT_A}: ci / test / Run tests`,
@@ -668,8 +672,8 @@ describe("github-events.mts", () => {
     });
     await s.start({ inbox: box.path });
     expect(s.run(["watch", MAIN, "--expect-workflow", "nope"], { inbox: box.path }).code).toBe(0);
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event\n");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 events\n");
     expect((await box.frames(1)).map(text)).toEqual([
       [
         `branch ${MAIN}: CI settled on ${SHORT_A} with no run of nope; check the workflow name`,
@@ -805,7 +809,10 @@ describe("github-events.mts", () => {
       ],
     ] as Array<[string[], string]>) {
       const r = s.run(args, { inbox: box.path });
-      expect({ code: r.code, refusal: r.stderr.split("\n")[0] }).toEqual({ code: 2, refusal });
+      expect({ code: r.code, refusal: r.stderr.split("\n")[0] }).toEqual({
+        code: 2,
+        refusal: `usage: ${refusal}`,
+      });
     }
 
     // A read that fails says nothing about the gate: the watch fails with gh's own words.
@@ -813,10 +820,10 @@ describe("github-events.mts", () => {
     const unread = s.run(["watch", PR7, "--expect-workflow", "CI"], { inbox: box.path });
     expect({ code: unread.code, why: unread.stderr.trim() }).toEqual({
       code: 1,
-      why: "gh api graphql exited 1: gh: HTTP 502",
+      why: "broken: gh api graphql exited 1: gh: HTTP 502",
     });
     rmSync(join(s.fixtureDir, "fail-recent-prs"));
-    expect(s.run(["status"], { inbox: box.path }).stdout).toContain("targets: 0");
+    expect(s.run(["status"], { inbox: box.path }).stdout).toContain("targets     0");
 
     // The same reads pass the names that ran. The fifth PR read finds nothing ran anywhere, and the
     // sixth is cut at one page of suites: neither can say `Checks` never ran.
@@ -878,8 +885,8 @@ describe("a head nothing runs on, and a target whose own reads keep failing", ()
     await s.start({ inbox: box.path });
     // PR 7 has no checks at all: pending for one poll, missing on the second, then quiet.
     expect(s.run(["watch", PR7, "--expect-workflow", "CI"], { inbox: box.path }).code).toBe(0);
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event\n");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 events\n");
     expect((await box.frames(1)).map(text)).toEqual([
       [
         `PR ${PR7}: no checks on ${SHORT_A} after 2 polls, so no run of CI; check the workflow name`,
@@ -904,13 +911,13 @@ describe("a head nothing runs on, and a target whose own reads keep failing", ()
     // are both quiet, so the daemon's log says so, and the second read is two doublings in.
     await s.start({ inbox: box.path, args: ["--interval", "1"] });
     expect(s.run(["watch", MAIN], { inbox: box.path }).code).toBe(0);
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 event(s)");
-    expect(s.log()).toContain("poll: 0 event(s), quiet; next in 4 s");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 events\n");
+    expect(s.log()).toContain("poll: 0 events, quiet; next in 4 s");
     expect(s.rowsCalls()).toEqual(["example", "example"]);
     expect(s.ghCalls().filter((call) => call.includes("checkSuites("))).toHaveLength(1);
     expect(s.state().targets[MAIN]).toMatchObject({ seen: { ci: "none", verdict: null } });
     // The rollup appears: that poll is busy, the next asks for the suites, and the head is pending.
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 events\n");
     const deadline = Date.now() + 3000;
     while (s.rowsCalls().length < 4 && Date.now() < deadline) await Bun.sleep(50);
     expect(s.rowsCalls().length).toBeGreaterThanOrEqual(4);
@@ -940,20 +947,18 @@ describe("a head nothing runs on, and a target whose own reads keep failing", ()
     writeFileSync(join(s.fixtureDir, "fail-rows"), "HTTP 502");
     await s.start({ inbox: box.path });
     expect(s.run(["watch", MAIN], { inbox: box.path }).code).toBe(0);
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 event(s)");
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 events\n");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event\n");
     expect((await box.frames(1)).map(text)).toEqual([
-      [
-        "github-events: the last 3 polls failed; read the daemon log for the reason",
-        s.files().log,
-        CLOSING,
-      ].join("\n"),
+      ["github-events: the last 3 polls failed, see the daemon log", s.files().log, CLOSING].join(
+        "\n",
+      ),
     ]);
     expect(s.log()).toContain("poll failed (3 in a row): gh api graphql exited 1: gh: HTTP 502");
     expect(s.state().targets[MAIN]).toMatchObject({ seen: null });
     expect(s.state().targets[MAIN]).not.toHaveProperty("readFailures");
     rmSync(join(s.fixtureDir, "fail-rows"));
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event\n");
     expect(headlines(await box.frames(2))[1]).toBe(
       `branch ${MAIN}: CI green on ${SHORT_A}: 0 workflows`,
     );
@@ -998,8 +1003,8 @@ describe("a head nothing runs on, and a target whose own reads keep failing", ()
     writeFileSync(join(s.fixtureDir, "fail-detail"), "GraphQL 502");
     expect(s.run(["watch", PR7], { inbox: box.path }).code).toBe(0);
     expect(s.run(["watch", `${REPO}#9`], { inbox: box.path }).code).toBe(0);
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("2 event(s)");
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("2 events\n");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 events\n");
     const frames = await box.frames(3);
     expect(headlines(frames).slice(0, 2)).toEqual([
       `PR ${REPO}#8: CI green on ${SHORT_A}: 0 workflows`,
@@ -1021,7 +1026,7 @@ describe("a head nothing runs on, and a target whose own reads keep failing", ()
       ["trouble", 7],
       ["merged", 9],
     ]);
-    expect(s.run(["status"], { inbox: box.path }).stdout).toContain(`targets: 1\n  ${PR7}\n`);
+    expect(s.run(["status"], { inbox: box.path }).stdout).toContain(`targets     1\n  ${PR7}\n`);
     expect(
       s
         .log()
@@ -1031,7 +1036,7 @@ describe("a head nothing runs on, and a target whose own reads keep failing", ()
     expect(s.state().targets[PR7]).toMatchObject({ readFailures: 4, seen: null });
     // The read comes back: the baseline is taken, the gateless SUCCESS rollup is green, the count goes.
     rmSync(join(s.fixtureDir, "fail-detail"));
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event(s)");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event\n");
     expect(headlines(await box.frames(4))[3]).toBe(
       `PR ${PR7}: CI green on ${SHORT_A}: 0 workflows`,
     );

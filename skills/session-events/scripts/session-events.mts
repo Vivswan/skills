@@ -37,6 +37,7 @@ import {
   readEventsSince,
   runtimeDir,
   type State,
+  StateFileError,
   saveState,
 } from "./state.mts";
 
@@ -44,8 +45,15 @@ export type { Event, Level } from "./state.mts";
 
 // --- the source contract -------------------------------------------------------
 
-/** A command-line mistake, in the daemon's own arguments or in a target a source refuses: exit 2. */
-export class UsageError extends Error {}
+/** A command-line mistake, in the daemon's own arguments or in a target a source refuses, exit 2: the usage block names it, the command forms, and the way out, `rerun with --help` unless the error says another. */
+export class UsageError extends Error {
+  constructor(
+    message: string,
+    readonly next = "rerun with --help",
+  ) {
+    super(message);
+  }
+}
 
 /**
  * What a source hands the daemon for one event; the daemon numbers and stamps it. The text is the
@@ -81,7 +89,7 @@ export interface Source<Target extends object> {
   /** The longest wait between polls: a quiet poll doubles the wait, up to this; defaults to `interval`. */
   idleInterval?: number;
 
-  /** Lines the usage text ends with: the target's forms and the source's own flags after `watch`. */
+  /** The source's own lines in `--help`, between the shared flags and the `serves:` and `files:` lines: the target's forms and the source's own flags after `watch`. */
   usage?: string[];
 
   /** The script a user runs for this source, when the running file is another (a bundle built from it): the usage line and the start command name it. Defaults to the running file. */
@@ -118,7 +126,7 @@ export function runEvents<Target extends object>(source: Source<Target>): void {
       process.exitCode = code;
     },
     (error: unknown) => {
-      console.error(errorText(error));
+      console.error(closing("broken", blockOf(errorText(error))));
       process.exitCode = 1;
     },
   );
@@ -134,6 +142,9 @@ const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 // The floor of every poll interval, as `--help` prints it.
 const MIN_INTERVAL_SECONDS = 1;
+
+// The column a step line's fact starts in: the longest label, `last event`, and two spaces.
+const LABEL_WIDTH = 12;
 
 // A day: past that, the poll timer's milliseconds overflow the 32-bit timer and fire at once.
 const MAX_INTERVAL_SECONDS = 86_400;
@@ -163,16 +174,65 @@ const MAX_TIMER_MS = 2_147_483_647;
 const SOCKET_PATH_MAX = 104;
 
 // The reply to a command a stopping daemon refuses, and the error of the watch its stop cut short.
-const STOPPING_ERROR = "daemon stopping; retry";
+const STOPPING = { error: "daemon stopping", next: "retry" } as const;
+
+/** A watch queued behind a poll the shutdown drained: it is answered with the stopping reply. */
+class StoppingError extends Error {
+  constructor() {
+    super(STOPPING.error);
+  }
+}
 
 // A daemon owned by its own process, or by the wrapper that lives as long as it does, would never end.
-const SELF_OWNED = "--pid names this very process; pass the agent's own pid";
+const SELF_OWNED = "--pid names this very process";
 
-class ToolingError extends Error {}
-class NoDaemonError extends Error {}
+/** A read or a write the tool could not make: the block names it, and the way out when there is one; exit 2. */
+class ToolingError extends Error {
+  constructor(
+    message: string,
+    readonly next?: string,
+  ) {
+    super(message);
+  }
+}
 
-function usage(message: string): never {
-  throw new UsageError(message);
+/** What a run ends on. */
+interface Verdict {
+  readonly fact: string;
+  readonly detail?: readonly string[];
+  readonly next?: string;
+}
+
+/** No daemon answered: the block names the socket and the command that starts one; exit 3. */
+class NoDaemonError extends Error {
+  constructor(readonly verdict: Verdict) {
+    super(verdict.fact);
+  }
+}
+
+function usage(message: string, next?: string): never {
+  throw new UsageError(message, next);
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+function closing(word: "ok" | "broken" | "usage", verdict: Verdict): string {
+  const lines = [`${word}: ${verdict.fact}`];
+  for (const line of verdict.detail ?? []) lines.push(`  ${line}`);
+  if (verdict.next !== undefined) lines.push(`next: ${verdict.next}`);
+  return lines.join("\n");
+}
+
+function stepLine(label: string, fact: string): string {
+  return `${label.padEnd(LABEL_WIDTH)}${fact}`;
+}
+
+/** A message of several lines as a block: the first line is the fact, the rest the detail, their own indent dropped. */
+function blockOf(message: string): Verdict {
+  const [fact = "", ...rest] = message.split("\n");
+  return { fact, detail: rest.map((line) => line.trimStart()) };
 }
 
 function errorText(error: unknown): string {
@@ -217,25 +277,49 @@ interface Context<Target extends object> {
 
 // --- usage and arguments ----------------------------------------------------------
 
-function usageText(entry: string, source: Source<object>): string {
+/** The command forms, as the help and every usage block print them. */
+function synopsis(entry: string): string[] {
   return [
-    `usage: ${entry} <command> [options]`,
+    `${entry} <command> [options]`,
     "  daemon [--interval <s>] [--mode bypass|prompting] [--id <name> [--pid <pid>]]",
     "  watch <target> [the source's flags] [--id <name>]",
     "  unwatch <target> | --all [--id <name>]",
     "  wait [--since <id>] [--timeout <s>] [--id <name>]",
     "  poll | status | stop [--id <name>]",
-    "the daemon serves the Claude Code session named by CLAUDE_CODE_MESSAGING_SOCKET and exits with it;",
-    "--id <name> names a file-sink daemon for an agent without an inbox instead, --pid <pid> ends it with that process;",
-    "--mode is the session's permission mode, carried in the envelope: bypass (the default) or prompting;",
-    `--interval is ${source.interval} s by default, ${MIN_INTERVAL_SECONDS} to ${MAX_INTERVAL_SECONDS}`,
+  ];
+}
+
+function usageText(entry: string, source: Source<object>): string {
+  const [first = "", ...forms] = synopsis(entry);
+  return [
+    `usage: ${first}`,
+    ...forms,
+    "  --id <name>        a file-sink daemon for an agent without an inbox",
+    "  --pid <pid>        daemon, with --id: the daemon ends with that process",
+    "  --mode <mode>      daemon: the session's permission mode, in the envelope (default: bypass)",
+    `  --interval <s>     daemon: the busy poll interval, ${MIN_INTERVAL_SECONDS} to ${MAX_INTERVAL_SECONDS} (default: ${source.interval})`,
+    "  --since <id>       wait: the events after this id (default: the last one)",
+    `  --timeout <s>      wait: gives up after this long, exit 4 (default: ${DEFAULT_WAIT_TIMEOUT_SECONDS})`,
+    "  --help, -h         this help, from any position on the line",
     ...(source.usage ?? []),
-    `files: <dir>/<pid>-<start>.${source.name}.{state.json,events.jsonl,log} and <dir>/<pid>.${source.name}.sock for a session; <id>.${source.name}.* for a file sink;`,
-    "  <dir> is $SESSION_EVENTS_DIR, else $XDG_RUNTIME_DIR/session-events, else $CLAUDE_CODE_TMPDIR/session-events-<uid>, else <os tmpdir>/session-events-<uid>, else /tmp/session-events-<uid>",
-    `prints: one message per poll with alerts, wrapped in <cross-session-message from="uds:<socket>" from-name="${source.name}" from-mode="<mode>"> and ending "automated notice from ${source.name}; no reply needed";`,
-    "  wait prints the new events as JSON lines, then cursor: <id>",
-    "exits: 0 ok (stop with no daemon running, and a second daemon start, are ok too); 2 usage, a state file that is not JSON, or no runtime directory;",
-    "       3 no daemon answers for this session: stderr names the socket and the background command that starts one; 4 wait only: the timeout passed with no newer line",
+    "serves: the Claude Code session named by CLAUDE_CODE_MESSAGING_SOCKET, and exits with it",
+    `files:  <dir>/<pid>-<start>.${source.name}.{state.json,events.jsonl,log} for a session`,
+    `        <dir>/<pid>.${source.name}.sock, its control socket`,
+    `        <dir>/<id>.${source.name}.* for a file sink`,
+    "        <dir> is $SESSION_EVENTS_DIR, else $XDG_RUNTIME_DIR/session-events,",
+    "        else $CLAUDE_CODE_TMPDIR/session-events-<uid>, else <os tmpdir>/session-events-<uid>,",
+    "        else /tmp/session-events-<uid>",
+    "prints: one message per poll with alerts, in the envelope the skill page shows, from uds:<socket>",
+    "        wait: the new events as JSON lines, then cursor: <id>",
+    "        status and daemon: one line per fact",
+    "        watch, unwatch, poll, stop: a closing block, ok or broken",
+    "        a wrong invocation: a usage block",
+    "exits:  0  ok, a stop with no daemon running and a second daemon start included",
+    "        1  an error no other row names",
+    "        2  usage, a daemon's refusal, a misconfigured source, an unsupported platform,",
+    "           or an unusable runtime directory or state file",
+    "        3  no daemon answers, or it stopped under wait: the socket and the start command follow",
+    "        4  wait alone: the timeout passed with no newer line",
   ].join("\n");
 }
 
@@ -302,7 +386,9 @@ function resolveOwner(
 ): Owner {
   const pid = parsePositiveInt(pidValue, "--pid") ?? null;
   // `--pid $$` from a shell that execs the daemon as its last command names the daemon itself, or the wrapper that runs it as a bundle.
-  if (pid !== null && (pid === process.pid || pid === wrapperPid)) usage(SELF_OWNED);
+  if (pid !== null && (pid === process.pid || pid === wrapperPid)) {
+    usage(SELF_OWNED, "pass the agent's own pid");
+  }
   if (id !== undefined) {
     if (!ID_PATTERN.test(id)) usage(`--id must be a name of letters, digits, . _ or -, not ${id}`);
     if (/^\d+$/.test(id))
@@ -312,14 +398,21 @@ function resolveOwner(
   const inbox = env.CLAUDE_CODE_MESSAGING_SOCKET;
   if (!inbox) {
     usage(
-      "CLAUDE_CODE_MESSAGING_SOCKET is unset: not a Claude Code session; pass --id <name> to name a file-sink daemon instead",
+      "CLAUDE_CODE_MESSAGING_SOCKET is unset, so this session has no inbox to deliver to",
+      "pass --id <name> to run a file-sink daemon instead",
     );
   }
-  if (pid !== null) usage("--pid applies to --id; a session's daemon ends with the session");
+  if (pid !== null) {
+    usage(
+      "--pid applies to --id\na session's daemon ends with the session",
+      "drop --pid, or add --id <name> for a file sink",
+    );
+  }
   const sessionPid = parsePositiveInt(env.CLAUDE_PID, "CLAUDE_PID") ?? pidOf(inbox);
   if (sessionPid === null) {
     usage(
-      `cannot tell the session's pid: CLAUDE_PID is unset and the inbox is not <pid>.sock: ${inbox}`,
+      "the session's pid is unknown: the inbox is not <pid>.sock and CLAUDE_PID is unset",
+      "set CLAUDE_PID to the session's pid",
     );
   }
   return { id: null, inbox, pid: sessionPid, start: startToken(sessionPid, inbox) };
@@ -333,7 +426,8 @@ function filesOf(ctx: Context<object>, owner: Owner): Files {
   const files = ownerFiles(ctx.dir, owner, ctx.source.name);
   if (Buffer.byteLength(files.socket) > SOCKET_PATH_MAX) {
     usage(
-      `the socket path ${files.socket} is longer than the ${SOCKET_PATH_MAX} bytes a Unix socket allows; use a shorter --id or SESSION_EVENTS_DIR`,
+      `the socket path ${files.socket} is longer than the ${SOCKET_PATH_MAX} bytes this tool allows`,
+      "use a shorter --id or SESSION_EVENTS_DIR",
     );
   }
   return files;
@@ -348,21 +442,32 @@ function inboxGoneText(
 ): string {
   // The files carry the source name already, and a socket path has a length to keep.
   const sink = `sink-${owner.pid}`;
-  const again =
-    watched.length === 0
-      ? "watch each target again under it"
-      : `watch each target again under it, with the flags it was given: ${watched.join(", ")}`;
-  return [
-    `the inbox of ${describeOwner(owner)}, ${owner.inbox}, ${state}: no message can reach this session until it is restarted`,
-    `until then run a file sink as a background task, ${again}, and read it with wait as a background task, each from the cursor the one before printed:`,
-    `  bun "${ctx.entry}" daemon --id ${sink} --pid ${owner.pid}`,
-    `  bun "${ctx.entry}" watch <target> --id ${sink}`,
-    `  bun "${ctx.entry}" wait --id ${sink} --since 0`,
-  ].join("\n");
+  const lines = [
+    `the inbox of ${describeOwner(owner)}, ${owner.inbox}, ${state}`,
+    "no message can reach this session until it is restarted",
+    "until then run a file sink as a background task and watch each target again under it",
+  ];
+  if (watched.length > 0) lines.push(`with the flags it was given: ${watched.join(", ")}`);
+  lines.push(
+    "then read it with wait as a background task, each from the cursor the one before printed",
+    `bun "${ctx.entry}" daemon --id ${sink} --pid ${owner.pid}`,
+    `bun "${ctx.entry}" watch <target> --id ${sink}`,
+    `bun "${ctx.entry}" wait --id ${sink} --since 0`,
+  );
+  return lines.join("\n");
 }
 
 function startCommand(ctx: Context<object>, owner: Owner): string {
   return `bun "${ctx.entry}" daemon${owner.id === null ? "" : ` --id ${owner.id}`}`;
+}
+
+/** The exit-3 verdict: the fact, the socket nothing answered on, and the command that starts a daemon. */
+function noDaemon(ctx: Context<object>, owner: Owner, files: Files, fact: string): NoDaemonError {
+  return new NoDaemonError({
+    fact,
+    detail: [`socket ${files.socket}`, "start one as a background task of this session"],
+    next: startCommand(ctx, owner),
+  });
 }
 
 // --- control protocol --------------------------------------------------------
@@ -382,7 +487,7 @@ interface Status {
 
 type Reply =
   | { ok: true; events?: number; watched?: number; status?: Status }
-  | { ok: false; error: string };
+  | { ok: false; error: string; next?: string };
 
 async function connectOnce(path: string): Promise<Socket> {
   const socket = connect(path);
@@ -435,7 +540,7 @@ async function requestIfRunning(files: Files, command: Command): Promise<Reply |
 }
 
 function unwrap(reply: Reply): Reply & { ok: true } {
-  if (!reply.ok) throw new ToolingError(`daemon: ${reply.error}`);
+  if (!reply.ok) throw new ToolingError(`daemon: ${reply.error}`, reply.next);
   return reply;
 }
 
@@ -447,8 +552,11 @@ async function request(ctx: Context<object>, owner: Owner, command: Command): Pr
   const files = filesOf(ctx, owner);
   const reply = await requestIfRunning(files, command);
   if (reply === null) {
-    throw new NoDaemonError(
-      `no ${ctx.source.name} daemon answers for ${describeOwner(owner)} on ${files.socket}; start one as a background task of this session:\n  ${startCommand(ctx, owner)}`,
+    throw noDaemon(
+      ctx,
+      owner,
+      files,
+      `no ${ctx.source.name} daemon answers for ${describeOwner(owner)}`,
     );
   }
   return reply;
@@ -460,7 +568,12 @@ async function watch<Target extends object>(ctx: Context<Target>, args: string[]
   if (key === undefined || key.startsWith("--")) usage("watch needs a target");
   const target = ctx.source.parseTarget(args);
   const reply = unwrap(await request(ctx, owner, { cmd: "watch", key, target }));
-  console.log(`watching ${key} for ${describeOwner(owner)}; ${reply.watched} target(s)`);
+  console.log(
+    closing("ok", {
+      fact: `watching ${key} for ${describeOwner(owner)}`,
+      detail: [`${plural(reply.watched ?? 0, "target")} watched`],
+    }),
+  );
   return 0;
 }
 
@@ -471,7 +584,9 @@ async function unwatch(ctx: Context<object>, args: string[]): Promise<number> {
   if (all && key !== undefined) usage("--all takes no target");
   if (!all && key === undefined) usage("missing <target> or --all");
   unwrap(await request(ctx, owner, { cmd: "unwatch", key: all ? null : (key as string) }));
-  console.log(`unwatched ${all ? "everything" : key} for ${describeOwner(owner)}`);
+  console.log(
+    closing("ok", { fact: `unwatched ${all ? "everything" : key} for ${describeOwner(owner)}` }),
+  );
   return 0;
 }
 
@@ -479,7 +594,7 @@ async function poll(ctx: Context<object>, args: string[]): Promise<number> {
   const owner = resolveOwner(takeValue(args, "id"), undefined);
   positionals(args, 0);
   const reply = unwrap(await request(ctx, owner, { cmd: "poll" }));
-  console.log(`polled; ${reply.events} event(s)`);
+  console.log(closing("ok", { fact: `polled, ${plural(reply.events ?? 0, "event")}` }));
   return 0;
 }
 
@@ -488,11 +603,11 @@ async function stop(ctx: Context<object>, args: string[]): Promise<number> {
   positionals(args, 0);
   const reply = await requestIfRunning(filesOf(ctx, owner), { cmd: "stop" });
   if (reply === null) {
-    console.log(`no daemon running for ${describeOwner(owner)}`);
+    console.log(closing("ok", { fact: `no daemon running for ${describeOwner(owner)}` }));
     return 0;
   }
   unwrap(reply);
-  console.log("daemon stopped");
+  console.log(closing("ok", { fact: "daemon stopped" }));
   return 0;
 }
 
@@ -502,22 +617,23 @@ async function status(ctx: Context<object>, args: string[]): Promise<number> {
   const files = filesOf(ctx, owner);
   const reply = unwrap(await request(ctx, owner, { cmd: "status" })).status as Status;
   const last = readEventsSince(files, reply.lastEventId - 1).at(-1);
-  console.log(
-    [
-      `daemon: running (pid ${reply.pid}) for ${describeOwner(owner)}`,
-      `socket: ${files.socket}`,
-      `log: ${files.log}`,
-      `events: ${files.events}`,
-      `targets: ${reply.targets.length}`,
-      ...reply.targets.flatMap(({ key, summary }) => [
-        `  ${key}`,
-        ...summary.map((line) => `    ${line}`),
-      ]),
-      last
-        ? `last event: #${last.id} at ${last.at} ${last.kind}: ${last.text.split("\n")[0]}`
-        : "last event: none",
-    ].join("\n"),
-  );
+  const lines = [
+    stepLine("daemon", `running, pid ${reply.pid}, for ${describeOwner(owner)}`),
+    stepLine("socket", files.socket),
+    stepLine("log", files.log),
+    stepLine("events", files.events),
+    stepLine("targets", String(reply.targets.length)),
+  ];
+  for (const { key, summary } of reply.targets) {
+    lines.push(`  ${key}`, ...summary.map((line) => `    ${line}`));
+  }
+  if (last) {
+    lines.push(stepLine("last event", `#${last.id} at ${last.at} ${last.kind}`));
+    lines.push(`  ${last.text.split("\n")[0]}`);
+  } else {
+    lines.push(stepLine("last event", "none"));
+  }
+  console.log(lines.join("\n"));
   return 0;
 }
 
@@ -570,13 +686,16 @@ async function wait(ctx: Context<object>, args: string[]): Promise<number> {
 
   if (followed === "stopped") {
     console.log(`cursor: ${since}`);
-    throw new NoDaemonError(
-      `the ${ctx.source.name} daemon for ${describeOwner(owner)} stopped while this wait was running; start one as a background task of this session:\n  ${startCommand(ctx, owner)}`,
+    throw noDaemon(
+      ctx,
+      owner,
+      files,
+      `the ${ctx.source.name} daemon for ${describeOwner(owner)} stopped while this wait was running`,
     );
   }
 
   if (followed === "timeout") {
-    console.log(`no event after ${timeoutSeconds}s`);
+    console.log(`no event after ${timeoutSeconds} s`);
     console.log(`cursor: ${since}`);
     return 4;
   }
@@ -651,7 +770,7 @@ async function bindControlSocket(
     return null;
   } catch (error) {
     if (!isNobodyListening(error)) {
-      throw new ToolingError(`${path}: ${errorText(error)}; remove it`);
+      throw new ToolingError(`${path}: ${errorText(error)}`, "remove it");
     }
   }
   log(`replacing the stale control socket ${path}`);
@@ -830,7 +949,7 @@ class Daemon<Target extends object> {
     const trouble = this.number([
       {
         kind: "trouble",
-        text: `${this.source.name}: the last ${MAX_CONSECUTIVE_POLL_FAILURES} polls failed; read the daemon log for the reason`,
+        text: `${this.source.name}: the last ${MAX_CONSECUTIVE_POLL_FAILURES} polls failed, see the daemon log`,
         url: this.files.log,
       },
     ]);
@@ -874,7 +993,7 @@ class Daemon<Target extends object> {
       : Math.min(this.idleInterval, this.nextInterval * 2);
     const events = this.number(result.events);
     this.log(
-      `poll: ${events.length} event(s), ${result.busy ? "busy" : "quiet"}; next in ${this.nextInterval} s`,
+      `poll: ${plural(events.length, "event")}, ${result.busy ? "busy" : "quiet"}; next in ${this.nextInterval} s`,
     );
     this.commit(events);
     // A note is in the log for `wait` and `status`; the owner's inbox hears only the alerts.
@@ -916,8 +1035,15 @@ class Daemon<Target extends object> {
     saveState(this.files, this.state);
     // After the drain: the words name the targets and the last event as the final poll left them.
     if (this.inboxLost !== null) {
+      const gone = blockOf(this.inboxGoneText(Object.keys(this.state.targets), this.inboxLost));
       console.error(
-        `${this.inboxGoneText(Object.keys(this.state.targets), this.inboxLost)}\nevents through #${this.state.lastEventId} are in ${this.files.events}`,
+        closing("broken", {
+          fact: gone.fact,
+          detail: [
+            ...(gone.detail ?? []),
+            `events through #${this.state.lastEventId} are in ${this.files.events}`,
+          ],
+        }),
       );
     }
     this.closeServer();
@@ -967,7 +1093,7 @@ class Daemon<Target extends object> {
     this.state.targets[key] = target;
     saveState(this.files, this.state);
     this.log(`watch ${key}`);
-    if ((await this.runPoll()) === null) throw new Error(STOPPING_ERROR);
+    if ((await this.runPoll()) === null) throw new StoppingError();
     return { ok: true, watched: Object.keys(this.state.targets).length };
   }
 
@@ -1009,7 +1135,7 @@ class Daemon<Target extends object> {
    */
   private async dispatch(command: Command): Promise<Reply> {
     if (this.stopping && command.cmd !== "status" && command.cmd !== "stop") {
-      return { ok: false, error: STOPPING_ERROR };
+      return { ok: false, ...STOPPING };
     }
     switch (command.cmd) {
       case "watch":
@@ -1047,7 +1173,10 @@ class Daemon<Target extends object> {
     try {
       reply = await this.dispatch(frame as Command);
     } catch (error) {
-      reply = { ok: false, error: errorText(error) };
+      reply =
+        error instanceof StoppingError
+          ? { ok: false, ...STOPPING }
+          : { ok: false, error: errorText(error) };
       this.log(`control ${frame.cmd}: ${errorText(error)}`);
     }
     socket.end(`${JSON.stringify(reply)}\n`);
@@ -1098,7 +1227,11 @@ async function runDaemon<Target extends object>(
   const log = (line: string) => appendFileSync(files.log, `${new Date().toISOString()} ${line}\n`);
   const server = await bindControlSocket(files.socket, log);
   if (server === null) {
-    console.log(`another ${source.name} daemon already serves ${describeOwner(owner)}; exiting`);
+    console.log(
+      closing("ok", {
+        fact: `another ${source.name} daemon already serves ${describeOwner(owner)}`,
+      }),
+    );
     return 0;
   }
   let state: State<Target>;
@@ -1107,11 +1240,27 @@ async function runDaemon<Target extends object>(
   } catch (error) {
     server.close();
     rmSync(files.socket, { force: true });
-    throw new ToolingError(errorText(error));
+    throw new ToolingError(
+      errorText(error),
+      error instanceof StateFileError ? error.next : undefined,
+    );
   }
-  const banner = `${source.name} daemon ${process.pid} for ${describeOwner(owner)}; socket ${files.socket}; log ${files.log}; poll every ${busyInterval} s busy, doubling to ${idleInterval} s idle; mode ${mode}`;
-  console.log(banner);
-  log(banner);
+  const poll =
+    busyInterval === idleInterval
+      ? `every ${busyInterval} s`
+      : `every ${busyInterval} s busy, doubling to ${idleInterval} s idle`;
+  console.log(
+    [
+      stepLine("daemon", `${source.name}, pid ${process.pid}, for ${describeOwner(owner)}`),
+      stepLine("socket", files.socket),
+      stepLine("log", files.log),
+      stepLine("poll", poll),
+      stepLine("mode", mode),
+    ].join("\n"),
+  );
+  log(
+    `${source.name} daemon ${process.pid} for ${describeOwner(owner)}; socket ${files.socket}; log ${files.log}; poll ${poll}; mode ${mode}`,
+  );
   return new Daemon({
     ...schedule,
     source,
@@ -1153,14 +1302,14 @@ export async function main<Target extends object>(
     checkSource(source);
     if (process.platform === "win32") {
       throw new ToolingError(
-        "Windows inboxes require an auth token this tool does not send; not supported",
+        "Windows is not supported\nits inboxes require an auth token this tool does not send",
       );
     }
-    if (command === undefined) usage("missing <command>");
-    if (command === "--help" || command === "-h") {
+    if (argv.includes("--help") || argv.includes("-h")) {
       console.log(usageText(basename(entry), source));
       return 0;
     }
+    if (command === undefined) usage("missing <command>");
     const ctx: Context<Target> = { source, entry, dir: runtimeDir() };
     switch (command) {
       case "daemon":
@@ -1182,15 +1331,22 @@ export async function main<Target extends object>(
     }
   } catch (error) {
     if (error instanceof UsageError) {
-      console.error(`${error.message}\n${usageText(basename(entry), source)}`);
+      const block = blockOf(error.message);
+      console.error(
+        closing("usage", {
+          fact: block.fact,
+          detail: [...(block.detail ?? []), ...synopsis(basename(entry))],
+          next: error.next,
+        }),
+      );
       return 2;
     }
     if (error instanceof ToolingError || error instanceof RuntimeDirError) {
-      console.error(error.message);
+      console.error(closing("broken", { ...blockOf(error.message), next: error.next }));
       return 2;
     }
     if (error instanceof NoDaemonError) {
-      console.error(error.message);
+      console.error(closing("broken", error.verdict));
       return 3;
     }
     throw error;
