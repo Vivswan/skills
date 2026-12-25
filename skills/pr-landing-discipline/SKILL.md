@@ -52,7 +52,7 @@ The `--pr` form needs gh 2.97 or later: its raw reads ask gh for escape sequence
 The needle file carries:
 
 - **The author's real identifiers**, one per line, every spelling the author has published under: the name, employer, login, username, email, and machine name.
-- **The provenance phrases** a real-data fixture carries: the words that say a figure was measured or recorded from a real session or log. The `/orchestrator-mode` skill's `references/under-either-gate.md`, PII at Every Report and Landing, lists the two literal strings, at `skills/orchestrator-mode/references/under-either-gate.md` in this repository for an installation of this skill alone.
+- **The provenance phrases** a real-data fixture carries: the words that say a figure was measured or recorded from a real session or log. The `/orchestrator-mode` skill's `references/under-either-gate.md`, PII at Every Report and Landing, lists the two literal strings (`measured from`, `real logs`), at `skills/orchestrator-mode/references/under-either-gate.md` of the catalog this skill came from when it is installed alone.
 
 `--fixture` names a real-data fixture the PR replaces, one flag per replaced fixture, and is left out otherwise. Each old file at the merge base adds every full-precision ratio and 4+ digit integer to the needles, and each whole new file at the head is read, so an old figure cannot ride into the new fixture, the body, or a comment.
 
@@ -118,13 +118,14 @@ Between rounds, never poll. Where the `/watch-github` skill is installed, the PR
 - **A push waits for its commit.** A push chained with `;` ran after its commit had failed, and GitHub closed the PR as empty, so a topic push is chained with `&&` behind the commit and the targeted runs, and runs only when HEAD holds a commit the base lacks.
 
   ```bash
-  bun install --frozen-lockfile && bun run hooks \
+  <the repository's install and hook setup> \
     && git commit -m "<subject>" && <the targeted runs> \
     && test "$(git rev-list --count <base-remote>/<base>..HEAD)" -ge 1 \
-    && git push -u origin <branch>
+    && git push -u <remote> <branch>
   ```
 
-  - **The first line** is this repository's install and hook setup, idempotent, and a consumer substitutes its own: a worktree recreated without `node_modules` fails the hook's typecheck otherwise, and a failed install stops the chain before the commit.
+  - **The first line** is the repository's own install and hook setup, idempotent (`bun install --frozen-lockfile && bun run hooks` in one repository): a worktree recreated without its dependencies fails the hook's typecheck otherwise, and a failed install stops the chain before the commit.
+  - **`<remote>`** holds the topic branch, and `<base-remote>` is the one the PR merges into: the same remote unless the topic branch lives in a fork.
   - **The count** reads empty when the base ref does not resolve, so `test` fails and nothing is pushed, where comparing two `rev-parse` outputs would have passed.
   - **The landing itself**, a merge or a direct push to the mainline, stays the separate exit-conditioned command Who Merges defines: the `&&` above hangs on exit codes that are verdicts, the commit's and the runs', never on a gate's log.
 
