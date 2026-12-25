@@ -4,6 +4,7 @@ import {
   listed,
   oneLine,
   plural,
+  shellWord,
   wrapped,
 } from "../../../skills/upstream-sweep/scripts/sweep/text.mts";
 
@@ -71,6 +72,15 @@ describe("the wrap boundary", () => {
 });
 
 describe("the words of a block", () => {
+  // a trace path on a half command is pasted into a shell, so a space or a quote must survive the paste
+  test.each<[string, string]>([
+    ["/repo/dotfiles", "/repo/dotfiles"],
+    ["/repo/my dotfiles", "'/repo/my dotfiles'"],
+    ["/repo/it's", "'/repo/it'\\''s'"],
+  ])("%s as a shell word is %s", (value, expected) => {
+    expect(shellWord(value)).toBe(expected);
+  });
+
   test.each<[number, string, string | undefined, string]>([
     [1, "item", undefined, "1 item"],
     [2, "item", undefined, "2 items"],
@@ -98,7 +108,7 @@ describe("the words of a block", () => {
     expect(oneLine(text)).toBe(expected);
   });
 
-  test("the closing block is the verdict and fact, each reason indented and wrapped, next last", () => {
+  test("the closing block is the verdict and fact, each reason indented and wrapped, next last with its own lines under it", () => {
     const long = `${filler(60)}, ${filler(50)}`;
     expect(
       closing({ verdict: "refused", fact: "a fact", detail: ["one reason", long], next: "a step" }),
@@ -112,6 +122,9 @@ describe("the words of a block", () => {
       ].join("\n"),
     );
     expect(closing({ verdict: "ok", fact: "done" })).toBe("ok: done");
+    expect(closing({ verdict: "ok", fact: "done", next: "a step\nits command\nits other" })).toBe(
+      "ok: done\nnext: a step\n  its command\n  its other",
+    );
     expect(closing({ verdict: "broken", fact: "a fact", detail: ["two\nlines"] })).toBe(
       "broken: a fact\n  two\n  lines",
     );

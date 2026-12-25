@@ -8,7 +8,10 @@ const WIDTH = 100;
 /** A commit is shown by its first characters, as a short sha. */
 const SHORT_SHA = 7;
 
-/** How a run ends: the verdict and its fact, the reasons under it, and the one next step. */
+/** The characters a shell reads as one plain word; a value with any other is quoted. */
+const SHELL_PLAIN = /^[A-Za-z0-9_/.,:@%+=-]+$/;
+
+/** How a run ends: the verdict and its fact, the reasons under it, and the one next step, with the commands it names on lines of its own. */
 export interface Closing {
   readonly verdict: "ok" | "refused" | "broken" | "usage";
   readonly fact: string;
@@ -40,6 +43,12 @@ export function oneLine(text: string): string {
 /** A commit by its first seven characters. */
 export function shortSha(sha: string): string {
   return sha.slice(0, SHORT_SHA);
+}
+
+/** A value as a shell reads it whole: as is when every character is plain, else in single quotes with each quote escaped. */
+export function shellWord(value: string): string {
+  if (SHELL_PLAIN.test(value)) return value;
+  return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 /** The columns a string takes on a terminal, where a wide character counts as two. */
@@ -84,12 +93,15 @@ export function wrapped(text: string, indent: string): string[] {
   return lines;
 }
 
-/** The closing block: `<verdict>: <fact>`, each reason's lines indented and wrapped, `next:` last. */
+/** The closing block: `<verdict>: <fact>`, each reason's lines indented and wrapped, `next:` last, its own further lines indented whole. */
 export function closing({ verdict, fact, detail = [], next }: Closing): string {
   const lines = [`${verdict}: ${oneLine(fact)}`];
   for (const reason of detail) {
     for (const line of reason.split(/\r?\n/)) lines.push(...wrapped(line, "  "));
   }
-  if (next !== undefined) lines.push(`next: ${next}`);
+  if (next !== undefined) {
+    const [step = "", ...own] = next.split(/\r?\n/);
+    lines.push(`next: ${step}`, ...own.map((line) => `  ${line}`));
+  }
   return lines.join("\n");
 }

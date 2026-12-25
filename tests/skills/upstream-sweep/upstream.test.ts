@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -65,10 +65,12 @@ interface Run {
 /** The saved start as mark shows it: in the process's zone, which the tests fix at UTC. */
 const SINCE_SHOWN = "2026-12-01T00:00:00+00:00";
 
-/** The command forms, as every usage block prints them. */
+/** The command forms, as every usage block prints them; upstream's breaks before its last flags. */
 const FORMS = {
-  upstream:
-    "upstream-sweep.mts upstream [--since <iso>] [--trace <dir>]... [--pre-release] [--json]",
+  upstream: [
+    "upstream-sweep.mts upstream [--since <iso>] [--until <iso>] [--trace <dir>]...",
+    "                            [--pre-release] [--json]",
+  ].join("\n"),
   repo: "upstream-sweep.mts repo [--root <dir>] [--pre-release] [--json]",
   mark: "upstream-sweep.mts mark <iso> [--waiting <owner/repo#N>]...",
 };
@@ -78,6 +80,11 @@ const START = /mark \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 /;
 
 /** The closing block's next step, with the start masked. */
 const MARK_NEXT = "next: once accepted, upstream-sweep.mts mark <start> [--waiting <key>]...";
+
+/** A form as a usage block prints it: every line of it two columns in. */
+function formLines(form: string): string[] {
+  return form.split("\n").map((line) => `  ${line}`);
+}
 
 function run(args: string[], plan: PlannedCall[], env: Record<string, string> = {}): Run {
   const gh = fakeGh(temps.dir("upstream-sweep-"), plan);
@@ -130,6 +137,7 @@ function search(
   since: string | null,
   limit: number,
   rows: unknown[],
+  until: string | null = null,
 ): PlannedCall {
   const args = [
     "search",
@@ -141,7 +149,9 @@ function search(
     "--json",
     SEARCH_FIELDS,
   ];
-  if (since !== null) args.push(`--closed=>=${since}`);
+  if (since !== null) {
+    args.push(until === null ? `--closed=>=${since}` : `--closed=${since}..${until}`);
+  }
   args.push("--", "-user:example-user");
   return { args, stdout: JSON.stringify(rows) };
 }
@@ -247,6 +257,18 @@ function emptyWindow(): PlannedCall[] {
     search("prs", SINCE, 1000, []),
     search("issues", SINCE, 1000, []),
     search("prs", null, 1, [itemRow(WIDGETS, 1, "old", "2025-01-01T00:00:00Z", "pr")]),
+  ];
+}
+
+/** One item in a window bounded by --until, open again so nothing else is read; the search's closed range has both ends. */
+function bounded(since: string, until: string): PlannedCall[] {
+  const row = itemRow(WIDGETS, 12, "a fix", "2026-12-10T09:00:00Z", "pr");
+  return [
+    LOGIN,
+    search("prs", since, 1000, [row], until),
+    search("issues", since, 1000, [], until),
+    prView(row.url, { state: "OPEN" }),
+    NO_FORKS,
   ];
 }
 
@@ -508,6 +530,9 @@ describe("the upstream command over a window with the six specimens", () => {
     };
     expect(document).toEqual({
       since: SINCE,
+      until: null,
+      trace: [],
+      preRelease: false,
       start: "<start>",
       cut: false,
       control: "the window itself read 6 items",
@@ -671,8 +696,8 @@ describe("the watermark", () => {
     expect(first.stderr).toBe(
       [
         `usage: no watermark saved at ${join(state, "upstream-sweep", "watermark.json")}`,
-        `  ${FORMS.upstream}`,
-        "next: give --since <iso> for this run, then save the start it prints with mark",
+        ...formLines(FORMS.upstream),
+        "next: give --since <iso> for this run, then mark the time its mark line names",
         "",
       ].join("\n"),
     );
@@ -692,6 +717,24 @@ describe("the watermark", () => {
     expect(next.status).toBe(0);
     expect(next.stdout).toContain("window:  closed since 2026-12-01 00:00");
     expectConversation(next, plan);
+
+    // --until is checked against the saved start, and a window from the watermark ends at it
+    const early = run(["upstream", "--until", "2026-11-30T00:00:00Z"], [], {
+      XDG_STATE_HOME: state,
+    });
+    expect(early).toMatchObject({ status: 2, stdout: "", calls: [] });
+    expect(early.stderr).toStartWith(
+      `usage: --until 2026-11-30T00:00:00Z is not after the window's start\n  the window starts at ${SINCE}\n`,
+    );
+    const half = bounded(SINCE, "2026-12-15T00:00:00Z");
+    const ended = run(["upstream", "--until", "2026-12-15T00:00:00Z"], half, {
+      XDG_STATE_HOME: state,
+    });
+    expect(ended.status).toBe(0);
+    expect(ended.stdout).toStartWith(
+      "window:  closed since 2026-12-01 00:00 until 2026-12-15 00:00",
+    );
+    expectConversation(ended, half);
   });
 
   test.skipIf(process.getuid?.() === 0)(
@@ -741,7 +784,7 @@ describe("the watermark", () => {
         `usage: the watermark at ${file} is not the shape mark writes`,
         '  expected {"since": "<iso date>", "waiting": ["owner/repo#12", ...]}',
         '  got {"since": 5}',
-        `  ${FORMS.upstream}`,
+        ...formLines(FORMS.upstream),
         "next: rewrite it with upstream-sweep.mts mark <iso>, or delete it",
         "",
       ].join("\n"),
@@ -759,7 +802,7 @@ describe("the watermark", () => {
         "  got {",
         '    "since": 5',
         "  }",
-        `  ${FORMS.upstream}`,
+        ...formLines(FORMS.upstream),
         "next: rewrite it with upstream-sweep.mts mark <iso>, or delete it",
         "",
       ].join("\n"),
@@ -1966,39 +2009,67 @@ describe("where a merge ships", () => {
 });
 
 describe("a search at its cap", () => {
-  // the window's thousand items are answered in process: the stub would spawn gh a thousand times
+  // the window's thousand items are answered in process, since the stub would spawn gh a thousand
+  // times, and the lines are rendered in process too, so the zone is fixed at UTC here as the runs fix it
+  const zone = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = "UTC";
+  });
+  afterAll(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+
+  /** The flags of a capped run that its halves must carry: the trace trees and whether a pre-release counts. */
+  interface Carried {
+    readonly trace: readonly string[];
+    readonly preRelease: boolean;
+  }
+
+  /** A window of a thousand items of one kind, each open again so nothing else is read, swept in process. */
+  function cappedWindow(
+    kind: "pr" | "issue",
+    until: string | null,
+    carried: Carried = { trace: [], preRelease: false },
+  ) {
+    const rows = Array.from({ length: 1000 }, (_, index) => {
+      const closedAt = new Date(Date.UTC(2026, 11, 1, 0, index)).toISOString();
+      return itemRow(WIDGETS, index + 1, `fix ${index + 1}`, closedAt, kind);
+    });
+    const views = [...rows].reverse().map((row) =>
+      kind === "pr"
+        ? prView(row.url, { state: "OPEN" })
+        : {
+            args: ["issue", "view", row.url, "--json", ISSUE_FIELDS],
+            stdout: JSON.stringify({ state: "OPEN" }),
+          },
+    );
+    const plan = [
+      search("prs", SINCE, 1000, kind === "pr" ? rows : [], until),
+      search("issues", SINCE, 1000, kind === "issue" ? rows : [], until),
+      ...views,
+      NO_FORKS,
+    ];
+    const { gh, calls } = plannedGh(plan);
+    const document = sweepUpstream(gh, "example-user", {
+      since: SINCE,
+      until,
+      start: "2026-12-25T07:00:00Z",
+      preRelease: carried.preRelease,
+      trace: carried.trace,
+      waiting: [],
+    });
+    expect(calls).toEqual(plan.map((call) => [...call.args]));
+    return document;
+  }
+
   test.each<["pr" | "issue", string]>([
     ["pr", "pull request"],
     ["issue", "issue"],
   ])(
-    "the %s search at its cap offers no mark, since the items past the cap would fall before the next window",
+    "the %s search at its cap ends on the window's two halves, never on a mark past the rows the cap dropped",
     (kind, what) => {
-      const rows = Array.from({ length: 1000 }, (_, index) => {
-        const closedAt = new Date(Date.UTC(2026, 11, 1, 0, index)).toISOString();
-        return itemRow(WIDGETS, index + 1, `fix ${index + 1}`, closedAt, kind);
-      });
-      const views = [...rows].reverse().map((row) =>
-        kind === "pr"
-          ? prView(row.url, { state: "OPEN" })
-          : {
-              args: ["issue", "view", row.url, "--json", ISSUE_FIELDS],
-              stdout: JSON.stringify({ state: "OPEN" }),
-            },
-      );
-      const plan = [
-        search("prs", SINCE, 1000, kind === "pr" ? rows : []),
-        search("issues", SINCE, 1000, kind === "issue" ? rows : []),
-        ...views,
-        NO_FORKS,
-      ];
-      const { gh, calls } = plannedGh(plan);
-      const document = sweepUpstream(gh, "example-user", {
-        since: SINCE,
-        start: "2026-12-25T07:00:00Z",
-        preRelease: false,
-        trace: [],
-        waiting: [],
-      });
+      const document = cappedWindow(kind, null);
       expect(document.cut).toBe(true);
       expect(document.blind).toEqual([
         `the ${what} search hit its cap of 1000 items, so the window may be cut`,
@@ -2009,13 +2080,93 @@ describe("a search at its cap", () => {
         [
           "ok: 1000 items and 0 forks read, 1 blind line",
           `  the ${what} search hit its cap of 1000 items, so the window may be cut`,
-          "next: leave the watermark where it is, since a mark would skip what the cap cut from the window",
+          "next: run each half of the window in order, split at its midpoint",
+          "  upstream-sweep.mts upstream --since 2026-12-01T00:00:00+00:00 --until 2026-12-13T03:30:00+00:00",
+          "  upstream-sweep.mts upstream --since 2026-12-13T03:30:00+00:00 --until 2026-12-25T07:00:00+00:00",
         ].join("\n"),
       );
       expect(lines).not.toContain("mark 2026");
-      expect(calls).toEqual(plan.map((call) => [...call.args]));
     },
   );
+
+  test("a cut window under --until splits between --since and --until, never up to the run's start", () => {
+    const document = cappedWindow("pr", "2026-12-15T00:00:00Z");
+    expect(document).toMatchObject({ until: "2026-12-15T00:00:00Z", cut: true });
+
+    const lines = renderUpstream(document);
+    expect(lines).toStartWith(
+      "window:  closed since 2026-12-01 00:00 until 2026-12-15 00:00, so the search stopped there\n",
+    );
+    expect(lines).toEndWith(
+      [
+        "next: run each half of the window in order, split at its midpoint",
+        "  upstream-sweep.mts upstream --since 2026-12-01T00:00:00+00:00 --until 2026-12-08T00:00:00+00:00",
+        "  upstream-sweep.mts upstream --since 2026-12-08T00:00:00+00:00 --until 2026-12-15T00:00:00+00:00",
+      ].join("\n"),
+    );
+  });
+
+  test("the halves carry the run's --trace trees, shell-quoted, and its --pre-release", () => {
+    const root = temps.dir("upstream-sweep-trace-");
+    const plain = join(root, "dotfiles");
+    const spaced = join(root, "my dotfiles");
+    mkdirSync(plain);
+    mkdirSync(spaced);
+    const document = cappedWindow("pr", null, { trace: [plain, spaced], preRelease: true });
+    expect(document).toMatchObject({ trace: [plain, spaced], preRelease: true, cut: true });
+
+    const flags = `--trace ${plain} --trace '${spaced}' --pre-release`;
+    expect(renderUpstream(document)).toEndWith(
+      [
+        "next: run each half of the window in order, split at its midpoint",
+        `  upstream-sweep.mts upstream --since 2026-12-01T00:00:00+00:00 --until 2026-12-13T03:30:00+00:00 ${flags}`,
+        `  upstream-sweep.mts upstream --since 2026-12-13T03:30:00+00:00 --until 2026-12-25T07:00:00+00:00 ${flags}`,
+      ].join("\n"),
+    );
+  });
+});
+
+describe("a window under --until", () => {
+  const UNTIL = "2026-12-15T00:00:00Z";
+
+  test("reads closed:<since>..<until>, says the search stopped there, and marks --until's time", () => {
+    const plan = bounded(SINCE, UNTIL);
+    const result = run(["upstream", "--since", SINCE, "--until", UNTIL], plan);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toStartWith(
+      "window:  closed since 2026-12-01 00:00 until 2026-12-15 00:00, so the search stopped there\n",
+    );
+    expect(result.stdout).toEndWith(
+      [
+        "ok: 1 item and 0 forks read",
+        "next: once accepted, upstream-sweep.mts mark 2026-12-15T00:00:00+00:00 [--waiting <key>]...",
+        "",
+      ].join("\n"),
+    );
+    expectConversation(result, plan);
+
+    const json = run(
+      ["upstream", "--since", SINCE, "--until", UNTIL, "--json"],
+      bounded(SINCE, UNTIL),
+    );
+    expect(json.status).toBe(0);
+    expect(JSON.parse(json.stdout)).toMatchObject({ since: SINCE, until: UNTIL, cut: false });
+  });
+
+  test("a bare day as --since beside --until is searched and shown as given, whatever the process's zone", () => {
+    const plan = bounded("2026-12-01", UNTIL);
+    const result = run(["upstream", "--since", "2026-12-01", "--until", UNTIL], plan, {
+      TZ: "America/New_York",
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toStartWith(
+      "window:  closed since 2026-12-01 until 2026-12-14 19:00, so the search stopped there\n",
+    );
+    expect(result.stdout).toEndWith(
+      "next: once accepted, upstream-sweep.mts mark 2026-12-14T19:00:00-05:00 [--waiting <key>]...\n",
+    );
+    expectConversation(result, plan);
+  });
 });
 
 describe("a read that failed", () => {
@@ -2440,7 +2591,7 @@ describe("the waiting list", () => {
 
 describe("usage", () => {
   const every = Object.values(FORMS);
-  test.each<[string[], string, string[]]>([
+  test.each<[string[], string, string[], string[]?]>([
     [[], "no command given", every],
     [["sweep"], "unknown command 'sweep'", every],
     [
@@ -2450,7 +2601,7 @@ describe("usage", () => {
     ],
     [["upstream", "--bogus"], "Unknown option '--bogus'", [FORMS.upstream]],
     [["upstream", "extra"], "upstream takes no argument, got 'extra'", [FORMS.upstream]],
-    [["mark"], "mark takes one ISO date, the start an upstream run printed", [FORMS.mark]],
+    [["mark"], "mark takes one ISO date, the time an upstream run's mark line named", [FORMS.mark]],
     [["mark", "soon"], "mark needs an ISO date, got 'soon'", [FORMS.mark]],
     [["mark", "Dec 1 2026"], "mark needs an ISO date, got 'Dec 1 2026'", [FORMS.mark]],
     [["mark", "2026-02-30"], "mark needs an ISO date, got '2026-02-30'", [FORMS.mark]],
@@ -2481,13 +2632,44 @@ describe("usage", () => {
       "--trace /dev/null/child is not a directory",
       [FORMS.upstream],
     ],
-  ])("%j exits 2 with the usage block", (args, fact, forms) => {
+    [
+      ["upstream", "--since", SINCE, "--until", "tomorrow"],
+      "--until needs an ISO date with a time, got 'tomorrow'",
+      [FORMS.upstream],
+    ],
+    [
+      ["upstream", "--since", SINCE, "--until", "2026-12-15"],
+      "--until needs an ISO date with a time, got '2026-12-15'",
+      [FORMS.upstream],
+    ],
+    [
+      ["upstream", "--since", "2026-12-15T00:00:00Z", "--until", SINCE],
+      `--until ${SINCE} is not after the window's start`,
+      [FORMS.upstream],
+      ["the window starts at 2026-12-15T00:00:00Z"],
+    ],
+    [
+      ["upstream", "--since", "2026-12-01", "--until", SINCE],
+      `--until ${SINCE} is not after the window's start`,
+      [FORMS.upstream],
+      ["the window starts at 2026-12-01"],
+    ],
+    [
+      ["upstream", "--since", SINCE, "--until", "2999-01-01T00:00:00Z"],
+      "--until 2999-01-01T00:00:00Z is in the future",
+      [FORMS.upstream],
+    ],
+  ])("%j exits 2 with the usage block", (args, fact, forms, detail = []) => {
     const result = run(args, []);
     expect(result).toMatchObject({ status: 2, stdout: "" });
     expect(result.stderr).toBe(
-      [`usage: ${fact}`, ...forms.map((form) => `  ${form}`), "next: rerun with --help", ""].join(
-        "\n",
-      ),
+      [
+        `usage: ${fact}`,
+        ...detail.map((line) => `  ${line}`),
+        ...forms.flatMap(formLines),
+        "next: rerun with --help",
+        "",
+      ].join("\n"),
     );
     expect(result.calls).toEqual([]);
   });
@@ -2503,7 +2685,12 @@ describe("usage", () => {
       const result = run(argsOf(loop), []);
       expect(result).toMatchObject({ status: 2, stdout: "" });
       expect(result.stderr).toBe(
-        `usage: ${flag} ${loop} is not a directory\n  ${form}\nnext: rerun with --help\n`,
+        [
+          `usage: ${flag} ${loop} is not a directory`,
+          ...formLines(form),
+          "next: rerun with --help",
+          "",
+        ].join("\n"),
       );
       expect(result.calls).toEqual([]);
     },
@@ -2556,13 +2743,15 @@ describe("usage", () => {
     expect(result).toMatchObject({ status: 0, stderr: "" });
     expect(result.stdout).toBe(
       [
-        `usage: ${FORMS.upstream}`,
+        "usage: upstream-sweep.mts upstream [--since <iso>] [--until <iso>] [--trace <dir>]...",
+        "                                   [--pre-release] [--json]",
         `       ${FORMS.repo}`,
         `       ${FORMS.mark}`,
         "  upstream         our items closed upstream since the watermark, then our forks branch by branch",
         "  repo             what the repository pins against the latest, and every upstream item it names",
-        "  mark             save <iso>, the start an upstream run printed, as the next run's watermark",
+        "  mark             save <iso>, the time an upstream run's mark line named, as the next watermark",
         "  --since <iso>    the window's start (default: the saved watermark)",
+        "  --until <iso>    the window's end, which the mark then takes (default: the run's start)",
         "  --trace <dir>    a local tree to grep for each item, repeatable",
         "  --pre-release    a pre-release counts as shipping a fix, or as the latest",
         "  --root <dir>     the repository (default: the current directory)",
@@ -2574,9 +2763,9 @@ describe("usage", () => {
         "        repo: each pin listed with its latest, each upstream item checked, then the closing block",
         "        mark: the closing block, with the watermark's path",
         "        upstream's and repo's closing block: ok with the counts, then the blind lines",
-        "        upstream's closing block ends on the mark command, or keeps the watermark on a cut window",
+        "        upstream's closing block ends on the mark command, or on the two halves of a cut window",
         "exits:  0  ok, a reading taken or the watermark saved",
-        "        2  usage, a wrong flag, value, or path, or no watermark saved and no --since",
+        "        2  usage, a wrong flag, value, path, or window, or no watermark saved and no --since",
         "        3  refused, no reading can be taken from what was read",
         "        3  broken, gh could not run or answer a needed call, or the system refused a read or write",
         "",

@@ -150,10 +150,19 @@ export interface UpstreamDocument {
   /** The window's start. */
   readonly since: string;
 
-  /** When the run started, the value the next mark takes once the window is read whole. */
+  /** The window's end when `--until` gave one, the value the next mark then takes, else null. */
+  readonly until: string | null;
+
+  /** The `--trace` trees the run read, resolved, carried onto the halves of a cut window. */
+  readonly trace: readonly string[];
+
+  /** Whether a pre-release counted as shipping a fix, carried onto the halves of a cut window. */
+  readonly preRelease: boolean;
+
+  /** When the run started, the value the next mark takes once a window with no end is read whole. */
   readonly start: string;
 
-  /** Whether a search hit its cap: the window may hold items the run did not read, so the watermark stays. */
+  /** Whether a search hit its cap: the window may hold items the run did not read, so it is split, not marked. */
   readonly cut: boolean;
 
   /** The control behind the window: what read, or why an empty window is evidence. */

@@ -96,6 +96,16 @@ ok: 0 items and 1 fork read
 next: once accepted, upstream-sweep.mts mark 2026-12-25T02:33:09-05:00 [--waiting <key>]...
 ```
 
+A window the cap cut ends on its two halves instead of a mark, each a command to run, over the same stub with a thousand pull requests and no `--trace`, which a half would carry:
+
+```text
+ok: 1000 items and 1 fork read, 1 blind line
+  the pull request search hit its cap of 1000 items, so the window may be cut
+next: run each half of the window in order, split at its midpoint
+  upstream-sweep.mts upstream --since 2026-12-01T00:00:00-05:00 --until 2026-12-13T01:16:05-05:00
+  upstream-sweep.mts upstream --since 2026-12-13T01:16:05-05:00 --until 2026-12-25T02:32:11-05:00
+```
+
 ## When to Apply
 
 - "What changed upstream since we last looked", "did my fix land", "is it in a release yet"
@@ -106,12 +116,14 @@ Not for a dependency bump, which Dependabot and the repository's own dependency 
 
 ## The Run
 
-1. **The window.** `upstream` starts at the watermark, the start of the last accepted run; the first run gives `--since`. `repo` needs none: the repository's own pins are its watermark.
+1. **The window.** `upstream` starts at the watermark, where the last accepted run's window ended, its start or its `--until`. The first run gives `--since`, and `--until` ends a window early, as each half of a cut window is run. `repo` needs none: the repository's own pins are its watermark.
 2. **Collect.** One command each, `--json` for the document. `upstream` takes `--trace <dir>` for each local clone, skills folder, or dotfiles tree to grep.
 3. **Judge** each item by the table below, with the facts the script printed and the release notes it linked.
 4. **Report** in the shape [`references/report.md`](references/report.md) gives: the table, numbered actions each with its repository and machine, the fork table, one scope line.
 5. **Threads per repository, on the owner's word only.** Each runs on the repository's own project and machine, with no workspace strategy, from the brief template on that page.
-6. **Mark** once the owner accepts the report: the run's start, which the run printed, and `--waiting` for each item whose fix has not shipped or that was not judged. The next run reads those again, whatever its window, and says which it carried from the watermark. A run whose search hit its cap offers no mark: its closing block says the watermark stays, and the report closes on that line instead of a mark.
+6. **Mark** once the owner accepts the report: the time the run's mark line named, its start or its `--until`, and `--waiting` for each item whose fix has not shipped or that was not judged. The next run reads those again, whatever its window, and says which it carried from the watermark.
+   - **A cut window** offers no mark: its closing block names the window's two halves, each a command with `--since`, `--until`, and the run's `--trace` and `--pre-release`, and the report closes on those lines instead.
+   - **The halves run in order,** and a later half is run or marked only after every earlier half, and every split inside it, was accepted and marked, since a later mark moves the watermark past what an earlier half has not read. Its mark carries the earlier halves' waiting items too.
 
 ```bash
 bun "<skill-dir>/scripts/upstream-sweep.mts" repo --root ~/src/widgets
@@ -157,7 +169,7 @@ The script applies the `/verify-with-controls` skill's rules before any zero rea
 - **A fork's zeros** count only after the upstream's last two commits compared as ahead through the same endpoint, per upstream.
 - **A repository with no pin and no named item** is exit 3, never an empty reading.
 - **Every instrument that could not answer** is a line under the closing block, counted as blind in its `ok:` line, and named in the report's scope line: a throttled code search, an image registry with no read, a release list that failed.
-- **A search at its cap** of a thousand items is a blind line, and the run offers no mark. The search sorts by best match, so which items the cap left out is unknown, and a watermark moved past them would never read them.
+- **A search at its cap** of a thousand items is a blind line, and the run offers no mark, since the search sorts by best match and a watermark moved past the items the cap left out would never read them. The closing block names the window's two halves instead, split at its midpoint, each run under `--until` and read whole or split again.
 - **A read the system refused,** the watermark, a `--trace` or `--root` path, a file in a scan, ends the run on `broken:` with the system's words, exit 3: never a zero, and never a usage block, which is for a wrong flag, value, or path.
 
 Specimen: a thread search returned empty for a title known to exist, so the transcripts under the config directory were the working instrument for "why was this filed". The report named the blind instrument and the one that answered.
