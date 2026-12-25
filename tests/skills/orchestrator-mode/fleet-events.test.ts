@@ -33,14 +33,15 @@ const SCRIPT = join(ROOT, "skills", "orchestrator-mode", "scripts", "fleet-event
 const PROGRAM: Program = { script: SCRIPT, source: "fleet-events", env: () => ({}) };
 const SOURCE = "fleet-events";
 const SESSION = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
+
+// The agent ids sort as named, so a listing reads them in the order the fixtures name them.
+
 const A = "a1b2c3d4e5f60718";
 const B = "b2c3d4e5f6071829";
 const C = "c3d4e5f607182930";
 const D = "d4e5f60718293041";
 const E = "e5f6071829304152";
 const F = "f60718293041526a";
-
-// Five more, sorting after F, so a listing reads them in the order the fixtures name them.
 const G = "f718293041526a7b";
 const H = "f8293041526a7b8c";
 const I = "f93041526a7b8c9d";

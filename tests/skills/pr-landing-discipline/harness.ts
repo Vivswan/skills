@@ -34,11 +34,6 @@ export const ZOE = "Zo\u00eb";
 export const DIFF = "application/vnd.github.diff";
 export const RAW = "application/vnd.github.raw+json";
 
-/** Bytes no text holds: a PNG header with NULs among its bytes, git's own rule for a binary file. */
-export const BINARY = Buffer.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0xd8, 0, 0xd8, 0xd8, 0, 0xd8, 0, 0x0a,
-]);
-
 export const EXIT_CLEAN = 0;
 export const EXIT_HITS = 1;
 export const EXIT_USAGE = 2;
@@ -83,6 +78,11 @@ interface Shim {
   route(routes: Record<string, Route>): void;
   calls(): string[][];
 }
+
+/** Bytes no text holds: a PNG header with NULs among its bytes, git's own rule for a binary file. */
+export const BINARY = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0xd8, 0, 0xd8, 0xd8, 0, 0xd8, 0, 0x0a,
+]);
 
 // One owner of temp fixtures per test file, since bun:test binds afterAll to the file that
 // registers it: each file calls this once and takes its `temp` and the gh shim from it.
