@@ -39,8 +39,6 @@ const C = "c3d4e5f607182930";
 const D = "d4e5f60718293041";
 const E = "e5f6071829304152";
 const F = "f60718293041526a";
-
-// Five more, sorting after F, so a listing reads them in the order the fixtures name them.
 const G = "f718293041526a7b";
 const H = "f8293041526a7b8c";
 const I = "f93041526a7b8c9d";
@@ -1015,6 +1013,7 @@ describe("fleet-events.mts", () => {
       "agent scout two: ended 7 min ago, no signal reached the lead",
       "agent scout-k: ended 1222 min ago, no signal reached the lead",
     ] as const;
+    // The rows follow id order: the daemon sorts the listing, and the ids A to K sort as named.
     expect(rows(s)).toEqual([
       ["note", "agent builder-a: ended 7 min ago, report received", fileUrl(pathA)],
       ["note", "agent builder-b: stopped by the lead", fileUrl(pathB)],
