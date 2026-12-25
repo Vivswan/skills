@@ -127,7 +127,7 @@ function readSnapshot(repo: string, oid: string): Snapshot {
     cursor = page.nextCursor;
   }
   throw new GhError(
-    `check suites for ${oid} span more than ${MAX_SUITE_PAGES} pages of 100; refusing to judge a partial snapshot`,
+    `check suites for ${oid} span more than ${MAX_SUITE_PAGES} pages of 100, a partial snapshot is not judged`,
   );
 }
 
@@ -146,7 +146,7 @@ export function discoverRuns(repo: string, oid: string): Run[] {
     previous = serialized;
   }
   throw new GhError(
-    `check suites for ${oid} kept changing across ${MAX_SNAPSHOT_ROUNDS} multi-page reads; refusing to judge a partial snapshot`,
+    `check suites for ${oid} kept changing across ${MAX_SNAPSHOT_ROUNDS} multi-page reads, a partial snapshot is not judged`,
   );
 }
 

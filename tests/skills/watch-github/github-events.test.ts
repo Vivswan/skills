@@ -143,7 +143,7 @@ describe("github-events.mts", () => {
     const frames = await box.frames(1);
     expect(frames.map(text)).toEqual([
       [
-        `PR ${PR7} is not readable; unwatch it or check access`,
+        `PR ${PR7} is not readable, check access or unwatch it`,
         PR7_URL,
         "",
         `PR ${REPO}#8: CI green on ${SHORT_A}: 0 workflows`,
@@ -223,7 +223,7 @@ describe("github-events.mts", () => {
 
   test("a draft marked ready, auto-merge enabled, and labels moved in one poll are three lines of one message; " +
     "auto-merge a PR already carries is said at the first sighting, its draft state and labels are the baseline; disabling and a return to draft are said too; " +
-    "a label added or removed after the first sighting is one line per poll naming the labels, sorted, and nothing else, alone in its poll too", async () => {
+    "a label added or removed after the first sighting is one line per direction naming the labels, sorted, and nothing else, alone in its poll too", async () => {
     const s = new Scenario("automerge");
     const box = await s.inbox("a");
     const at = (minute: number, spec: RowSpec): RowSpec => ({
@@ -255,7 +255,7 @@ describe("github-events.mts", () => {
     expect(s.run(["watch", PR7], { inbox: box.path }).code).toBe(0);
     expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("3 events\n");
     expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("2 events\n");
-    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("3 events\n");
+    expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("4 events\n");
     expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event\n");
     expect(s.state().targets[PR7]).toMatchObject({
       seen: { row: { labels: ["needs-rebase", "urgent"] } },
@@ -273,7 +273,7 @@ describe("github-events.mts", () => {
         `PR ${PR7}: ready for review`,
         PR7_URL,
         "",
-        `PR ${PR7}: auto-merge enabled (squash) by octocat`,
+        `PR ${PR7}: auto-merge enabled by octocat, method squash`,
         PR7_URL,
         CLOSING,
       ].join("\n"),
@@ -281,12 +281,15 @@ describe("github-events.mts", () => {
         `PR ${PR7}: labels removed: bug, merge-when-green`,
         PR7_URL,
         "",
-        `PR ${PR7}: auto-merge enabled (rebase) by octocat`,
+        `PR ${PR7}: auto-merge enabled by octocat, method rebase`,
         PR7_URL,
         CLOSING,
       ].join("\n"),
       [
-        `PR ${PR7}: label added: needs-rebase; label removed: approved`,
+        `PR ${PR7}: label added: needs-rebase`,
+        PR7_URL,
+        "",
+        `PR ${PR7}: label removed: approved`,
         PR7_URL,
         "",
         `PR ${PR7}: back to draft`,
@@ -298,7 +301,7 @@ describe("github-events.mts", () => {
       ].join("\n"),
       [`PR ${PR7}: label added: urgent`, PR7_URL, CLOSING].join("\n"),
       [
-        `PR ${PR8}: auto-merge enabled (squash) by octocat`,
+        `PR ${PR8}: auto-merge enabled by octocat, method squash`,
         PR8_URL,
         "",
         `PR ${PR8}: CI green on ${SHORT_A}: 0 workflows`,
@@ -313,6 +316,7 @@ describe("github-events.mts", () => {
       "automerge",
       "label",
       "automerge",
+      "label",
       "label",
       "draft",
       "automerge",
@@ -376,13 +380,13 @@ describe("github-events.mts", () => {
       );
     }
     expect(s.run(["watch", `${REPO}#8`], { inbox: box.path }).code).toBe(0);
-    const conflicts = [`PR ${PR7}: conflicts with main; rebase needed`, PR7_URL, CLOSING].join(
+    const conflicts = [`PR ${PR7}: conflicts with main, rebase needed`, PR7_URL, CLOSING].join(
       "\n",
     );
     const resolved = [`PR ${PR7}: conflicts resolved`, PR7_URL, CLOSING].join("\n");
     const headMoved = (sha: string, author: string) =>
       [
-        `PR ${PR7}: head moved to ${sha.slice(0, 12)}; last commit by ${author}`,
+        `PR ${PR7}: head moved to ${sha.slice(0, 7)}, last commit by ${author}`,
         `${PR7_URL}/commits/${sha}`,
         CLOSING,
       ].join("\n");
@@ -391,7 +395,7 @@ describe("github-events.mts", () => {
       conflicts,
       headMoved(HEAD_B, "me"),
       [
-        `PR ${PR7}: conflicts with main; rebase needed`,
+        `PR ${PR7}: conflicts with main, rebase needed`,
         PR7_URL,
         "",
         `PR ${PR7}: CI green on ${SHORT_B}: 0 workflows`,
@@ -410,7 +414,7 @@ describe("github-events.mts", () => {
         CLOSING,
       ].join("\n"),
       [
-        `PR ${REPO}#8: conflicts with release/2; rebase needed`,
+        `PR ${REPO}#8: conflicts with release/2, rebase needed`,
         `https://github.com/${REPO}/pull/8`,
         "",
         `PR ${REPO}#8: CI green on ${SHORT_A}: 0 workflows`,
@@ -487,7 +491,7 @@ describe("github-events.mts", () => {
     const frames = await box.frames(2);
     expect(text(frames[1] as string)).toBe(
       [
-        `PR ${PR7}: review by octocat (CHANGES_REQUESTED), 2 comments`,
+        `PR ${PR7}: review by octocat, changes requested, 2 comments`,
         `${PR7_URL}#pullrequestreview-55`,
         "",
         `PR ${PR7}: 2 new comments by hubot, me`,
@@ -636,12 +640,14 @@ describe("github-events.mts", () => {
     expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("1 event\n");
     expect((await box.frames(2)).map(text)).toEqual([
       [
-        `branch ${MAIN}: CI red on ${SHORT_A}: ci / test / Run tests`,
+        `branch ${MAIN}: CI red on ${SHORT_A}`,
+        "  ci / test / Run tests",
         `https://github.com/${REPO}/actions/runs/500`,
         CLOSING,
       ].join("\n"),
       [
-        `branch ${MAIN}: CI green on ${SHORT_A}: 2 workflows; other checks red: lint`,
+        `branch ${MAIN}: CI green on ${SHORT_A}: 2 workflows`,
+        "  other checks red: lint",
         `${MAIN_URL}/checks`,
         CLOSING,
       ].join("\n"),
@@ -676,7 +682,7 @@ describe("github-events.mts", () => {
     expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 events\n");
     expect((await box.frames(1)).map(text)).toEqual([
       [
-        `branch ${MAIN}: CI settled on ${SHORT_A} with no run of nope; check the workflow name`,
+        `branch ${MAIN}: CI settled on ${SHORT_A} with no run of nope, check the workflow name`,
         `${MAIN_URL}/checks`,
         CLOSING,
       ].join("\n"),
@@ -744,7 +750,8 @@ describe("github-events.mts", () => {
     ).toBe(0);
     expect((await pagedBox.frames(1)).map(text)).toEqual([
       [
-        `PR ${PR7}: CI green on ${SHORT_A}: 2 workflows; other checks red: lint`,
+        `PR ${PR7}: CI green on ${SHORT_A}: 2 workflows`,
+        "  other checks red: lint",
         `${PR7_URL}/checks`,
         CLOSING,
       ].join("\n"),
@@ -792,26 +799,34 @@ describe("github-events.mts", () => {
       }),
     });
     await s.start({ inbox: box.path });
-    const prHeads = `the head of ${PR7}, nor on the heads of the repository's 10 most recently updated pull requests`;
-    const prRan = "Backend CI, CI, PR Title";
+    const prHeads = [
+      "  nor on the heads of the repository's 10 most recently updated pull requests",
+      "  workflows that ran there: Backend CI, CI, PR Title",
+    ];
     for (const [args, refusal] of [
       [
         ["watch", PR7, "--expect-workflow", "CI", "--expect-workflow", "Checks"],
-        `--expect-workflow Checks: no run on ${prHeads}; workflows that ran there: ${prRan}`,
+        [`usage: no run of Checks on the head of ${PR7}`, ...prHeads],
       ],
       [
         ["watch", PR7, "--expect-workflow", "ci", "--expect-workflow", "pr title"],
-        `--expect-workflow ci, pr title: no run on ${prHeads}; workflows that ran there: ${prRan}`,
+        [`usage: no run of ci, pr title on the head of ${PR7}`, ...prHeads],
       ],
       [
         ["watch", MAIN, "--expect-workflow", "PR Title"],
-        `--expect-workflow PR Title: no run on the last 10 commits of ${MAIN}; workflows that ran there: CI`,
+        [
+          `usage: no run of PR Title on the last 10 commits of ${MAIN}`,
+          "  workflows that ran there: CI",
+        ],
       ],
-    ] as Array<[string[], string]>) {
+    ] as Array<[string[], string[]]>) {
       const r = s.run(args, { inbox: box.path });
-      expect({ code: r.code, refusal: r.stderr.split("\n")[0] }).toEqual({
+      const lines = r.stderr.trimEnd().split("\n");
+      // The fact and its detail lines open the block, the command forms follow, next: closes it.
+      expect({ code: r.code, head: lines.slice(0, refusal.length), next: lines.at(-1) }).toEqual({
         code: 2,
-        refusal: `usage: ${refusal}`,
+        head: refusal,
+        next: "next: pass a workflow that ran there",
       });
     }
 
@@ -870,7 +885,7 @@ describe("the target modules", () => {
     };
     expect(describeActivities("PR x#1", [wrapper])).toEqual([]);
     expect(describeActivities("PR x#1", [{ ...wrapper, reviewState: "APPROVED" }])).toEqual([
-      { kind: "review", text: "PR x#1: review by octocat (APPROVED)", url: "u" },
+      { kind: "review", text: "PR x#1: review by octocat, approved", url: "u" },
     ]);
   });
 });
@@ -889,7 +904,7 @@ describe("a head nothing runs on, and a target whose own reads keep failing", ()
     expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 events\n");
     expect((await box.frames(1)).map(text)).toEqual([
       [
-        `PR ${PR7}: no checks on ${SHORT_A} after 2 polls, so no run of CI; check the workflow name`,
+        `PR ${PR7}: no checks on ${SHORT_A} after 2 polls and no run of CI, check the workflow name`,
         `${PR7_URL}/checks`,
         CLOSING,
       ].join("\n"),
@@ -1012,7 +1027,7 @@ describe("a head nothing runs on, and a target whose own reads keep failing", ()
     ]);
     expect(text(frames[2] as string)).toBe(
       [
-        `PR ${PR7}: 3 reads failed; read the daemon log`,
+        `PR ${PR7}: 3 reads failed in a row, see the daemon log`,
         PR7_URL,
         "",
         `PR ${REPO}#9: merged into main`,
@@ -1082,8 +1097,9 @@ describe("the two skills side by side", () => {
     for (const skillsDir of [layout.canon, layout.agent]) {
       const r = run(skillsDir);
       expect(r.code).toBe(2);
-      expect(r.stderr).toContain(
-        "install it beside this skill: npx skills add Vivswan/skills -g --skill session-events",
+      expect(r.stderr).toBe(
+        "broken: the session-events skill is not installed beside this one\n" +
+          "next: npx skills add Vivswan/skills -g --skill session-events\n",
       );
     }
   }, 30000);

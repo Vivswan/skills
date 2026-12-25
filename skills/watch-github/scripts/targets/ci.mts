@@ -177,19 +177,21 @@ function describeRed(
   for (const run of verdict.failed) {
     if (!jobs.some((job) => job.suiteId === run.suiteId)) parts.push(run.name);
   }
-  const missing = verdict.missing.length > 0 ? `; no run of ${verdict.missing.join(", ")}` : "";
+  if (parts.length === 0) parts.push("a check outside Actions");
+  if (verdict.missing.length > 0) parts.push(`no run of ${verdict.missing.join(", ")}`);
   return {
     kind: "ci",
     state: "red",
-    text: `${label}: CI red on ${short}: ${parts.length > 0 ? parts.join(", ") : "a check outside Actions"}${missing}`,
+    text: [`${label}: CI red on ${short}`, ...parts.map((part) => `  ${part}`)].join("\n"),
     url: verdict.failed[0]?.url ?? checksUrl,
   };
 }
 
 /**
- * The verdict as the event line says it, for a head labelled `label`. A red names each failed
- * job's workflow, job, and first failed step from one more read; when that read fails, the
- * workflows alone, and the verdict stands. Null while pending, and for a head with no CI.
+ * The verdict as the event says it, for a head labelled `label`: one line, with a list under it
+ * indented. A red lists each failed job's workflow, job, and first failed step from one more read;
+ * when that read fails, the workflows alone, and the verdict stands. Null while pending, and for a
+ * head with no CI.
  */
 export function describeVerdict(
   label: string,
@@ -198,28 +200,27 @@ export function describeVerdict(
   checksUrl: string,
   log: (line: string) => void,
 ): CiEvent | null {
-  const short = sha.slice(0, 12);
+  const short = sha.slice(0, 7);
   switch (verdict.kind) {
     case "pending":
     case "none":
       return null;
     case "green": {
-      const red =
-        verdict.bystanders.length > 0 ? `; other checks red: ${names(verdict.bystanders)}` : "";
-      return {
-        kind: "ci",
-        state: "green",
-        text: `${label}: CI green on ${short}: ${plural(verdict.latest.length, "workflow")}${red}`,
-        url: checksUrl,
-      };
+      const lines = [
+        `${label}: CI green on ${short}: ${plural(verdict.latest.length, "workflow")}`,
+      ];
+      if (verdict.bystanders.length > 0) {
+        lines.push(`  other checks red: ${names(verdict.bystanders)}`);
+      }
+      return { kind: "ci", state: "green", text: lines.join("\n"), url: checksUrl };
     }
     case "missing":
       return {
         kind: "trouble",
         state: "missing",
         text: verdict.settled
-          ? `${label}: CI settled on ${short} with no run of ${verdict.gates.join(", ")}; check the workflow name`
-          : `${label}: no checks on ${short} after ${NO_RUN_POLLS} polls, so no run of ${verdict.gates.join(", ")}; check the workflow name`,
+          ? `${label}: CI settled on ${short} with no run of ${verdict.gates.join(", ")}, check the workflow name`
+          : `${label}: no checks on ${short} after ${NO_RUN_POLLS} polls and no run of ${verdict.gates.join(", ")}, check the workflow name`,
         url: checksUrl,
       };
     case "red":
