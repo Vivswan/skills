@@ -180,6 +180,21 @@ describe("removeTrustEntries", () => {
     }).toEqual({ created: false, entries: [[], ["config.toml"]], sameFile: true, lines: [] });
   });
 
+  test("two roots left in place are reported as trust entries, one warning for both", () => {
+    const sub = `${COPY}/sub`;
+    const home = codexHome(null);
+    writeFileSync(
+      home.config,
+      `projects.${JSON.stringify(COPY)}.trust_level = "trusted"\nprojects.${JSON.stringify(sub)}.trust_level = "trusted"\n\n${OWN}`,
+      { mode: 0o600 },
+    );
+    const lines: string[] = [];
+    removeTrustEntries([COPY, sub], home.home, (line) => lines.push(line));
+    expect(lines.map((line) => line.split(":")[0])).toEqual([
+      `trust entries for ${COPY} and ${sub} left in place`,
+    ]);
+  });
+
   test("a file the launcher cannot edit safely is left as it was and reported, never thrown: the table as a dotted key, a config with the table twice, a byte that is not UTF-8, a temp file already at the name it would take", () => {
     // Ahead of every table header, so the dotted key is the top-level projects table, not a key of the last one.
     const dotted = `projects.${JSON.stringify(COPY)}.trust_level = "trusted"\n\n${OWN}`;

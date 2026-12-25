@@ -129,9 +129,7 @@ export function withoutProjectTable(text: string, root: string): string | null {
     }
   }
 
-  throw new Error(
-    `the table for ${root} is not one [projects."<dir>"] table the launcher can take out`,
-  );
+  throw new Error(`the table for ${root} is not a plain [projects."<dir>"] table`);
 }
 
 /** The text without the tables of `roots` that it holds, and which those were. */
@@ -279,7 +277,8 @@ export function removeTrustEntries(
   const path = join(codexHome, "config.toml");
   const leftInPlace = (reason: unknown) => {
     const detail = reason instanceof Error ? reason.message : String(reason);
-    warn(`trust entry for ${roots.join(" and ")} left in place: ${detail}`);
+    const entries = roots.length === 1 ? "trust entry" : "trust entries";
+    warn(`${entries} for ${roots.join(" and ")} left in place: ${detail}`);
   };
 
   let file: string;

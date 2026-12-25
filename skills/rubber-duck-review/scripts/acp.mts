@@ -241,8 +241,12 @@ export interface AcpSession {
   stderr: (chunk: Buffer) => void;
 }
 
-/** How the session ended: the turn's stop reason, or why no turn completed. */
-export type AcpEnd = { kind: "stop"; stopReason: string } | { kind: "failed"; reason: string };
+/** How the session ended: the turn's stop reason, or why no turn completed. A failure with `adapterGone` is
+ * the adapter's stream closing under the turn, so the process died or exited mid-turn; without it the adapter
+ * was alive and answered. */
+export type AcpEnd =
+  | { kind: "stop"; stopReason: string }
+  | { kind: "failed"; reason: string; adapterGone: boolean };
 
 export interface AcpRun {
   child: ChildProcess;
@@ -321,6 +325,12 @@ export function startAcpSession(session: AcpSession): AcpRun {
     detached: true,
   });
   child.stderr?.on("data", session.stderr);
+  // The node stream's end is EOF, the adapter gone, and fires synchronously, before the SDK's rejection
+  // reaches the catch below; close is not it, the SDK closes the reader itself after an alive adapter answers.
+  let adapterGone = false;
+  child.stdout?.on("end", () => {
+    adapterGone = true;
+  });
   const stream = acp.ndJsonStream(
     Writable.toWeb(child.stdin as NodeJS.WritableStream),
     Readable.toWeb(child.stdout as NodeJS.ReadableStream) as ReadableStream<Uint8Array>,
@@ -359,10 +369,11 @@ export function startAcpSession(session: AcpSession): AcpRun {
       const modes = modeIds(opened);
       session.capture({ event: "session", sessionId: opened.sessionId, modes });
       if (!modes.includes(session.mode)) {
-        const offered = modes.length === 0 ? "no modes" : modes.join(", ");
+        const offered = modes.length === 0 ? "it lists no modes" : `it lists ${modes.join(", ")}`;
         return {
           kind: "failed",
-          reason: `the adapter offers no ${session.mode} mode (${offered})`,
+          reason: `the adapter offers no ${session.mode} mode\n${offered}`,
+          adapterGone: false,
         };
       }
       if (opened.modes?.currentModeId !== session.mode) {
@@ -378,7 +389,7 @@ export function startAcpSession(session: AcpSession): AcpRun {
       session.capture({ event: "stop", stopReason: response.stopReason });
       return { kind: "stop", stopReason: response.stopReason };
     })
-    .catch((error: unknown): AcpEnd => ({ kind: "failed", reason: reasonOf(error) }));
+    .catch((error: unknown): AcpEnd => ({ kind: "failed", reason: reasonOf(error), adapterGone }));
 
   return { child, done };
 }

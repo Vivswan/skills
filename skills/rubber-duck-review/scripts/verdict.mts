@@ -225,7 +225,10 @@ export interface Review {
   trajectory: TrajectoryRow[];
 }
 
-export type Extraction = { ok: true; review: Review } | { ok: false; reason: string };
+/** A failed extraction carries its reason lines and, where relaunching is not the step, its own `next`. */
+export type Extraction =
+  | { ok: true; review: Review }
+  | { ok: false; reason: string; next?: string };
 
 /** A companion page the prompt told the reviewer to read: its skill's name, the page's real path, and its
  * `## Review Criteria` section's distinct non-blank lines, trimmed. */
@@ -325,12 +328,17 @@ const VERDICT_KEYS = Object.keys(VERDICT.shape);
  * driver settles them. */
 export type Verdict = ZodOutput<typeof VERDICT>;
 
+/** `missing key: x` or `missing keys: x, y`: the label inflected to the count, then the names. */
+function keyList(label: string, keys: readonly string[]): string {
+  return `${label} ${keys.length === 1 ? "key" : "keys"}: ${keys.join(", ")}`;
+}
+
 /** Why a value is not the verdict object, in the report format's words: the issue's first path step names the field. */
 function verdictIssue(issue: { code: string; path: PropertyKey[]; keys?: string[] }): string {
   const field = issue.path[0];
   if (field === undefined) {
     if (issue.code !== "unrecognized_keys") return "final message is not a JSON object";
-    return `unexpected key(s): ${(issue.keys ?? []).join(", ")}`;
+    return keyList("unexpected", issue.keys ?? []);
   }
   if (field === "blocking" || field === "non_blocking" || field === "unverified") {
     return `${field} is not an array of exactly {where, claim, evidence}`;
@@ -354,11 +362,8 @@ function parseVerdict(value: unknown): Verdict | string {
         (issue): issue is $ZodIssueUnrecognizedKeys =>
           issue.code === "unrecognized_keys" && issue.path.length === 0,
       );
-      const instead =
-        extra === undefined
-          ? ""
-          : `; ${verdictIssue({ code: extra.code, path: [], keys: extra.keys })}`;
-      return `missing key(s): ${missing.join(", ")}${instead}`;
+      const unexpected = extra === undefined ? [] : [keyList("unexpected", extra.keys)];
+      return [keyList("missing", missing), ...unexpected].join("\n");
     }
   }
 
@@ -402,7 +407,7 @@ function copilotVerdict(raw: string): Extraction {
 function notAVerdict(reason: string): Extraction {
   return {
     ok: false,
-    reason: `not a verdict: ${reason}; the shape is the report-format block in references/reviewer-prompt.md`,
+    reason: `not a verdict: ${reason}\nthe shape is the report-format block in references/reviewer-prompt.md`,
   };
 }
 
@@ -580,7 +585,7 @@ function readPermission(reading: Reading, event: Record<string, unknown>): void 
   }
   if (event.answer !== "deny") return;
 
-  reading.refused = `the reviewer asked to ${kind} (${title}); a review is read-only`;
+  reading.refused = `the reviewer asked to ${kind}, ${title}\na review is read-only`;
   toolCall(reading, event.toolCallId).refused = true;
 }
 
@@ -646,10 +651,10 @@ function judgeReading(raw: string, reading: Reading): Extraction {
   if (reading.turnFailed !== null)
     return { ok: false, reason: `error event: ${reading.turnFailed}` };
   if (reading.lastLineMalformed) {
-    return { ok: false, reason: "malformed trailing line (stream truncated mid-write)" };
+    return { ok: false, reason: "malformed trailing line, the stream was truncated mid-write" };
   }
   if (reading.permissionUnlinked)
-    return { ok: false, reason: "malformed permission line (no toolCallId)" };
+    return { ok: false, reason: "malformed permission line, no toolCallId" };
   if (verdict === null) {
     return {
       ok: false,
@@ -661,22 +666,28 @@ function judgeReading(raw: string, reading: Reading): Extraction {
   if (toolCallsBeforeVerdict === 0) {
     return {
       ok: false,
-      reason: "no tool calls before the final message (a preamble, not a review)",
+      reason: "no tool calls before the final message\na preamble, not a review",
     };
   }
   if (checkoutReadsBeforeVerdict === 0) {
     return {
       ok: false,
-      reason:
-        "no read of the change before the final message (only a file read, a local search, or a shell command that completed unrefused counts; web searches, fetches, and MCP tool calls do not)",
+      reason: [
+        "no read of the change before the final message",
+        "a read is a file read, a local search, or a shell command that completed unrefused",
+        "a web search, a fetch, or an MCP tool call alone is not one",
+      ].join("\n"),
     };
   }
   const unread = reading.pages.filter(({ name }) => !reading.pagesReadBeforeVerdict.has(name));
   if (unread.length > 0) {
-    const named = unread.map(({ name, page }) => `${name} (${page})`).join(", ");
+    const count = `${unread.length} companion page${unread.length === 1 ? "" : "s"}`;
     return {
       ok: false,
-      reason: `no read of the companion page(s) before the final message: ${named}`,
+      reason: [
+        `no read of ${count} before the final message`,
+        ...unread.map(({ name, page }) => `${name}, ${page}`),
+      ].join("\n"),
     };
   }
 

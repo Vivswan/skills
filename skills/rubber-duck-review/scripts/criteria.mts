@@ -212,6 +212,26 @@ const COMPANION_INSTRUCTION =
 /** A page, a record, or a `--criteria` name this module refuses; run-review.mts reports it as its usage error. */
 export class CriteriaError extends Error {}
 
+/** The columns a refusal's detail line may fill once the usage block indents it. */
+const DETAIL_WIDTH = 96;
+
+/** `prefix` then the names, comma-separated, broken into further lines so none passes `width`. */
+function wrapNames(prefix: string, names: readonly string[], width: number): string[] {
+  const lines: string[] = [];
+  let line = prefix;
+  for (const name of names) {
+    const grown = line === prefix ? `${line} ${name}` : `${line}, ${name}`;
+    if (grown.length > width && line !== prefix) {
+      lines.push(`${line},`);
+      line = name;
+    } else {
+      line = grown;
+    }
+  }
+  lines.push(line);
+  return lines;
+}
+
 function refuse(message: string): never {
   throw new CriteriaError(message);
 }
@@ -339,7 +359,7 @@ function lockedSources(file: string, raw: string): Map<string, string> {
     refuse(`cannot parse ${file}: ${String(error)}`);
   }
   if (!isRecord(parsed) || !isRecord(parsed.skills)) {
-    refuse(`${file}: expected a "skills" object; the lockfile format has changed`);
+    refuse(`${file}: no "skills" object, so the lockfile format has changed`);
   }
 
   const sources = new Map<string, string>();
@@ -423,8 +443,7 @@ function collectionNames(): Set<string> | "none" {
 
 /** An entry with no SKILL.md (a file, a dangling link, a stray directory) is no skill; any other
  * failure to read one is a broken install, since a skill silently dropped is a rule silently dropped. */
-function installedCriteria(): Criteria[] {
-  const collection = collectionNames();
+function installedCriteria(collection: Set<string> | "none"): Criteria[] {
   const found: Criteria[] = [];
   for (const name of readdirSync(SKILLS_ROOT).sort()) {
     const pagePath = join(SKILLS_ROOT, name, "SKILL.md");
@@ -464,7 +483,7 @@ function selectable(selected: Criteria[]): Criteria[] {
     const rel = relative(dir, page);
     if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
       refuse(
-        `${name}: its SKILL.md resolves outside its skill folder (${page} is not under ${dir}), and a reviewer is granted that folder alone`,
+        `${name}: its SKILL.md at ${page} resolves outside its skill folder ${dir}\na reviewer is granted that folder alone`,
       );
     }
   }
@@ -478,17 +497,32 @@ export function selectCriteria(spec: string | null): Criteria[] {
   // Opting out reads no record and no page, so a broken install cannot stop a review that asked for none.
   if (spec === "none") return [];
 
-  const installed = installedCriteria();
-  if (spec === null)
+  // The collection decides the default selection alone: a named selection reads no record.
+  if (spec === null) {
+    const installed = installedCriteria(collectionNames());
     return selectable(installed.filter((criteria) => criteria.ours && !criteria.userOnly));
-
-  const chosen = spec.split(",");
+  }
+  // A stray comma names nothing: `a,` is one name, and `,` alone is none, refused before any
+  // page is read.
+  const chosen = spec.split(",").filter((name) => name !== "");
+  if (chosen.length === 0) refuse("--criteria names no skill");
+  const installed = installedCriteria("none");
   const declaring = installed.map((criteria) => criteria.name);
   const unknown = chosen.filter((name) => !declaring.includes(name));
   if (unknown.length > 0) {
-    refuse(
-      `--criteria: ${unknown.join(", ")} declares no ## ${CRITERIA_HEADING}; the installed skills that do: ${declaring.join(", ")}`,
-    );
+    // One name sits in the fact; several wrap under it, so the fact stays within the width.
+    const named =
+      unknown.length === 1
+        ? [`--criteria: ${unknown[0]} declares no ## ${CRITERIA_HEADING}`]
+        : [
+            `--criteria: ${unknown.length} names declare no ## ${CRITERIA_HEADING}`,
+            ...wrapNames("they are:", unknown, DETAIL_WIDTH),
+          ];
+    const others =
+      declaring.length === 0
+        ? ["no installed skill declares one"]
+        : wrapNames("the installed skills that do:", declaring, DETAIL_WIDTH);
+    refuse([...named, ...others].join("\n"));
   }
   return selectable(installed.filter((criteria) => chosen.includes(criteria.name)));
 }

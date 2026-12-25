@@ -38,13 +38,35 @@ import type { NamedPage } from "../../../skills/rubber-duck-review/scripts/verdi
 import {
   ACP_STUB,
   acpAdapterScript,
-  CLAUDE_MODES,
-  CODEX_MODES,
   inheritedEnv,
   type Report,
   runReviewHarness,
   SCRIPT,
 } from "../../helpers/run-review-harness";
+import {
+  ACP_STOP_LINE,
+  ACP_TOOL_LINE,
+  ACP_VERDICT_LINE,
+  acpScenario,
+  acpUpdate,
+  BIG_VERDICT_BYTES,
+  CLAUDE_PAGES_STEP,
+  CLAUDE_SCENARIOS,
+  CLAUDE_VERDICT,
+  CLAUDE_VERDICT_TEXT,
+  CODEX_SCENARIOS,
+  CODEX_VERDICT,
+  COPILOT_VERDICT,
+  END,
+  FAKE_COPILOT,
+  FAKE_GIT,
+  PAGES_STEP,
+  PLAN,
+  READ_STEP,
+  UNASKED_READ,
+  VERDICT_STEP,
+  VERDICT_TEXT,
+} from "../../helpers/run-review-scenarios";
 import { git } from "../../helpers/scratch-repo";
 import { tempDirs } from "../../helpers/temp-dirs";
 
@@ -94,391 +116,6 @@ function withCompanion(prompt: string, skills = declaringSkills(SKILLS_ROOT)): s
   return `${prompt.trimEnd()}\n\n${companionBlock(skills)}`;
 }
 const FULL_PROMPT = withCompanion(PROMPT);
-
-const BIG_VERDICT_BYTES = 262144;
-
-/** The verdict object the report format asks for, as each stub reviewer reports it. */
-function verdictFor(reviewer: string) {
-  return {
-    blocking: [],
-    non_blocking: [
-      { where: "src/a.ts:3", claim: "misleading name", evidence: `${reviewer} read it` },
-    ],
-    unverified: [
-      {
-        where: "src/a.ts:12",
-        claim: "the default page size of the provider is 50",
-        evidence: `${reviewer} found no page that states it`,
-      },
-    ],
-    recorded_not_built: ["a bound for a caller that does not exist"],
-    summary: `${reviewer.toUpperCase()} VERDICT: correct, no blocking findings`,
-  };
-}
-const CODEX_VERDICT = verdictFor("codex");
-const CLAUDE_VERDICT = verdictFor("claude");
-const COPILOT_VERDICT = verdictFor("copilot");
-
-/** One line of the capture acp.mts writes for a session update. */
-function acpUpdate(update: Record<string, unknown>): string {
-  return JSON.stringify({ event: "update", update });
-}
-
-/** A codex read, as the capture holds it: announced, then completed. */
-const ACP_TOOL_LINE = `${acpUpdate({
-  sessionUpdate: "tool_call",
-  toolCallId: "call-1",
-  title: "cat src/a.ts",
-  kind: "read",
-  status: "in_progress",
-})}\n${acpUpdate({ sessionUpdate: "tool_call_update", toolCallId: "call-1", status: "completed" })}`;
-
-/** The verdict as one message chunk. */
-const ACP_VERDICT_LINE = acpUpdate({
-  sessionUpdate: "agent_message_chunk",
-  content: { type: "text", text: JSON.stringify(CODEX_VERDICT) },
-});
-
-/** The turn's end. */
-const ACP_STOP_LINE = JSON.stringify({ event: "stop", stopReason: "end_turn" });
-
-/** The verdict as the stub's final message. */
-const VERDICT_TEXT = JSON.stringify(CODEX_VERDICT);
-
-/** A file read that asks, as codex's does. */
-const READ_STEP = {
-  type: "tool",
-  title: "cat src/a.ts",
-  kind: "read",
-  permission: true,
-  output: "one",
-};
-
-/** codex's verdict as its final message. */
-const VERDICT_STEP = { type: "message", text: VERDICT_TEXT };
-
-/** codex reading every page the prompt's companion block names, in one shell command. */
-const PAGES_STEP = { type: "pages", via: "shell" };
-
-/** claude reading every named page, one Read each. */
-const CLAUDE_PAGES_STEP = { type: "pages" };
-
-/** A command that asks: allowed inside the snapshot copy, refused under codex's own sandbox. */
-const EXEC_STEP = {
-  type: "tool",
-  title: "git --no-pager diff --cached",
-  kind: "execute",
-  permission: true,
-};
-
-/** The hosted web search as codex-acp reports it: a search whose rawInput carries codex's item, never asking. */
-const WEB_SEARCH_STEP = {
-  type: "tool",
-  title: "Web search",
-  kind: "search",
-  rawInput: {
-    type: "webSearch",
-    id: "ws-1",
-    query: "",
-    action: { type: "search", query: null, queries: ["example provider default page size"] },
-  },
-};
-
-/** codex's request_permissions grant as codex-acp reports it: kind other, the profile in rawInput, continuing on refusal. */
-const GRANT_STEP = {
-  type: "tool",
-  title: "Additional sandbox permissions",
-  kind: "other",
-  permission: true,
-  onReject: "continue",
-  rawInput: {
-    permissions: { network: { enabled: true }, fileSystem: null },
-    cwd: "/repo",
-    environmentId: "env-1",
-  },
-};
-
-/** The same grant with a filesystem part on a literal path, which the locations name. */
-const GRANT_PATH_STEP = {
-  ...GRANT_STEP,
-  locations: [{ path: "src/a.ts" }],
-  rawInput: {
-    permissions: {
-      network: { enabled: true },
-      fileSystem: { read: null, write: ["src/a.ts"] },
-    },
-    cwd: "/repo",
-    environmentId: "env-1",
-  },
-};
-
-/** The same grant with a filesystem part on a special path, which the locations never name. */
-const GRANT_TOKEN_STEP = {
-  ...GRANT_STEP,
-  rawInput: {
-    permissions: {
-      network: { enabled: true },
-      fileSystem: {
-        read: null,
-        write: null,
-        entries: [
-          {
-            path: { type: "special", value: { kind: "project_roots", subpath: null } },
-            access: "write",
-          },
-        ],
-      },
-    },
-    cwd: "/repo",
-    environmentId: "env-1",
-  },
-};
-
-/** An MCP tool call as codex-acp reports it: an execute whose rawInput names the server and the tool. */
-const MCP_STEP = {
-  type: "tool",
-  title: "mcp.docs.lookup",
-  kind: "execute",
-  rawInput: { server: "docs", tool: "lookup", arguments: { query: "page size" } },
-};
-
-/** The same lookup as claude-agent-acp reports it: kind other, the tool's own arguments as rawInput. */
-const CLAUDE_MCP_STEP = {
-  type: "tool",
-  title: "mcp__docs__lookup",
-  kind: "other",
-  rawInput: { query: "page size" },
-};
-
-/** Any other request of kind other, which no confinement allows. */
-const OTHER_STEP = { type: "tool", title: "Generate image", kind: "other", permission: true };
-
-/** A file edit that asks: refused under every confinement. */
-const EDIT_STEP = {
-  type: "tool",
-  title: "apply_patch",
-  kind: "edit",
-  permission: true,
-  locations: [{ path: "src/a.ts" }],
-};
-
-/** The same edit, its permission request naming the call by id alone. */
-const BARE_EDIT_STEP = { ...EDIT_STEP, askBare: true };
-
-/** The turn's end. */
-const END = { type: "stop", reason: "end_turn" };
-
-/** A reasoning chunk. */
-const THINK = { type: "thought", text: "still reading" };
-
-/** One scripted turn under an adapter's modes, codex's unless `extra` says otherwise, whose current mode is never the
- * one the review needs, so the launch must set it. CODEX_SCENARIOS and CLAUDE_SCENARIOS key these by the STUB_MODE a
- * run names; the stub plays one per session/prompt. */
-function acpScenario(turn: unknown[], extra: Record<string, unknown> = {}): unknown {
-  return { modes: CODEX_MODES, expectMode: "read-only", turns: [turn], ...extra };
-}
-
-const CODEX_SCENARIOS: Record<string, unknown> = {
-  ok: acpScenario([
-    { type: "thought", text: "thinking" },
-    { type: "message", text: "intermediate narration" },
-    READ_STEP,
-    PAGES_STEP,
-    { type: "message", text: VERDICT_TEXT, chunks: 3 },
-    END,
-  ]),
-  // A command: allowed inside the snapshot copy, refused under codex's own sandbox.
-  execute: acpScenario([EXEC_STEP, PAGES_STEP, { type: "message", text: VERDICT_TEXT }, END]),
-  // A fact that lives on a provider's page: the web search beside a read of the change, and alone.
-  websearch: acpScenario([
-    WEB_SEARCH_STEP,
-    READ_STEP,
-    PAGES_STEP,
-    { type: "message", text: VERDICT_TEXT },
-    END,
-  ]),
-  searchonly: acpScenario([WEB_SEARCH_STEP, { type: "message", text: VERDICT_TEXT }, END]),
-  // An MCP lookup alone: a server answered, the change went unread.
-  mcponly: acpScenario([MCP_STEP, { type: "message", text: VERDICT_TEXT }, END]),
-  // A sandbox-permission grant: allowed inside the snapshot copy, refused under codex's own sandbox, the turn going on.
-  grant: acpScenario([
-    READ_STEP,
-    PAGES_STEP,
-    GRANT_STEP,
-    { type: "message", text: VERDICT_TEXT },
-    END,
-  ]),
-  // The same grant with a filesystem part: refused inside the copy too, since it would let edits through unasked.
-  grantpath: acpScenario([
-    READ_STEP,
-    PAGES_STEP,
-    GRANT_PATH_STEP,
-    { type: "message", text: VERDICT_TEXT },
-    END,
-  ]),
-  granttoken: acpScenario([
-    READ_STEP,
-    PAGES_STEP,
-    GRANT_TOKEN_STEP,
-    { type: "message", text: VERDICT_TEXT },
-    END,
-  ]),
-  // Another request of kind other: refused everywhere.
-  other: acpScenario([OTHER_STEP, { type: "message", text: VERDICT_TEXT }, END]),
-  // A file edit: refused under both; the stub, like codex, ends the turn on a refusal.
-  edit: acpScenario([READ_STEP, EDIT_STEP, { type: "message", text: VERDICT_TEXT }, END]),
-  // The same edit, its permission request naming the call by id alone: the announcement says what it is.
-  bareedit: acpScenario([READ_STEP, BARE_EDIT_STEP, { type: "message", text: VERDICT_TEXT }, END]),
-  // codex without a schema puts a sentence before the object, in the same message.
-  narrated: acpScenario([
-    READ_STEP,
-    PAGES_STEP,
-    { type: "message", text: `Done reading; the change holds.${VERDICT_TEXT}` },
-    END,
-  ]),
-  // Narration first, reasoning second: the rows keep that order.
-  ordered: acpScenario([
-    { type: "message", text: "I will read" },
-    { type: "thought", text: "inspect a.ts" },
-    READ_STEP,
-    PAGES_STEP,
-    { type: "message", text: VERDICT_TEXT },
-    END,
-  ]),
-  preamble: acpScenario([{ type: "message", text: VERDICT_TEXT }, END]),
-  prose: acpScenario([
-    READ_STEP,
-    { type: "message", text: "CODEX VERDICT: correct, no blocking findings" },
-    END,
-  ]),
-  badshape: acpScenario([
-    READ_STEP,
-    { type: "message", text: JSON.stringify({ blocking: [], summary: "no non_blocking key" }) },
-    END,
-  ]),
-  // A reviewer wrapped a well-formed verdict in an outer object.
-  // The old message blamed the empty blocking array, and the builder read three captures by hand.
-  wrapped: acpScenario([
-    READ_STEP,
-    { type: "message", text: JSON.stringify({ verdict: CODEX_VERDICT }) },
-    END,
-  ]),
-  blank: acpScenario([READ_STEP, { type: "message", text: "" }, END]),
-  big: acpScenario([
-    READ_STEP,
-    PAGES_STEP,
-    {
-      type: "message",
-      text: JSON.stringify({ ...CODEX_VERDICT, summary: "x".repeat(BIG_VERDICT_BYTES) }),
-      chunks: 64,
-    },
-    END,
-  ]),
-  cut: acpScenario([
-    { type: "thought", text: "thinking" },
-    { type: "exit", code: 0 },
-  ]),
-  maxtokens: acpScenario([
-    READ_STEP,
-    { type: "message", text: "half a" },
-    { type: "stop", reason: "max_tokens" },
-  ]),
-  nomodes: { modes: null, turns: [[]] },
-  stall: acpScenario([READ_STEP, { type: "sleep", ms: 300000 }]),
-  trickle: acpScenario([
-    ...Array.from({ length: 6 }, () => [THINK, { type: "sleep", ms: 300 }]).flat(),
-    READ_STEP,
-    PAGES_STEP,
-    { type: "message", text: VERDICT_TEXT },
-    END,
-  ]),
-  slow: acpScenario([
-    { type: "sleep", ms: 1000 },
-    READ_STEP,
-    PAGES_STEP,
-    { type: "message", text: VERDICT_TEXT },
-    END,
-  ]),
-};
-
-const PLAN = { modes: CLAUDE_MODES, expectMode: "plan" };
-const CLAUDE_VERDICT_TEXT = JSON.stringify(CLAUDE_VERDICT);
-const UNASKED_READ = { type: "tool", title: "Read src/a.ts", kind: "read", output: "one" };
-const PLAN_APPROVAL = {
-  type: "tool",
-  title: "Approve Plan",
-  kind: "switch_mode",
-  permission: true,
-  onReject: "cancel",
-};
-const CLAUDE_SCENARIOS: Record<string, unknown> = {
-  // Plan mode: the read runs unasked, so no permission row precedes the verdict.
-  ok: acpScenario(
-    [
-      { type: "message", text: "looking around" },
-      UNASKED_READ,
-      CLAUDE_PAGES_STEP,
-      { type: "message", text: CLAUDE_VERDICT_TEXT },
-      END,
-    ],
-    PLAN,
-  ),
-  // The plan approval is the one request plan mode makes; refused, claude ends the turn cancelled.
-  planapproval: acpScenario(
-    [UNASKED_READ, PLAN_APPROVAL, { type: "message", text: CLAUDE_VERDICT_TEXT }, END],
-    PLAN,
-  ),
-  // claude's web tools arrive as ACP's fetch kind, its MCP tools as other: a reach for a server, no read of the change.
-  fetchonly: acpScenario(
-    [
-      { type: "tool", title: "WebFetch https://example.com/docs", kind: "fetch", output: "page" },
-      { type: "message", text: CLAUDE_VERDICT_TEXT },
-      END,
-    ],
-    PLAN,
-  ),
-  mcponly: acpScenario(
-    [CLAUDE_MCP_STEP, { type: "message", text: CLAUDE_VERDICT_TEXT }, END],
-    PLAN,
-  ),
-};
-
-const FAKE_COPILOT = `#!/usr/bin/env bash
-violate() { echo "$*" >> "\${STUB_VIOLATIONS}"; }
-ro='-s --available-tools=view,rg,glob --deny-tool=write --deny-tool=shell --disable-builtin-mcps'
-if [ "$1" != "-p" ] || [ "$3 $4 $5 $6 $7" != "$ro" ] || [ "$#" -lt 7 ]; then
-  violate "copilot argv: $*"; exit 64
-fi
-printf '%s' "$2" > "\${STUB_PROMPT_COPY}"
-# The rest is --add-dir pairs alone, each dir one line of STUB_ADD_DIRS.
-shift 7
-dirs=''
-while [ "$#" -gt 0 ]; do
-  if [ "$1" != "--add-dir" ] || [ "$#" -lt 2 ]; then violate "copilot argv tail: $*"; exit 64; fi
-  dirs+="$2"$'\\n'; shift 2
-done
-if [ -n "\${STUB_ADD_DIRS:-}" ]; then printf '%s' "$dirs" > "\${STUB_ADD_DIRS}"; fi
-case "\${STUB_MODE:-ok}" in
-  ok) echo '${JSON.stringify(COPILOT_VERDICT)}';;
-  fenced) printf '\\x60\\x60\\x60json\\n%s\\n\\x60\\x60\\x60\\n' '${JSON.stringify(COPILOT_VERDICT)}';;
-  extrakey) echo '${JSON.stringify({ ...COPILOT_VERDICT, severity: "high" })}';;
-  extrafindingkey) echo '${JSON.stringify({ ...COPILOT_VERDICT, blocking: [{ where: "x", claim: "c", evidence: "e", severity: "high" }] })}';;
-  prose) echo "COPILOT VERDICT: correct";;
-  blank) printf '   \\n';;
-esac
-exit "\${STUB_EXIT:-0}"
-`;
-
-const REAL_GIT = Bun.which("git");
-if (REAL_GIT === null) throw new Error("git is not installed");
-const FAKE_GIT = `#!/usr/bin/env bash
-# The snapshot runs git through PATH, so this stub can fail the subcommand STUB_GIT_FAIL names
-# midway; every other call goes to the machine's git.
-for arg in "$@"; do
-  if [ -n "\${STUB_GIT_FAIL:-}" ] && [ "$arg" = "\${STUB_GIT_FAIL}" ]; then echo "fatal: disk full" >&2; exit 128; fi
-done
-exec "${REAL_GIT}" "$@"
-`;
 
 /** A PATH holding the adapter and no codex CLI; bash and bun ride along for the stubs and the bundle. */
 function adapterOnlyDir(adapter: string = acpAdapterScript()): string {
@@ -655,7 +292,7 @@ describe("run-review.mts", () => {
     expect(report.trajectory).toHaveLength(7);
     expect(readFileSync(r.promptCopy, "utf-8")).toBe(FULL_PROMPT);
     const statusLines = r.stderr.split("\n").filter(Boolean);
-    expect(statusLines).toEqual(["review stream alive", "reviewer exited (status=0)"]);
+    expect(statusLines).toEqual(["review stream alive", "reviewer exited 0"]);
   });
 
   test("claude: plan mode runs its reads unasked, and the trailing object of the final message is the verdict", () => {
@@ -686,7 +323,7 @@ describe("run-review.mts", () => {
 
   test("copilot whitespace-only output is a failed review, not a verdict", () => {
     const r = run(["copilot", promptFile()], { STUB_MODE: "blank" });
-    expectFailure(r, { code: 1, stderr: "review FAILED - relaunch (empty output" });
+    expectFailure(r, { code: 1, stderr: "broken: review failed\n  empty output" });
   });
 
   test("a schema-valid verdict with no tool call before it is a preamble, not a review", () => {
@@ -696,7 +333,7 @@ describe("run-review.mts", () => {
     const r = run(["codex", promptFile()], { STUB_MODE: "preamble" });
     expectFailure(r, {
       code: 1,
-      stderr: "review FAILED - relaunch (no tool calls before the final message",
+      stderr: "broken: review failed\n  no tool calls before the final message",
     });
   });
 
@@ -707,15 +344,21 @@ describe("run-review.mts", () => {
         id: "codex missing key",
         tool: "codex",
         mode: "badshape",
-        // The delimiter after the keys: missing keys alone name no unexpected key.
-        reason: "missing key(s): non_blocking, unverified, recorded_not_built; the shape is",
+        // The line after the keys: missing keys alone name no unexpected key.
+        reason: "missing keys: non_blocking, unverified, recorded_not_built\n  the shape is",
+      },
+      {
+        id: "codex one missing key",
+        tool: "codex",
+        mode: "onemissing",
+        reason: "missing key: summary\n  the shape is",
       },
       {
         id: "codex wrapped verdict",
         tool: "codex",
         mode: "wrapped",
         reason:
-          "missing key(s): blocking, non_blocking, unverified, recorded_not_built, summary; unexpected key(s): verdict",
+          "missing keys: blocking, non_blocking, unverified, recorded_not_built, summary\n  unexpected key: verdict",
       },
       { id: "copilot prose", tool: "copilot", mode: "prose", reason: "final message is not JSON" },
       // The validator refuses an extra key; the script's reading of a plain-text
@@ -724,7 +367,13 @@ describe("run-review.mts", () => {
         id: "copilot extra key",
         tool: "copilot",
         mode: "extrakey",
-        reason: "unexpected key(s): severity",
+        reason: "unexpected key: severity",
+      },
+      {
+        id: "copilot extra keys",
+        tool: "copilot",
+        mode: "twoextra",
+        reason: "unexpected keys: severity, confidence",
       },
       {
         id: "copilot extra finding key",
@@ -737,7 +386,7 @@ describe("run-review.mts", () => {
       const r = run([tool, promptFile()], { STUB_MODE: mode });
       expectFailure(
         r,
-        { code: 1, stderr: `review FAILED - relaunch (not a verdict: ${reason}` },
+        { code: 1, stderr: `broken: review failed\n  not a verdict: ${reason}` },
         id,
       );
     }
@@ -754,7 +403,7 @@ describe("run-review.mts", () => {
     expect(r.code).toBe(1);
     expect(r.stdout).toBe("");
     expect(r.stderr).toMatch(
-      /review FAILED - relaunch \(error event: (the ACP session failed|the adapter exited \(0\) before the turn ended)/,
+      /broken: review failed\n {2}error event: (the ACP session failed|the adapter exited 0 before the turn ended)/,
     );
   });
 
@@ -840,7 +489,7 @@ describe("run-review.mts", () => {
     expectFailure(r, {
       code: 1,
       stderr:
-        "review FAILED - relaunch (error event: the reviewer asked to edit (apply_patch); a review is read-only",
+        "broken: review failed\n  error event: the reviewer asked to edit, apply_patch\n  a review is read-only",
     });
     const repo = sharedRepo();
     const bare = run(
@@ -852,7 +501,7 @@ describe("run-review.mts", () => {
     expectFailure(bare, {
       code: 1,
       stderr:
-        "review FAILED - relaunch (error event: the reviewer asked to edit (apply_patch); a review is read-only",
+        "broken: review failed\n  error event: the reviewer asked to edit, apply_patch\n  a review is read-only",
     });
   });
 
@@ -860,7 +509,7 @@ describe("run-review.mts", () => {
     const r = run(["codex", promptFile()], { STUB_MODE: "maxtokens" });
     expectFailure(r, {
       code: 1,
-      stderr: "review FAILED - relaunch (error event: turn ended max_tokens",
+      stderr: "broken: review failed\n  error event: turn ended max_tokens",
     });
   });
 
@@ -869,7 +518,13 @@ describe("run-review.mts", () => {
     expectFailure(r, {
       code: 1,
       stderr:
-        "review FAILED - relaunch (error event: the adapter offers no read-only mode (no modes)",
+        "broken: review failed\n  error event: the adapter offers no read-only mode\n  it lists no modes",
+    });
+    const other = run(["codex", promptFile()], { STUB_MODE: "othermodes" });
+    expectFailure(other, {
+      code: 1,
+      stderr:
+        "broken: review failed\n  error event: the adapter offers no read-only mode\n  it lists workspace-write",
     });
     expect(readFileSync(r.promptCopy, { encoding: "utf-8", flag: "a+" })).toBe("");
   });
@@ -878,7 +533,8 @@ describe("run-review.mts", () => {
     const refused = run(["codex", promptFile()], { STUB_MODE: "execute" });
     expectFailure(refused, {
       code: 1,
-      stderr: "the reviewer asked to execute (git --no-pager diff --cached); a review is read-only",
+      stderr:
+        "the reviewer asked to execute, git --no-pager diff --cached\n  a review is read-only",
     });
     const repo = sharedRepo();
     const permissions = join(binDir, "permissions-execute");
@@ -900,8 +556,11 @@ describe("run-review.mts", () => {
     const beside = run(["codex", promptFile()], { STUB_MODE: "websearch" });
     expect(beside.code).toBe(0);
     expect(beside.report().tool_calls).toBe(3);
-    const refused =
-      "review FAILED - relaunch (no read of the change before the final message (only a file read, a local search, or a shell command that completed unrefused counts; web searches, fetches, and MCP tool calls do not)";
+    const refused = [
+      "broken: review failed\n  no read of the change before the final message",
+      "  a read is a file read, a local search, or a shell command that completed unrefused",
+      "  a web search, a fetch, or an MCP tool call alone is not one",
+    ].join("\n");
     for (const [tool, mode] of [
       ["codex", "searchonly"],
       ["codex", "mcponly"],
@@ -943,10 +602,13 @@ describe("run-review.mts", () => {
     return found;
   }
 
-  /** The failure line of a verdict before which `pages` went unread. */
+  /** The failure block of a verdict before which `pages` went unread: the count, then one page per line. */
   function unreadFailure(pages: { name: string; page: string }[]): string {
-    const named = pages.map(({ name, page }) => `${name} (${page})`).join(", ");
-    return `review FAILED - relaunch (no read of the companion page(s) before the final message: ${named};`;
+    const count = `${pages.length} companion page${pages.length === 1 ? "" : "s"}`;
+    return [
+      `broken: review failed\n  no read of ${count} before the final message`,
+      ...pages.map(({ name, page }) => `  ${name}, ${page}`),
+    ].join("\n");
   }
 
   test("every page the companion block names must be read before the verdict: a page codex's shell or claude's Read skipped fails the review naming it, while --criteria none and copilot check none", () => {
@@ -1006,7 +668,7 @@ describe("run-review.mts", () => {
         change,
         {
           code: 1,
-          stderr: "review FAILED - relaunch (no read of the change before the final message",
+          stderr: "broken: review failed\n  no read of the change before the final message",
         },
         onReject,
       );
@@ -1078,7 +740,7 @@ describe("run-review.mts", () => {
     expect(play("codex", [late, blank, settle, VERDICT_STEP, END], none).code).toBe(0);
     expectFailure(play("codex", [late, VERDICT_STEP, settle, END], none), {
       code: 1,
-      stderr: "review FAILED - relaunch (no read of the change before the final message",
+      stderr: "broken: review failed\n  no read of the change before the final message",
     });
     const latePages = { ...PAGES_STEP, settle: "later" };
     const pages = play("codex", [READ_STEP, latePages, VERDICT_STEP, settle, END]);
@@ -1336,7 +998,7 @@ describe("run-review.mts", () => {
       run(["codex", promptFile(), "--network"], { STUB_MODE: "other" }, undefined, repo),
       {
         code: 1,
-        stderr: "the reviewer asked to other (Generate image); a review is read-only",
+        stderr: "the reviewer asked to other, Generate image\n  a review is read-only",
       },
       "copy",
     );
@@ -1344,7 +1006,7 @@ describe("run-review.mts", () => {
       run(["codex", promptFile()], { STUB_MODE: "other" }),
       {
         code: 1,
-        stderr: "the reviewer asked to other (Generate image); a review is read-only",
+        stderr: "the reviewer asked to other, Generate image\n  a review is read-only",
       },
       "read-only",
     );
@@ -1370,15 +1032,21 @@ describe("run-review.mts", () => {
     for (const tool of ["claude", "copilot"]) {
       expectFailure(
         run([tool, promptFile(), "--network"]),
-        { code: 2, stderr: "--network applies to codex alone" },
+        {
+          code: 2,
+          stderr:
+            "usage: --network applies to codex alone\n  claude's plan mode has its web tools\n  copilot cannot reach the network\n",
+        },
         tool,
       );
     }
     const bare = realpathSync(temp.dir("run-review-network-norepo-"));
-    expectFailure(run(["codex", promptFile(), "--network"], {}, undefined, bare), {
+    const noRepo = run(["codex", promptFile(), "--network"], {}, undefined, bare);
+    expectFailure(noRepo, {
       code: 2,
-      stderr: `--network asks for shell network, which codex's sandbox refuses and ${bare} is not inside a git repository: nothing to snapshot`,
+      stderr: `usage: ${bare} is not inside a git repository, so there is nothing to snapshot\n  --network asks for shell network, which codex's sandbox refuses\n`,
     });
+    expect(noRepo.stderr).toEndWith("\nnext: rerun from inside a git repository\n");
   }, 30000);
 
   test("a plan approval claude asks for is refused, claude ends the turn, and the review fails naming the request", () => {
@@ -1386,14 +1054,14 @@ describe("run-review.mts", () => {
     expectFailure(r, {
       code: 1,
       stderr:
-        "review FAILED - relaunch (error event: the reviewer asked to switch_mode (Approve Plan); a review is read-only",
+        "broken: review failed\n  error event: the reviewer asked to switch_mode, Approve Plan\n  a review is read-only",
     });
     expect(r.report).toThrow();
   });
 
   test("an empty verdict from an ACP reviewer exits 1", () => {
     const r = run(["codex", promptFile()], { STUB_MODE: "blank" });
-    expectFailure(r, { code: 1, stderr: "review FAILED - relaunch (empty verdict" });
+    expectFailure(r, { code: 1, stderr: "broken: review failed\n  empty verdict" });
   });
 
   test("a verdict from a CLI reviewer that exited non-zero still fails, and its scratch dir is swept all the same", () => {
@@ -1404,20 +1072,23 @@ describe("run-review.mts", () => {
     const r = run(["copilot", promptFile()], { STUB_EXIT: "3" });
     expectFailure(r, {
       code: 1,
-      stderr: "review FAILED - relaunch (reviewer status: 3 (stderr kept at",
+      stderr: "broken: review failed\n  reviewer status: 3\n  stderr kept at",
     });
     expect(scratch()).toEqual(before);
     expect(r.captureKept).toBe(true);
   });
 
   test("a missing reviewer binary exits 2, not 1, and for an ACP reviewer the binary is its adapter", () => {
-    for (const [tool, binary] of [
-      ["codex", "codex-acp"],
-      ["copilot", "copilot"],
+    for (const [tool, binary, next] of [
+      ["codex", "codex-acp", "npm install -g @agentclientprotocol/codex-acp"],
+      ["claude", "claude-agent-acp", "npm install -g @agentclientprotocol/claude-agent-acp"],
+      ["copilot", "copilot", "install the copilot CLI"],
     ] as const) {
       const r = run([tool, promptFile()], {}, emptyBinDir);
       expect(r.code, tool).toBe(2);
-      expect(r.stderr, tool).toContain(`reviewer binary not found: ${binary}`);
+      expect(r.stderr, tool).toContain(
+        `broken: reviewer binary not found, ${binary}\nnext: ${next}\n`,
+      );
     }
   });
 
@@ -1456,7 +1127,7 @@ describe("run-review.mts", () => {
   }
 
   const BWRAP_LINE =
-    "codex sandbox unavailable (bwrap: Failed to make / slave: Permission denied): reviewing a snapshot copy at ";
+    "codex sandbox unavailable, bwrap: Failed to make / slave: Permission denied\nreviewing a snapshot copy at ";
 
   test("codex whose bubblewrap sandbox cannot start reviews an unsandboxed snapshot copy that dies with the review", () => {
     const repo = sharedRepo();
@@ -1747,7 +1418,7 @@ describe("run-review.mts", () => {
     expectFailure(r, {
       code: 1,
       stderr:
-        "review FAILED - relaunch (not a verdict: final message is not JSON; the shape is the report-format block in references/reviewer-prompt.md; output kept at",
+        "broken: review failed\n  not a verdict: final message is not JSON\n  the shape is the report-format block in references/reviewer-prompt.md\n  output kept at",
     });
     expect(r.captureKept).toBe(true);
     expect(r.copyLeft).toBe(false);
@@ -1760,8 +1431,8 @@ describe("run-review.mts", () => {
     mkdirSync(parenTmp);
     writeFileSync(join(above, "sentinel"), "");
     const r = run(["codex", promptFile()], { STUB_MODE: "prose", TMPDIR: parenTmp });
-    expectFailure(r, { code: 1, stderr: "review FAILED - relaunch (not a verdict" });
-    expect(r.stderr).toContain("; output kept at ");
+    expectFailure(r, { code: 1, stderr: "broken: review failed\n  not a verdict" });
+    expect(r.stderr).toContain("\n  output kept at ");
     expect(r.stderr).toContain("a)b/rubber-duck-");
     expect(r.captureKept).toBe(true);
     expect(existsSync(join(above, "sentinel"))).toBe(true);
@@ -2020,7 +1691,7 @@ describe("run-review.mts", () => {
     expect(r.code).toBe(0);
     expect(r.report().sandbox).toBe("copy");
     expect(r.stderr).toContain(
-      "codex sandbox unavailable (bwrap: Failed to make / slave: Permission denied)",
+      "codex sandbox unavailable, bwrap: Failed to make / slave: Permission denied\n",
     );
   });
 
@@ -2054,8 +1725,9 @@ describe("run-review.mts", () => {
     const r = run(["codex", promptFile()], { STUB_SANDBOX: "bwrap" }, undefined, bare);
     expectFailure(r, {
       code: 2,
-      stderr: `codex sandbox unavailable (bwrap: Failed to make / slave: Permission denied) and ${bare} is not inside a git repository: nothing to snapshot`,
+      stderr: `usage: ${bare} is not inside a git repository, so there is nothing to snapshot\n  codex sandbox unavailable, bwrap: Failed to make / slave: Permission denied\n`,
     });
+    expect(r.stderr).toEndWith("\nnext: rerun from inside a git repository\n");
   });
 
   test("--background in copy mode: the launch record carries the sandbox and --extract reports it", () => {
@@ -2109,10 +1781,16 @@ describe("run-review.mts", () => {
     const outputFile = backgroundOutputFile(launched.stdout);
     const status = waitForStatus(outputFile);
     expect(status).toContain(
-      `spawn failed: Error: snapshot of ${realpathSync(repo)} failed: git checkout-index`,
+      `spawn failed\nsnapshot of ${realpathSync(repo)} failed\ngit checkout-index`,
     );
-    expect(status).toContain(": fatal: disk full");
+    expect(status).toContain("\nfatal: disk full");
+    // The copy went with the failure: checked before --extract, whose harness sweep would hide a leftover.
     expect(existsSync(join(dirname(outputFile), "repo"))).toBe(false);
+    // --extract reports the recorded failure as itself, one line each.
+    expectFailure(run(["codex", "--extract", outputFile]), {
+      code: 1,
+      stderr: `broken: review failed\n  spawn failed\n  snapshot of ${realpathSync(repo)} failed\n  git checkout-index`,
+    });
     rmSync(dirname(outputFile), { recursive: true, force: true });
   });
 
@@ -2136,6 +1814,26 @@ describe("run-review.mts", () => {
       // No scratch dir behind a usage error, and none left over from an earlier test that swept its own.
       expect(r.captureKept, id).toBe(false);
     }
+  });
+
+  test("a wrong invocation prints the usage block: the fact, the command forms, next last, never the flag table", () => {
+    const r = run(["gemini", promptFile()]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toBe(
+      [
+        "usage: unknown reviewer: gemini",
+        "  run-review.mts <codex|claude|copilot> <prompt-file> [--background] [--network] [--stall <s>]",
+        "    [--criteria <names>|none]",
+        "  run-review.mts <codex|claude|copilot> --extract <output-file>",
+        "  run-review.mts <codex|claude|copilot> --extract --wait <output-file> [--timeout <s>]",
+        "  run-review.mts <codex|claude|copilot> <prompt-file> --capture <dir> [--network]",
+        "    [--stall <s>]",
+        "  run-review.mts prepare <section>",
+        "  run-review.mts criteria [--criteria <names>|none]",
+        "next: rerun with --help",
+        "",
+      ].join("\n"),
+    );
   });
 
   test("prepare mints a distinct tmp directory per call and prints the section file inside it", () => {
@@ -2307,8 +2005,8 @@ describe("run-review.mts", () => {
       ["nested-inside-minted-dir", join(nested, "prompt.md"), notMinted],
       ["prefix-without-marker", join(handMade, "prompt.md"), notMinted],
       ["symlinked-minted-dir", join(aliasDir, basename(minted)), notMinted],
-      ["symlink-out-of-minted-dir", linked, "not a symlink or hard link"],
-      ["hard-link-to-shared-file", hardLinked, "not a symlink or hard link"],
+      ["symlink-out-of-minted-dir", linked, "is not a plain file with one link"],
+      ["hard-link-to-shared-file", hardLinked, "is not a plain file with one link"],
     ] as const) {
       expectFailure(run(["codex", file]), { code: 2, stderr: message }, id);
     }
@@ -2333,7 +2031,7 @@ describe("run-review.mts", () => {
         id: "failed-review",
         content: PROMPT,
         env: { STUB_MODE: "blank" },
-        failure: { code: 1, stderr: "review FAILED - relaunch (empty verdict" },
+        failure: { code: 1, stderr: "broken: review failed\n  empty verdict" },
       },
       {
         id: "refused-after-acceptance",
@@ -2420,7 +2118,10 @@ describe("run-review.mts", () => {
     const scratch = temp.dir("rubber-duck-");
     const snapshot = join(scratch, "prompt.txt");
     writeFileSync(snapshot, PROMPT);
-    const refused = { code: 2, stderr: "--capture is internal to --background" } as const;
+    const refused = {
+      code: 2,
+      stderr: `usage: --capture is internal to --background\n  ${scratch} has no matching launch record\n`,
+    } as const;
     // Each row sets up the scratch dir, then launches against exactly that state.
     for (const [id, record, prompt] of [
       ["no-record", null, snapshot],
@@ -2469,10 +2170,15 @@ describe("run-review.mts", () => {
 
   test("--criteria naming a skill that declares no section is a usage error that names the ones that do", () => {
     const declaring = declaringSkills(SKILLS_ROOT, true).map((skill) => skill.name);
-    expectFailure(run(["codex", promptFile(), "--criteria", "code-standards,rubber-duck-review"]), {
+    const unknown = run(["codex", promptFile(), "--criteria", "code-standards,rubber-duck-review"]);
+    expectFailure(unknown, {
       code: 2,
-      stderr: `--criteria: rubber-duck-review declares no ## Review Criteria; the installed skills that do: ${declaring.join(", ")}`,
+      stderr:
+        "--criteria: rubber-duck-review declares no ## Review Criteria\n  the installed skills that do: ",
     });
+    // The list wraps onto further detail lines rather than passing 100 columns.
+    for (const name of declaring) expect(unknown.stderr).toContain(name);
+    for (const line of unknown.stderr.split("\n")) expect(line.length).toBeLessThan(100);
     expectFailure(run(["codex", "--extract", "--criteria", "none", pendingCapture()]), {
       code: 2,
       stderr: "--criteria applies only to a launch",
@@ -2488,7 +2194,62 @@ describe("run-review.mts", () => {
     ];
     expectFailure(run(monitor), {
       code: 2,
-      stderr: "--criteria applies to a launch: --capture reviews the pages its launch record names",
+      stderr:
+        "usage: --criteria applies to a launch\n  --capture reviews the pages its launch record names\n",
+    });
+  });
+
+  test("--criteria naming a skill when no installed skill declares the section says so, never an empty list", () => {
+    const root = join(temp.dir("run-review-alone-"), "skills");
+    mkdirSync(root, { recursive: true });
+    // An empty state home: no installer record of the host's can stand in for the collection.
+    const env = { XDG_STATE_HOME: join(dirname(root), "state") };
+    mkdirSync(env.XDG_STATE_HOME);
+    cpSync(join(SKILLS_ROOT, "rubber-duck-review"), join(root, "rubber-duck-review"), {
+      recursive: true,
+    });
+    const script = join(root, "rubber-duck-review", "scripts", "run-review.mts");
+    const alone = run(
+      ["criteria", "--criteria", "code-standards"],
+      env,
+      undefined,
+      undefined,
+      script,
+    );
+    expectFailure(alone, {
+      code: 2,
+      stderr:
+        "--criteria: code-standards declares no ## Review Criteria\n  no installed skill declares one\n",
+    });
+    // A named selection reads no installer record, so no collection notice precedes the block.
+    expect(alone.stderr.startsWith("usage: ")).toBe(true);
+    // A trailing comma names nothing more, and a bare comma names nothing at all.
+    const trailing = run(
+      ["criteria", "--criteria", "code-standards,"],
+      env,
+      undefined,
+      undefined,
+      script,
+    );
+    expect({ code: trailing.code, stdout: trailing.stdout, stderr: trailing.stderr }).toEqual({
+      code: alone.code,
+      stdout: alone.stdout,
+      stderr: alone.stderr,
+    });
+    const bare = run(["criteria", "--criteria", ","], env, undefined, undefined, script);
+    expectFailure(bare, { code: 2, stderr: "usage: --criteria names no skill\n" });
+    expect(bare.stderr.split("\n")[0]).toBe("usage: --criteria names no skill");
+    // Several names wrap under the fact, so a long selection cannot push it past the width.
+    const four = "code-standards,never-twice,no-invalid-states,think-in-trees";
+    const several = run(["criteria", "--criteria", four], env, undefined, undefined, script);
+    expectFailure(several, {
+      code: 2,
+      stderr: [
+        "usage: --criteria: 4 names declare no ## Review Criteria",
+        "  they are: code-standards, never-twice, no-invalid-states, think-in-trees",
+        "  no installed skill declares one",
+        "",
+      ].join("\n"),
     });
   });
 
@@ -2650,7 +2411,7 @@ describe("run-review.mts", () => {
     expectFailure(install.launch("--criteria", "eta"), {
       code: 2,
       stderr:
-        "--criteria: eta declares no ## Review Criteria; the installed skills that do: alpha, delta, epsilon, gamma",
+        "--criteria: eta declares no ## Review Criteria\n  the installed skills that do: alpha, delta, epsilon, gamma",
     });
   }, 60000);
 
@@ -2770,10 +2531,10 @@ describe("run-review.mts", () => {
     for (const [name, target] of escapes) {
       mkdirSync(join(base, "skills", name));
       symlinkSync(target, join(base, "skills", name, "SKILL.md"));
-      expectFailure(install.launch("--criteria", name), {
-        code: 2,
-        stderr: `${name}: its SKILL.md resolves outside its skill folder`,
-      });
+      const r = install.launch("--criteria", name);
+      expectFailure(r, { code: 2, stderr: `usage: ${name}: its SKILL.md at ` });
+      expect(r.stderr, name).toContain("resolves outside its skill folder");
+      expect(r.stderr, name).toContain("\n  a reviewer is granted that folder alone\n");
     }
     // The positive control: a page inside its folder still launches beside them.
     const alpha = install.launch("--criteria", "alpha");
@@ -2790,7 +2551,7 @@ describe("run-review.mts", () => {
     writeFileSync(lock, JSON.stringify({ version: 3 }));
     expectFailure(install.launch(), {
       code: 2,
-      stderr: `${lock}: expected a "skills" object; the lockfile format has changed`,
+      stderr: `${lock}: no "skills" object, so the lockfile format has changed`,
     });
 
     // Opting out reads no record: the same broken record stops neither a launch nor the subcommand.
@@ -2824,12 +2585,42 @@ describe("run-review.mts", () => {
     });
     expectFailure(r, {
       code: 1,
-      stderr: "review FAILED - relaunch (stalled: no stream event for 1 s",
+      stderr: "broken: review failed\n  stalled: no stream event for 1 s",
     });
     expect(r.stderr).toContain(
-      "review stalled: no stream event for 1 s; killing the reviewer (pid ",
+      "review stalled, no stream event for 1 s\nkilling the reviewer, pid ",
     );
+    expect(r.stderr).toContain("\nreviewer killed\n");
     expect(r.captureKept).toBe(true);
+    for (const pid of stubPids(pidFile)) expectGone(pid);
+  }, 15000);
+
+  test("an ACP adapter that exits mid-turn settles as its own exit code, not 0", () => {
+    const r = run(["codex", promptFile()], { STUB_MODE: "crash" });
+    expectFailure(r, { code: 1, stderr: "broken: review failed\n  error event: " });
+    expect(r.stderr).toContain("\nreviewer exited 7\n");
+  });
+
+  test("a signal forwarded to an ACP launch mid-turn kills the reviewer and records the signal, never status 0", () => {
+    const pidFile = join(binDir, "signal-pids");
+    const launched = run(["codex", promptFile(), "--background"], {
+      STUB_MODE: "stall",
+      STUB_PID_FILE: pidFile,
+    });
+    expect(launched.code).toBe(0);
+    const monitor = Number(/pid: (\d+)/.exec(launched.stdout)?.[1]);
+    const outputFile = backgroundOutputFile(launched.stdout);
+    // Mid-turn: the stub's read has reached the capture, so the prompt arrived and the turn is running.
+    const midTurn = () =>
+      existsSync(outputFile) && readFileSync(outputFile, "utf-8").includes('"toolCallId"');
+    for (let i = 0; i < 200 && !midTurn(); i += 1) Bun.sleepSync(50);
+    expect(midTurn()).toBe(true);
+    process.kill(monitor, "SIGTERM");
+    expect(waitForStatus(outputFile)).toBe("signal");
+    expectFailure(run(["codex", "--extract", outputFile]), {
+      code: 1,
+      stderr: "broken: review failed\n  recorded reviewer status: signal",
+    });
     for (const pid of stubPids(pidFile)) expectGone(pid);
   }, 15000);
 
@@ -2853,7 +2644,7 @@ describe("run-review.mts", () => {
     expect(Date.now() - started).toBeLessThan(30000);
     expectFailure(r, {
       code: 1,
-      stderr: "review FAILED - relaunch (stalled: no stream event for 1 s",
+      stderr: "broken: review failed\n  stalled: no stream event for 1 s",
     });
     for (const pid of stubPids(pidFile)) expectGone(pid);
     // The dir pre-dates the extract call: a sweep that read only this call's new entries left it.
@@ -2900,7 +2691,12 @@ describe("run-review.mts", () => {
   test("--extract --wait blocks on a launch record without a status, then reports the status that lands: a verdict for 0, exit 2 and the binary's name for not-found", async () => {
     const cases = [
       { status: "0", code: 0, stderr: "" },
-      { status: "not-found", code: 2, stderr: "reviewer binary not found: codex-acp\n" },
+      {
+        status: "not-found",
+        code: 2,
+        stderr:
+          "broken: reviewer binary not found, codex-acp\nnext: npm install -g @agentclientprotocol/codex-acp\n",
+      },
     ];
     for (const { status, code, stderr } of cases) {
       const outputFile = pendingCapture();
@@ -2930,10 +2726,10 @@ describe("run-review.mts", () => {
       expect(r.code, String(stream)).toBe(1);
       expect(r.stdout, String(stream)).toBe("");
       const file = escapeRegExp(outputFile);
-      const kept = stream ? `; output kept at ${file}` : "";
+      const kept = stream ? `\\n {2}output kept at ${file}` : "";
       expect(r.stderr, String(stream)).toMatch(
         new RegExp(
-          `^review FAILED - relaunch \\(--wait timed out: no exit status recorded beside ${file} after \\d+ s${kept}\\)\\n$`,
+          `^broken: review failed\\n {2}--wait timed out: no exit status recorded beside ${file} after \\d+ s${kept}\\nnext: extract again later, or relaunch\\n$`,
         ),
       );
     }
@@ -2950,18 +2746,23 @@ describe("run-review.mts", () => {
     for (const [id, tool, file, message] of [
       ["missing-directory", "codex", missingDir, noRecord],
       ["directory-without-record", "codex", join(bareDir, "review.jsonl"), noRecord],
-      ["other-reviewer", "claude", codexCapture, "launched with reviewer 'codex', not 'claude'"],
+      ["other-reviewer", "claude", codexCapture, "launched with reviewer codex, not claude"],
       [
         "other-file",
         "codex",
         join(dirname(codexCapture), "prompt.txt"),
-        "output file is 'review.jsonl'",
+        "output file is review.jsonl",
       ],
     ] as const) {
       const started = Date.now();
       const r = run([tool, "--extract", "--wait", file]);
       expect(Date.now() - started, id).toBeLessThan(1900);
       expectFailure(r, { code: 2, stderr: message }, id);
+      if (message === noRecord) {
+        expect(r.stderr, id).toContain(
+          "\n  --wait needs the output-file a --background launch printed\n",
+        );
+      }
     }
   });
 
@@ -3004,7 +2805,7 @@ describe("run-review.mts", () => {
     expect(extracted.stdout).toBe("");
     // The whole line; its kept-output suffix is the positive control that the stream was still there.
     expect(extracted.stderr).toBe(
-      `review FAILED - relaunch (recorded reviewer status: 3; output kept at ${outputFile})\n`,
+      `broken: review failed\n  recorded reviewer status: 3\n  output kept at ${outputFile}\nnext: relaunch\n`,
     );
     expect(existsSync(dirname(outputFile))).toBe(false);
     expect(extracted.captureKept).toBe(true);
@@ -3033,7 +2834,7 @@ describe("run-review.mts", () => {
     });
     for (const [id, line, reason] of [
       ["linked", permission("call-1"), "no read of the change before the final message"],
-      ["unlinked", permission(), "malformed permission line (no toolCallId)"],
+      ["unlinked", permission(), "malformed permission line, no toolCallId"],
     ] as const) {
       const dir = temp.dir("run-review-unlinked-");
       const stream = [announced, line, completed, ACP_VERDICT_LINE, ACP_STOP_LINE].join("\n");
@@ -3041,7 +2842,7 @@ describe("run-review.mts", () => {
       writeFileSync(join(dir, "review.status"), record);
       expectFailure(
         run(["codex", "--extract", join(dir, "review.jsonl")]),
-        { code: 1, stderr: `review FAILED - relaunch (${reason}` },
+        { code: 1, stderr: `broken: review failed\n  ${reason}` },
         id,
       );
     }
@@ -3053,7 +2854,8 @@ describe("run-review.mts", () => {
     recordStatus(outputFile, "0");
     expectFailure(run(["codex", "--extract", outputFile]), {
       code: 1,
-      stderr: "review FAILED - relaunch (malformed trailing line (stream truncated mid-write)",
+      stderr:
+        "broken: review failed\n  malformed trailing line, the stream was truncated mid-write",
     });
   });
 
@@ -3063,12 +2865,13 @@ describe("run-review.mts", () => {
     const otherReviewer = run(["claude", "--extract", outputFile]);
     expectFailure(otherReviewer, {
       code: 2,
-      stderr: "launched with reviewer 'codex', not 'claude'",
+      stderr: "usage: this capture was launched with reviewer codex, not claude\n  run-review.mts",
     });
+    expect(otherReviewer.stderr).toEndWith("\nnext: extract with codex\n");
     // prompt.txt sits beside review.status, as a launch leaves it; it must not pass as the stream.
     writeFileSync(join(dirname(outputFile), "prompt.txt"), "review this\n");
     const sibling = run(["codex", "--extract", join(dirname(outputFile), "prompt.txt")]);
-    expectFailure(sibling, { code: 2, stderr: "output file is 'review.jsonl'" });
+    expectFailure(sibling, { code: 2, stderr: "output file is review.jsonl" });
     rmSync(outputFile);
     const extracted = run(["codex", "--extract", outputFile]);
     expectFailure(extracted, { code: 1, stderr: "cannot read output file" });
@@ -3083,7 +2886,9 @@ describe("run-review.mts", () => {
     const extracted = run(["codex", "--extract", outputFile]);
     expect(extracted.code).toBe(2);
     expect(extracted.stdout).toBe("");
-    expect(extracted.stderr).toBe("reviewer binary not found: codex-acp\n");
+    expect(extracted.stderr).toBe(
+      "broken: reviewer binary not found, codex-acp\nnext: npm install -g @agentclientprotocol/codex-acp\n",
+    );
     rmSync(dirname(outputFile), { recursive: true, force: true });
   });
 
@@ -3094,13 +2899,31 @@ describe("run-review.mts", () => {
       noRecord,
       '{"type":"item.completed","item":{"type":"agent_message","text":"looks complete"}}\n{"type":"turn.completed"}\n',
     );
-    for (const [id, outputFile] of [
-      ["nothing created yet", join(temp.dir("run-review-nothing-"), "review.jsonl")],
-      ["stream, no record", noRecord],
-      ["launch-time record", pendingCapture()],
+    // No record at all is a capture that is gone, so the step is a relaunch; a record with no
+    // status yet is a review still running, so the step is to wait.
+    const nothing = join(temp.dir("run-review-nothing-"), "review.jsonl");
+    const pending = pendingCapture();
+    // A missing stream names the file and keeps no output line; a stream with no record keeps it.
+    for (const [id, outputFile, block] of [
+      [
+        "nothing created yet",
+        nothing,
+        `broken: review failed\n  no launch record beside ${nothing}\nnext: relaunch\n`,
+      ],
+      [
+        "stream, no record",
+        noRecord,
+        `broken: review failed\n  no launch record beside ${noRecord}\n  output kept at ${noRecord}\nnext: relaunch\n`,
+      ],
+      [
+        "launch-time record",
+        pending,
+        `broken: review failed\n  no exit status recorded, the reviewer may still be running\n  output kept at ${pending}\nnext: wait, then extract again\n`,
+      ],
     ] as const) {
       const extracted = run(["codex", "--extract", outputFile]);
-      expectFailure(extracted, { code: 1, stderr: "no exit status recorded" }, id);
+      expectFailure(extracted, { code: 1, stderr: block }, id);
+      expect(extracted.stderr, id).toBe(block);
     }
   });
 

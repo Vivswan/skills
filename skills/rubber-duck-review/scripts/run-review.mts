@@ -62,30 +62,36 @@ import type { CompanionPage } from "./criteria.mts";
 import { removeTrustEntries } from "./trust-entry.mts";
 import type { Extraction, NamedPage, Tool } from "./verdict.mts";
 
+const SYNOPSIS = [
+  "run-review.mts <codex|claude|copilot> <prompt-file> [--background] [--network] [--stall <s>]",
+  "  [--criteria <names>|none]",
+  "run-review.mts <codex|claude|copilot> --extract <output-file>",
+  "run-review.mts <codex|claude|copilot> --extract --wait <output-file> [--timeout <s>]",
+  "run-review.mts <codex|claude|copilot> <prompt-file> --capture <dir> [--network]",
+  "  [--stall <s>]",
+  "run-review.mts prepare <section>",
+  "run-review.mts criteria [--criteria <names>|none]",
+];
 const USAGE = [
-  "usage: run-review.mts <codex|claude|copilot> <prompt-file> [--background] [--network] [--stall <seconds>] [--criteria <names>|none]",
-  "codex runs through the codex-acp adapter on PATH (npm install -g @agentclientprotocol/codex-acp) in its read-only mode: a file edit it asks for is refused, and the review fails naming it when codex ends the turn on it",
-  "claude runs through the claude-agent-acp adapter on PATH (npm install -g @agentclientprotocol/claude-agent-acp) in its plan mode: its read-only tools run unasked, and whatever asks (a write, a plan approval) is refused",
-  "       run-review.mts <codex|claude|copilot> --extract <output-file>",
-  "       run-review.mts <codex|claude|copilot> --extract --wait <output-file> [--timeout <seconds>]  (polls every 2 s; default timeout 3600)",
-  "       run-review.mts <codex|claude|copilot> <prompt-file> --capture <dir> [--network] [--stall <seconds>]  (internal: reviews the pages its launch record names)",
-  "       run-review.mts prepare <section>",
-  "       run-review.mts criteria [--criteria <names>|none]  (prints the block a launch appends, for a review run through a dedicated tool)",
-  "the prompt gets a '## Companion review criteria' section naming the SKILL.md of every installed skill of this collection (the installer's",
-  "  records say which: every skills-lock.json above the skills directory and the global .skill-lock.json; a checkout of the repository counts what its plugin manifest lists) that declares '## Review Criteria',",
-  "  except a skill whose frontmatter says disable-model-invocation: true, which rides in only when named;",
-  "  --criteria <name>[,<name>] names skills (any installed one that declares the heading), --criteria none appends nothing; the report's criteria lists the names",
-  "scratch (rubber-duck-*) lives under the OS tmp dir for 24 hours, finished reviews the newest 100 at most; prepare and a launch purge the rest, and the count never takes a review still running",
-  "a prompt dir prepare minted goes once its launch has read the prompt; one nobody launched goes at the next prepare or launch once it is an hour old, the launch's own excepted",
-  "codex whose bubblewrap sandbox cannot start reviews a snapshot copy of the repository inside its scratch dir, where the commands it asks to run are allowed; under a working sandbox only reads and searches are",
-  "codex's web search: every launch sets CODEX_CONFIG to web_search = live merged over the caller's own (a JSON object the adapter folds into the session config; unset or blank is none, and not JSON or not an object is a usage error)",
-  "--network reviews the snapshot copy by choice, so codex's shell reaches the network (curl, an API read); codex alone, since claude's plan mode has its web tools and copilot cannot reach the network; " +
-    "the sandbox probe still runs, and its refusal picks the prompt's notice",
-  "a reviewer silent for --stall seconds (default 900) is killed with its process group and the review fails as stalled: no stream event for <n> s",
-  "prints: the JSON report (verdict, tool_calls, capture, trajectory, and sandbox only when codex reviewed the snapshot copy); --background prints output-file: <path> and pid: <n>",
-  "exits: 0 verdict printed, or a --background launch started (its verdict comes via --extract);",
-  "       1 review FAILED - relaunch: no usable verdict, whatever the cause, a stall, or --wait timed out; never a clean pass;",
-  "       2 usage error, the reviewer binary not installed, or codex's sandbox unavailable outside a git repository",
+  `usage: ${SYNOPSIS[0]}`,
+  ...SYNOPSIS.slice(1).map((line) => `       ${line}`),
+  "  --background        return at once with output-file: <path> and pid: <n>",
+  "  --network           codex only: review the snapshot copy, so its shell reaches the network",
+  "  --stall <s>         the seconds of silence that kill the reviewer as stalled (default: 900)",
+  "  --criteria <names>  the skills whose Review Criteria ride along, comma-separated, or none",
+  "  --extract           the verdict of an earlier launch, read from its output file",
+  "  --wait              with --extract: poll every 2 s until the status lands",
+  "  --timeout <s>       with --wait: give up, exit 1 (default: 3600)",
+  "  --capture <dir>     internal: the launch record names the pages to review",
+  "  --help, -h          this text, as the first argument",
+  "prints: the JSON report: verdict, tool_calls, capture, trajectory, criteria",
+  "        sandbox too, when codex reviewed the snapshot copy",
+  "        --background: output-file: <path> and pid: <n>",
+  "        prepare: the minted prompt file path",
+  "        criteria: the companion block a launch appends",
+  "exits:  0  a verdict printed, or a background launch started",
+  "        1  no usable verdict, a stall, or --wait timed out, never a clean pass",
+  "        2  usage, a reviewer binary missing, or codex's sandbox unavailable outside a repository",
 ].join("\n");
 
 if (import.meta.main && (process.argv[2] === "--help" || process.argv[2] === "-h")) {
@@ -374,6 +380,9 @@ const EXTRACT_FLAGS = ["wait", "timeout"] as const;
 /** The status a stalled run records, which the failure reports as itself. */
 const STALL_STATUS = /^stalled: /;
 
+/** The status a run whose reviewer never started records, which the failure reports as itself. */
+const SPAWN_FAILED = /^spawn failed\n/;
+
 /** The file `prepare` leaves in a minted prompt dir: the proof a launch checks. */
 const MINT_MARKER = ".minted-by-run-review";
 
@@ -383,13 +392,61 @@ const SECTION_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 /** Thrown after exit output is queued, so `never`-typed helpers stay honest. */
 class SilentExit extends Error {}
 
-function reportUsage(message: string): void {
-  process.stderr.write(`${message}\n${USAGE}\n`);
+/**
+ * The usage block, exit 2: the fact, the detail lines the message carries after it, the command forms, and
+ * the way out, `rerun with --help` unless the caller names another.
+ */
+function reportUsage(message: string, next = "rerun with --help"): void {
+  const [fact, ...detail] = message.split("\n");
+  const lines = [
+    `usage: ${fact}`,
+    ...detail.map((line) => `  ${line}`),
+    ...SYNOPSIS.map((line) => `  ${line}`),
+    `next: ${next}`,
+  ];
+  process.stderr.write(`${lines.join("\n")}\n`);
   process.exitCode = 2;
 }
 
-function usageError(message: string): never {
-  reportUsage(message);
+/** Names the capture only when it is there to read: an --extract whose stream was already deleted
+ * must not point at a path that is gone. One that cannot be read is named with the error. */
+function keptNote(outputFile: string): string | null {
+  try {
+    return pathPresent(outputFile) ? `output kept at ${outputFile}` : null;
+  } catch (error) {
+    return `output at ${outputFile} could not be read: ${String(error)}`;
+  }
+}
+
+/** The binary a tool needs on PATH: its adapter for an ACP reviewer, itself for a CLI one. */
+function binaryOf(tool: Tool): string {
+  return tool === "copilot" ? tool : ACP_REVIEWERS[tool].adapter;
+}
+
+/**
+ * A review with no usable verdict, exit 1: the reasons one per line, the kept output when it is
+ * there to read, and the one next step. Never a clean pass.
+ */
+function reviewFailed(reason: string, outputFile?: string, next = "relaunch"): string {
+  const lines = ["broken: review failed", ...reason.split("\n").map((line) => `  ${line}`)];
+  const kept = outputFile === undefined ? null : keptNote(outputFile);
+  if (kept !== null) lines.push(`  ${kept}`);
+  lines.push(`next: ${next}`);
+  return `${lines.join("\n")}\n`;
+}
+
+/** The reviewer's binary is not on PATH, exit 2: the block names it and the install that puts it there. */
+function binaryMissing(tool: Tool): string {
+  const binary = binaryOf(tool);
+  const next =
+    tool === "copilot"
+      ? "install the copilot CLI"
+      : `npm install -g @agentclientprotocol/${binary}`;
+  return `broken: reviewer binary not found, ${binary}\nnext: ${next}\n`;
+}
+
+function usageError(message: string, next?: string): never {
+  reportUsage(message, next);
   throw new SilentExit();
 }
 
@@ -520,7 +577,7 @@ function requireMintedPrompt(promptFile: string): string {
   if (dirStat.isSymbolicLink()) notMinted();
   if (!stat.isFile() || stat.nlink !== 1) {
     usageError(
-      `prompt file must be a regular file with a single link in its minted directory, not a symlink or hard link: ${promptFile}`,
+      `prompt file ${promptFile} is not a plain file with one link\na symlink or a hard link in the minted directory is refused`,
     );
   }
   return dir;
@@ -535,7 +592,7 @@ function recordedLaunch(tool: Tool, promptFile: string, captureDir: string): Com
   // Typed as a variable so the compiler narrows through the call.
   const refuse: () => never = () =>
     usageError(
-      `--capture is internal to --background: ${captureDir} has no matching launch record`,
+      `--capture is internal to --background\n${captureDir} has no matching launch record`,
     );
   let record: unknown;
   try {
@@ -647,8 +704,8 @@ const NETWORK_REASON = "--network asks for shell network, which codex's sandbox 
 function copyReason(network: boolean): CopyReason | null {
   const refusal = sandboxRefusal();
   if (refusal !== null) {
-    const asked = network ? "; --network asked too" : "";
-    return { cause: "no-sandbox", reason: `codex sandbox unavailable (${refusal}${asked})` };
+    const asked = network ? "\n--network asked too" : "";
+    return { cause: "no-sandbox", reason: `codex sandbox unavailable, ${refusal}${asked}` };
   }
 
   return network ? { cause: "network", reason: NETWORK_REASON } : null;
@@ -709,7 +766,7 @@ function copyEnvironment(): CopyEnv {
 function planLaunch(tool: Tool, network: boolean): Launch {
   if (network && tool !== "codex") {
     usageError(
-      `--network applies to codex alone: claude's plan mode has its web tools, and copilot cannot reach the network`,
+      "--network applies to codex alone\nclaude's plan mode has its web tools\ncopilot cannot reach the network",
     );
   }
   if (tool !== "codex") return { sandbox: "read-only" };
@@ -723,7 +780,8 @@ function planLaunch(tool: Tool, network: boolean): Launch {
   });
   if (toplevel.status !== 0) {
     usageError(
-      `${reason} and ${process.cwd()} is not inside a git repository: nothing to snapshot for an unsandboxed review`,
+      `${process.cwd()} is not inside a git repository, so there is nothing to snapshot\n${reason}`,
+      "rerun from inside a git repository",
     );
   }
   const root = toplevel.stdout.toString().trim();
@@ -772,9 +830,15 @@ function killTree(child: ReturnType<typeof spawn>, signal: NodeJS.Signals): void
   }
 }
 
-/** A stall is the launcher's own verdict and is reported as itself; any other failure is the reviewer's. */
+/** A stall, or a reviewer that never started, is the launcher's own verdict and is reported as itself; any
+ * other failure is the reviewer's. */
 function failureReason(status: string, otherwise: string): string {
-  return STALL_STATUS.test(status) ? status : otherwise;
+  return STALL_STATUS.test(status) || SPAWN_FAILED.test(status) ? status : otherwise;
+}
+
+/** Why the reviewer never ran, one fact per line: the spawn error, or in copy mode the snapshot's failure. */
+function spawnFailure(error: unknown): string {
+  return `spawn failed\n${error instanceof Error ? error.message : String(error)}`;
 }
 
 // Exits go through process.exitCode + a natural event-loop drain, never
@@ -799,18 +863,8 @@ function reportVerdict(
     process.exitCode = 0;
     return;
   }
-  process.stderr.write(`review FAILED - relaunch (${extraction.reason}${keptNote(outputFile)})\n`);
+  process.stderr.write(reviewFailed(extraction.reason, outputFile, extraction.next));
   process.exitCode = 1;
-}
-
-/** Names the capture only when it is there to read: an --extract whose stream was already deleted
- * must not point at a path that is gone. One that cannot be read is named with the error. */
-function keptNote(outputFile: string): string {
-  try {
-    return pathPresent(outputFile) ? `; output kept at ${outputFile}` : "";
-  } catch (error) {
-    return `; output at ${outputFile} could not be read: ${String(error)}`;
-  }
 }
 
 interface Scratch {
@@ -964,9 +1018,8 @@ function stallClock(
     if (clock !== null) clearTimeout(clock);
     clock = setTimeout(() => {
       onStall();
-      run.warn(
-        `review stalled: no stream event for ${run.stallSeconds} s; killing the reviewer (pid ${child.pid})`,
-      );
+      run.warn(`review stalled, no stream event for ${run.stallSeconds} s`);
+      run.warn(`killing the reviewer, pid ${child.pid}`);
       killTree(child, "SIGKILL");
     }, run.stallSeconds * 1000);
   };
@@ -1185,7 +1238,8 @@ function runAcpReviewer(
       return null;
     }
     copyMode = built.copyMode;
-    warn(`${launch.reason}: reviewing a snapshot copy at ${copyMode.copy}`);
+    for (const line of launch.reason.split("\n")) warn(line);
+    warn(`reviewing a snapshot copy at ${copyMode.copy}`);
   }
 
   const run: Run = {
@@ -1257,14 +1311,18 @@ function watchAcp(
   const { child } = session;
   let stalled = false;
   let ended: AcpEnd | null = null;
-  let closed = false;
+  let closed: { code: number | null } | null = null;
   const clock = stallClock(child, run, () => {
     stalled = true;
   });
   const settle = settler(run, hooks, clock, onRelease);
+  // After the turn, the launcher's own SIGTERM is the normal close, status 0. An adapter whose stream
+  // closed under the turn, by a forwarded signal or an exit of its own, settles as that death.
   const maybeSettle = () => {
-    if (ended === null || !closed) return;
-    settle.done(stalled ? stallStatus(run) : "0");
+    if (ended === null || closed === null) return;
+    const gone = ended.kind === "failed" && ended.adapterGone;
+    const death = gone ? String(closed.code ?? "signal") : "0";
+    settle.done(stalled ? stallStatus(run) : death);
   };
   session.done.then((end) => {
     ended = end;
@@ -1274,13 +1332,14 @@ function watchAcp(
   });
   child.on("error", (error) => settle.failed(error));
   child.on("close", (code) => {
-    closed = true;
+    closed = { code };
     maybeSettle();
     setTimeout(() => {
       if (ended !== null) return;
       ended = {
         kind: "failed",
-        reason: `the adapter exited (${code ?? "signal"}) before the turn ended`,
+        reason: `the adapter exited ${code ?? "on a signal"} before the turn ended`,
+        adapterGone: true,
       };
       capture({ event: "failed", reason: ended.reason });
       maybeSettle();
@@ -1295,11 +1354,6 @@ interface Reviewer {
   launch: Launch;
   delivery: Delivery | null;
   prompt: string;
-}
-
-/** The binary a tool needs on PATH: its adapter for an ACP reviewer, itself for a CLI one. */
-function binaryOf(tool: Tool): string {
-  return tool === "copilot" ? tool : ACP_REVIEWERS[tool].adapter;
 }
 
 /** The reviewer behind one tool: copilot as the CLI the delivery names, the others as an ACP session. */
@@ -1328,22 +1382,23 @@ function runForeground(
       // Nothing was captured; a retained empty scratch dir would be noise.
       removeTree(scratch.dir, (line) => process.stderr.write(`${line}\n`));
       if (isEnoent(error)) {
-        process.stderr.write(`reviewer binary not found: ${binaryOf(tool)}\n`);
+        process.stderr.write(binaryMissing(tool));
         process.exitCode = 2;
         return;
       }
-      process.stderr.write(`review FAILED - relaunch (spawn failed: ${String(error)})\n`);
+      process.stderr.write(reviewFailed(spawnFailure(error)));
       process.exitCode = 1;
     },
     onDone: (status) => {
-      process.stderr.write(`reviewer exited (status=${status})\n`);
+      const killed = status === "signal" || STALL_STATUS.test(status);
+      process.stderr.write(killed ? "reviewer killed\n" : `reviewer exited ${status}\n`);
       let extraction = extractVerdict(tool, readFileSync(scratch.outFile, "utf-8"), rules.criteria);
       if (STALL_STATUS.test(status) || (status !== "0" && extraction.ok)) {
         extraction = {
           ok: false,
           reason: failureReason(
             status,
-            `reviewer status: ${status} (stderr kept at ${scratch.errFile})`,
+            `reviewer status: ${status}\nstderr kept at ${scratch.errFile}`,
           ),
         };
       }
@@ -1369,7 +1424,7 @@ function runCapture(
     onSpawnError: (error) => {
       recordStatus(scratch, reviewer.tool, {
         criteria: rules.criteria,
-        status: isEnoent(error) ? "not-found" : `spawn failed: ${String(error)}`,
+        status: isEnoent(error) ? "not-found" : spawnFailure(error),
       });
     },
     onDone: () => {},
@@ -1408,7 +1463,7 @@ function runBackground(
   if (options.network) monitorArgs.push("--network");
   const monitor = spawn(process.execPath, monitorArgs, { detached: true, stdio: "ignore" });
   monitor.on("error", (error) => {
-    process.stderr.write(`review FAILED - relaunch (failed to detach monitor: ${String(error)})\n`);
+    process.stderr.write(reviewFailed(`failed to detach monitor: ${String(error)}`));
     process.exitCode = 1;
   });
   monitor.on("spawn", () => {
@@ -1455,11 +1510,12 @@ function readLaunchRecord(tool: Tool, outputFile: string): LaunchRecord | null {
   const criteria = pages.data;
   if (recordedTool !== tool) {
     usageError(
-      `this capture was launched with reviewer '${recordedTool}', not '${tool}'; extract with the same reviewer`,
+      `this capture was launched with reviewer ${recordedTool}, not ${tool}`,
+      `extract with ${recordedTool}`,
     );
   }
   if (recordedOutput !== basename(outputFile)) {
-    usageError(`this capture's output file is '${recordedOutput}', not '${basename(outputFile)}'`);
+    usageError(`this capture's output file is ${recordedOutput}, not ${basename(outputFile)}`);
   }
   if ("sandbox" in parsed && sandbox !== "copy") {
     usageError(`unrecognized review.status beside ${outputFile}: unknown sandbox`);
@@ -1480,7 +1536,7 @@ function reportRecordedRun(
   criteria: CompanionPage[],
 ): void {
   if (status === "not-found") {
-    process.stderr.write(`reviewer binary not found: ${binaryOf(tool)}\n`);
+    process.stderr.write(binaryMissing(tool));
     process.exitCode = 2;
     return;
   }
@@ -1503,9 +1559,18 @@ function extractRecorded(tool: Tool, outputFile: string): void {
   // Before the monitor records completion (or even creates the stream),
   // extraction must fail as an unfinished review, not a usage error.
   const record = readLaunchRecord(tool, outputFile);
-  if (record?.status === undefined) {
+  if (record === null) {
+    // The launch writes its record before it prints the path: none means the capture is gone.
+    reportVerdict({ ok: false, reason: `no launch record beside ${outputFile}` }, outputFile);
+    return;
+  }
+  if (record.status === undefined) {
     reportVerdict(
-      { ok: false, reason: "no exit status recorded (reviewer still running?)" },
+      {
+        ok: false,
+        reason: "no exit status recorded, the reviewer may still be running",
+        next: "wait, then extract again",
+      },
       outputFile,
     );
     return;
@@ -1574,7 +1639,7 @@ function extractAfterWait(tool: Tool, outputFile: string, timeoutSeconds: number
   const deadline = started + timeoutSeconds * 1000;
   const noRecord = (): never =>
     usageError(
-      `no launch record beside ${outputFile}: --wait needs the output-file a --background launch printed`,
+      `no launch record beside ${outputFile}\n--wait needs the output-file a --background launch printed`,
     );
   let record = readLaunchRecord(tool, outputFile) ?? noRecord();
   while (record.status === undefined) {
@@ -1585,6 +1650,7 @@ function extractAfterWait(tool: Tool, outputFile: string, timeoutSeconds: number
         {
           ok: false,
           reason: `--wait timed out: no exit status recorded beside ${outputFile} after ${elapsed} s`,
+          next: "extract again later, or relaunch",
         },
         outputFile,
       );
@@ -1632,7 +1698,7 @@ function launchOptions(args: string[]): LaunchOptions {
   }
   if (captureDir !== null && values.criteria !== undefined) {
     usageError(
-      "--criteria applies to a launch: --capture reviews the pages its launch record names",
+      "--criteria applies to a launch\n--capture reviews the pages its launch record names",
     );
   }
 
@@ -1818,7 +1884,9 @@ function main(): void {
 
   const toolArg = argv[0];
   if (toolArg === undefined || !isTool(toolArg)) {
-    usageError(`unknown reviewer: ${toolArg ?? "(none)"}`);
+    usageError(
+      toolArg === undefined ? "no reviewer or subcommand given" : `unknown reviewer: ${toolArg}`,
+    );
   }
   const rest = argv.slice(1);
   if (rest[0] === "--extract") {

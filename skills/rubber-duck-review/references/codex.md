@@ -8,7 +8,7 @@ This page owns how `scripts/run-review.mts` runs codex: the launch through the `
 
 - A read, a search (the web search included), or a command its sandbox can run goes unasked.
 - **A file edit, or a command the sandbox refuses** (a write, shell network), asks and is refused; the trajectory shows the refusal, and the review fails naming it when codex ends the turn on it.
-  - A refused file edit fails the review as `the reviewer asked to edit (apply_patch); a review is read-only`.
+  - A refused file edit fails the review as `the reviewer asked to edit, apply_patch`, with `a review is read-only` under it.
   - Under codex's own sandbox a command that asks is one the sandbox would refuse (a write, the network), so it is refused too; reads and searches are allowed. Inside the snapshot copy (below) commands are allowed, since the copy is what keeps a write out of the checkout.
 - No schema flag holds codex to the object, so its final message may put a sentence before it; the trailing object of that message is the verdict, and the sentence stays in the trajectory.
 
@@ -32,10 +32,10 @@ This page owns how `scripts/run-review.mts` runs codex: the launch through the `
 
 ## The snapshot copy
 
-- **That refusal, or `--network` when the probe reports none, switches the launch;** the line naming why (`review.err`, and stderr in the foreground) names both when both hold. The script snapshots the repository through git into the review's scratch dir and runs the session from the cwd's twin there (the copy's root when the cwd holds nothing tracked).
+- **That refusal, or `--network` when the probe reports none, switches the launch;** the lines naming why, in `review.err` and on stderr in the foreground, name both when both hold, one per line. The script snapshots the repository through git into the review's scratch dir and runs the session from the cwd's twin there (the copy's root when the cwd holds nothing tracked).
 - **The copy is what git has committed or would commit:** HEAD, the refs, the index with its flags, the tracked files as checked out, with the object store shared through an alternates link. Untracked files, ignored trees, and nested worktrees stay behind, and `git diff --cached` or `git diff <base>...HEAD` in the copy show the change the prompt names.
 - **The copy-mode prompt says how to ask, by why the copy was taken:** under `--network` with a sandbox that starts, a network permission request, since codex runs it read-only with network off; where the sandbox cannot start, `--network` or not, a run with escalated permissions outside it, since a sandboxed command dies at bubblewrap, network grant or not.
-- **The copy is removed when the reviewer exits,** its own directory modes repaired first where they refuse (what still refuses is reported as `not removed` in `review.err`), and the report and the launch record carry `sandbox: "copy"`. A line in `review.err`, and on stderr in the foreground, names why the copy was taken and its path.
+- **The copy is removed when the reviewer exits,** its own directory modes repaired first where they refuse (what still refuses is reported as `not removed` in `review.err`), and the report and the launch record carry `sandbox: "copy"`. Lines in `review.err`, and on stderr in the foreground, name why the copy was taken, one fact each, then its path.
 - **The adapter reads the user's own codex home,** so no scratch home stands in: a token refresh persists as codex expects, and the session's transcript lands in the user's codex sessions as in any launch.
 - **The adapter trusts the directory the session runs from.**
   - A codex that persists that trust writes a `[projects."<dir>"]` table into the home's `config.toml`, keyed by the git root of that directory.
