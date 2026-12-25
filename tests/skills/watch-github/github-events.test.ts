@@ -927,7 +927,7 @@ describe("a head nothing runs on, and a target whose own reads keep failing", ()
     await s.start({ inbox: box.path, args: ["--interval", "1"] });
     expect(s.run(["watch", MAIN], { inbox: box.path }).code).toBe(0);
     expect(s.run(["poll"], { inbox: box.path }).stdout).toContain("0 events\n");
-    expect(s.log()).toContain("poll: 0 events, quiet; next in 4 s");
+    expect(s.log()).toContain("poll: 0 events, quiet, next in 4 s");
     expect(s.rowsCalls()).toEqual(["example", "example"]);
     expect(s.ghCalls().filter((call) => call.includes("checkSuites("))).toHaveLength(1);
     expect(s.state().targets[MAIN]).toMatchObject({ seen: { ci: "none", verdict: null } });
@@ -969,7 +969,7 @@ describe("a head nothing runs on, and a target whose own reads keep failing", ()
         "\n",
       ),
     ]);
-    expect(s.log()).toContain("poll failed (3 in a row): gh api graphql exited 1: gh: HTTP 502");
+    expect(s.log()).toContain("poll failed, 3 in a row: gh api graphql exited 1: gh: HTTP 502");
     expect(s.state().targets[MAIN]).toMatchObject({ seen: null });
     expect(s.state().targets[MAIN]).not.toHaveProperty("readFailures");
     rmSync(join(s.fixtureDir, "fail-rows"));

@@ -87,16 +87,19 @@ The match line, on exit 0:
 ok: imports under src match architecture.yml
 ```
 
-The lint's messages, the last cut short, each followed by what to do:
+The lint's messages, each followed by what to do:
 
 ```text
-forbidden import a -> b: src/a/x.ts -> src/b/y.ts; move it or declare the edge
+forbidden import from a to b
+  src/a/x.ts imports src/b/y.ts
+  move it or declare the edge
 ```
 
 Move the import, or add `b` under `edges.a` when the dependency is right.
 
 ```text
-stale allowance a -> b: no file draws it; remove it from architecture.yml
+stale allowance from a to b: no file draws it
+  remove it from architecture.yml
 ```
 
 Delete `b` from `edges.a`. The declaration lists only edges the code draws.
@@ -108,7 +111,9 @@ src/z.ts belongs to no layer in architecture.yml
 Add the file to a layer or to `exclude`. Nothing is silently dropped.
 
 ```text
-src/a/x.ts:12 loads a module through a computed specifier ...
+broken: src/a/x.ts:12 loads a module through a computed specifier
+  the import graph cannot follow it
+next: use a string literal
 ```
 
 Rewrite `import(name)` with a string literal. The graph cannot follow a variable. This message exits 2.
@@ -168,7 +173,7 @@ ok: <docs>/architecture.md names real code
   <n> concept diagrams
 ```
 
-The check's messages, two cut short, each followed by what to do:
+The check's messages, each followed by what to do:
 
 ```text
 "<label>": src/engine/nowhere.ts does not exist
@@ -183,7 +188,8 @@ The file moved or the path is mistyped. Fix the box.
 The symbol was renamed or never exported. Fix the box, not the file.
 
 ```text
-"<label>": "srcc/engine/x.ts" looks like code but reads as a caption ...
+"<label>": "srcc/engine/x.ts" looks like code but reads as a caption
+  a code segment starts with a path under docs, src, test
 ```
 
 The first path segment is not a top-level directory, or a caption carries a slash or a `()`. Fix the typo, or reword the caption.
@@ -195,7 +201,8 @@ line 41: the diagram has no "Demonstrated by:" line before the next heading
 Add the line with a link to the covering test.
 
 ```text
-expected <n> concept diagrams, found <n-1> ...
+expected <n> concept diagrams, found <n-1>
+  change --expect-diagrams only when a diagram was added or removed on purpose
 ```
 
 You added or removed a diagram on purpose: update `--expect-diagrams` in the same change. Otherwise a diagram vanished or slipped in by accident: restore it, or remove it.

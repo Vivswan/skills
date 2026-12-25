@@ -190,7 +190,7 @@ describe("--pr", () => {
     const result = run([...PR_FLAGS, "--needles", needleFile(gh.dir)], gh.dir, gh.env);
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toContain(
-      `diff ${SHA_A}:0: ${path}, a binary file not read as text (ExampleCorp in UTF-16LE bytes)`,
+      `diff ${SHA_A}:0: ${path}, a binary file not read as text, ExampleCorp in UTF-16LE bytes`,
     );
   });
 
@@ -237,7 +237,7 @@ describe("--pr", () => {
     const result = run([...PR_FLAGS, "--needles", needleFile(gh.dir, ["\u614e"])], gh.dir, gh.env);
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toContain(
-      "comment 7:0: read whole as UTF-16 (\u614e in UTF-16LE bytes)",
+      "comment 7:0: read whole as UTF-16, \u614e in UTF-16LE bytes",
     );
   });
 
@@ -293,7 +293,7 @@ describe("--pr", () => {
       );
       expect({ verb, code: result.code }).toEqual({ verb, code: EXIT_HITS });
       expect(lines(result.stdout)).toContain(
-        `diff ${SHA_A}:0: public.txt, a binary file not read as text (ExampleCorp in UTF-16LE bytes)`,
+        `diff ${SHA_A}:0: public.txt, a binary file not read as text, ExampleCorp in UTF-16LE bytes`,
       );
       expect(closingBlock(result.stdout)).toContain(
         `\n  binary file not read: ${SHA_A}:public.txt\n`,
@@ -424,7 +424,7 @@ describe("--pr", () => {
       if (stop === "") {
         expect({ destination, code: result.code }).toEqual({ destination, code: EXIT_HITS });
         expect(lines(result.stdout)).toContain(
-          `diff ${SHA_A}:0: ${label}, a binary file not read as text (ExampleCorp in UTF-16LE bytes)`,
+          `diff ${SHA_A}:0: ${label}, a binary file not read as text, ExampleCorp in UTF-16LE bytes`,
         );
       } else {
         expect({ destination, code: result.code }).toEqual({ destination, code: EXIT_BROKEN });
@@ -748,7 +748,7 @@ describe("--pr", () => {
     const utf16 = run([...PR_FLAGS, "--needles", needleFile(gh.dir)], gh.dir, gh.env);
     expect(utf16.code).toBe(EXIT_HITS);
     expect(lines(utf16.stdout)).toContain(
-      `diff ${SHA_A}:0: notes.txt, a binary file not read as text (ExampleCorp in UTF-16LE bytes)`,
+      `diff ${SHA_A}:0: notes.txt, a binary file not read as text, ExampleCorp in UTF-16LE bytes`,
     );
     expect(closingBlock(utf16.stdout)).toContain(`\n  binary file not read: ${SHA_A}:notes.txt\n`);
 

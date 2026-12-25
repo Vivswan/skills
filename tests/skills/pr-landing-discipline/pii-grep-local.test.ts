@@ -336,7 +336,7 @@ describe("--range", () => {
     );
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toContain(
-      `diff ${named}:0: logo.png, a binary file not read as text (ExampleCorp in UTF-16LE bytes)`,
+      `diff ${named}:0: logo.png, a binary file not read as text, ExampleCorp in UTF-16LE bytes`,
     );
     expect(closingBlock(result.stdout)).toContain(
       `\n  binary file not read: ${named}:logo.png\n  binary file not read: ${clean}:logo.png\n`,
@@ -589,7 +589,7 @@ describe("--staged", () => {
         const order = name.endsWith("-be.txt") ? "BE" : "LE";
         expect({ name, code: result.code }).toEqual({ name, code: EXIT_HITS });
         expect(lines(result.stdout)).toContain(
-          `index:0: ${name}, a binary file not read as text (ExampleCorp in UTF-16${order} bytes)`,
+          `index:0: ${name}, a binary file not read as text, ExampleCorp in UTF-16${order} bytes`,
         );
         expect(closingBlock(result.stdout)).toContain("\n  binary file not read: ");
       }
@@ -868,7 +868,7 @@ describe("--staged", () => {
     const le = run(["--staged", "--needles", needleFile(repo, [needle])], repo);
     expect(le.code).toBe(EXIT_HITS);
     expect(lines(le.stdout)).toContain(
-      "index:0: le.txt read whole as UTF-16 (\u80cc\u666f in UTF-16LE bytes)",
+      "index:0: le.txt read whole as UTF-16, \u80cc\u666f in UTF-16LE bytes",
     );
     git(repo, "rm", "-q", "--cached", "le.txt");
 
@@ -934,7 +934,7 @@ describe("--staged", () => {
       const result = run(["--staged", "--needles", needleFile(repo, [needle])], repo);
       expect({ name, code: result.code }).toEqual({ name, code: EXIT_HITS });
       expect(lines(result.stdout)).toContain(
-        `index:0: ${name} read whole as UTF-16 (${needle} in UTF-16LE bytes)`,
+        `index:0: ${name} read whole as UTF-16, ${needle} in UTF-16LE bytes`,
       );
       git(repo, "rm", "-q", "--cached", name);
     }
@@ -952,7 +952,7 @@ describe("--staged", () => {
       repo,
     );
     expect(result.code).toBe(EXIT_HITS);
-    expect(lines(result.stdout).some((line) => / in UTF-16LE bytes\)$/.test(line))).toBe(true);
+    expect(lines(result.stdout).some((line) => / in UTF-16LE bytes$/.test(line))).toBe(true);
   });
 
   test("a binary file the reading misses as text is still searched as UTF-16: a hit at line 0 naming the file and the form, and the file still counted", () => {
@@ -962,7 +962,7 @@ describe("--staged", () => {
     const result = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toContain(
-      "index:0: log.txt, a binary file not read as text (ExampleCorp in UTF-16LE bytes)",
+      "index:0: log.txt, a binary file not read as text, ExampleCorp in UTF-16LE bytes",
     );
     expect(closingBlock(result.stdout)).toContain("\n  binary file not read: log.txt\n");
   });
@@ -982,7 +982,7 @@ describe("--staged", () => {
     git(repo, "add", "be.txt");
     const final = run(["--staged", "--needles", needleFile(repo, ["\u6751\u4e0a"])], repo);
     expect(final.code).toBe(EXIT_HITS);
-    expect(lines(final.stdout).some((line) => / in UTF-16BE bytes\)$/.test(line))).toBe(true);
+    expect(lines(final.stdout).some((line) => / in UTF-16BE bytes$/.test(line))).toBe(true);
     git(repo, "rm", "-q", "--cached", "be.txt");
 
     writeFileSync(join(repo, "le.txt"), Buffer.from([0xcc, 0x80, 0x0a, 0x4f]));
@@ -993,7 +993,7 @@ describe("--staged", () => {
     const crossing = run(["--staged", "--needles", needleFile(repo, ["\u80cc\u4e0a"])], repo);
     expect(crossing.code).toBe(EXIT_HITS);
     expect(lines(crossing.stdout)).toContain(
-      "index:0: le.txt read whole as UTF-16 (\u80cc\u4e0a in UTF-16LE bytes)",
+      "index:0: le.txt read whole as UTF-16, \u80cc\u4e0a in UTF-16LE bytes",
     );
     writeFileSync(join(repo, "le.txt"), Buffer.from([0xcc, 0x80, 0x0a, 0x4e, 0x0a]));
     git(repo, "add", "le.txt");
@@ -1022,7 +1022,7 @@ describe("--staged", () => {
     expect(binaries.code).toBe(EXIT_HITS);
     for (const name of ["one.bin", "two.bin"])
       expect(lines(binaries.stdout)).toContain(
-        `index:0: ${name}, a binary file not read as text (ExampleCorp in UTF-16LE bytes)`,
+        `index:0: ${name}, a binary file not read as text, ExampleCorp in UTF-16LE bytes`,
       );
   });
 
@@ -1034,7 +1034,7 @@ describe("--staged", () => {
     const result = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toContain(
-      'index:0: "one\\nlogo.bin", a binary file not read as text (ExampleCorp in UTF-16LE bytes)',
+      'index:0: "one\\nlogo.bin", a binary file not read as text, ExampleCorp in UTF-16LE bytes',
     );
   });
 
@@ -1111,7 +1111,7 @@ describe("--staged", () => {
     const staged = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(staged.code).toBe(EXIT_HITS);
     expect(lines(staged.stdout)).toContain(
-      "index:0: public.txt, a binary file not read as text (ExampleCorp in UTF-16LE bytes)",
+      "index:0: public.txt, a binary file not read as text, ExampleCorp in UTF-16LE bytes",
     );
     expect(closingBlock(staged.stdout)).toContain("\n  binary file not read: public.txt\n");
     git(repo, "commit", "-q", "-m", "published");
@@ -1122,7 +1122,7 @@ describe("--staged", () => {
     expect(range.code).toBe(EXIT_HITS);
     expect(
       lines(range.stdout).some((line) =>
-        /^diff [0-9a-f]{40}:0: public\.txt, a binary file not read as text \(ExampleCorp in UTF-16LE bytes\)$/.test(
+        /^diff [0-9a-f]{40}:0: public\.txt, a binary file not read as text, ExampleCorp in UTF-16LE bytes$/.test(
           line,
         ),
       ),
@@ -1141,7 +1141,7 @@ describe("--staged", () => {
     );
     expect(asMessage.code).toBe(EXIT_HITS);
     expect(lines(asMessage.stdout)).toContain(
-      "message:0: read whole as UTF-16 (\ubbef\u4ebf in UTF-16LE bytes)",
+      "message:0: read whole as UTF-16, \ubbef\u4ebf in UTF-16LE bytes",
     );
 
     writeFileSync(join(repo, "marked.json"), bytes);
@@ -1153,7 +1153,7 @@ describe("--staged", () => {
     );
     expect(asFixture.code).toBe(EXIT_HITS);
     expect(lines(asFixture.stdout)).toContain(
-      "fixture marked.json:0: read whole as UTF-16 (\ubbef\u4ebf in UTF-16LE bytes)",
+      "fixture marked.json:0: read whole as UTF-16, \ubbef\u4ebf in UTF-16LE bytes",
     );
   });
 
@@ -1167,7 +1167,7 @@ describe("--staged", () => {
     const odd = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(odd.code).toBe(EXIT_HITS);
     expect(lines(odd.stdout)).toContain(
-      "index:0: odd.bin, a binary file not read as text (ExampleCorp in UTF-16LE bytes)",
+      "index:0: odd.bin, a binary file not read as text, ExampleCorp in UTF-16LE bytes",
     );
     git(repo, "rm", "-q", "--cached", "odd.bin");
 
@@ -1180,7 +1180,7 @@ describe("--staged", () => {
     const archive = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(archive.code).toBe(EXIT_HITS);
     expect(lines(archive.stdout)).toContain(
-      "index:0: bundle.tar, a binary file not read as text (ExampleCorp in UTF-16LE bytes)",
+      "index:0: bundle.tar, a binary file not read as text, ExampleCorp in UTF-16LE bytes",
     );
     expect(closingBlock(archive.stdout)).toContain("\n  binary file not read: bundle.tar\n");
     git(repo, "rm", "-q", "--cached", "bundle.tar");
@@ -1193,7 +1193,7 @@ describe("--staged", () => {
     );
     expect(asMessage.code).toBe(EXIT_HITS);
     expect(lines(asMessage.stdout)).toContain(
-      "message:0: read whole as UTF-16 (\u614e in UTF-16LE bytes)",
+      "message:0: read whole as UTF-16, \u614e in UTF-16LE bytes",
     );
   });
 
@@ -1263,7 +1263,7 @@ describe("--staged", () => {
     const index = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(index.code).toBe(EXIT_HITS);
     expect(lines(index.stdout)).toContain(
-      `index:0: ${bom}notes.txt, a binary file not read as text (ExampleCorp in UTF-16LE bytes)`,
+      `index:0: ${bom}notes.txt, a binary file not read as text, ExampleCorp in UTF-16LE bytes`,
     );
   });
 
@@ -1277,7 +1277,7 @@ describe("--staged", () => {
     const staged = run(["--staged", "--needles", needleFile(repo, ["ExampleCorp"])], repo);
     expect(staged.code).toBe(EXIT_HITS);
     expect(lines(staged.stdout)).toContain(
-      "index:0: 0:notes, a binary file not read as text (ExampleCorp in UTF-16LE bytes)",
+      "index:0: 0:notes, a binary file not read as text, ExampleCorp in UTF-16LE bytes",
     );
     git(repo, "commit", "-q", "-m", "moved");
     const range = run(
@@ -1287,7 +1287,7 @@ describe("--staged", () => {
     expect(range.code).toBe(EXIT_HITS);
     expect(
       lines(range.stdout).some((line) =>
-        /^diff [0-9a-f]{40}:0: 0:notes, a binary file not read as text \(ExampleCorp in UTF-16LE bytes\)$/.test(
+        /^diff [0-9a-f]{40}:0: 0:notes, a binary file not read as text, ExampleCorp in UTF-16LE bytes$/.test(
           line,
         ),
       ),
@@ -1433,8 +1433,8 @@ describe("--staged", () => {
     );
     expect(result.code).toBe(EXIT_HITS);
     expect(hitLines(result.stdout)).toEqual([
-      "index:0: both.bin, a binary file not read as text (ExampleCorp in UTF-16LE bytes)",
-      "index:0: both.bin, a binary file not read as text (Example Street in UTF-16LE bytes)",
+      "index:0: both.bin, a binary file not read as text, ExampleCorp in UTF-16LE bytes",
+      "index:0: both.bin, a binary file not read as text, Example Street in UTF-16LE bytes",
     ]);
     expect(closingBlock(result.stdout).startsWith("refused: 2 hits\n")).toBe(true);
   });
@@ -1450,8 +1450,8 @@ describe("--staged", () => {
       const result = run(["--staged", "--needles", needleFile(repo, ["2026", "20261234"])], repo);
       expect({ name, code: result.code }).toEqual({ name, code: EXIT_HITS });
       expect(hitLines(result.stdout)).toEqual([
-        `index:0: ${name}, a binary file not read as text (2026 in UTF-16${order} bytes)`,
-        `index:0: ${name}, a binary file not read as text (20261234 in UTF-16${order} bytes)`,
+        `index:0: ${name}, a binary file not read as text, 2026 in UTF-16${order} bytes`,
+        `index:0: ${name}, a binary file not read as text, 20261234 in UTF-16${order} bytes`,
       ]);
       git(repo, "rm", "-q", "--cached", name);
     }

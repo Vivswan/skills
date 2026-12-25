@@ -37,13 +37,13 @@ The session goes back to work. The build appends a line, and the next poll deliv
   from-name="log-events" from-mode="bypass">
 /var/log/build.log: 0 to 1097 bytes
 file:///var/log/build.log
-automated notice from log-events; no reply needed
+automated notice from log-events, no reply needed
 </cross-session-message>
 ```
 
 No turn was spent on "nothing changed yet". The source wrote the kind, the text, and the URL. The daemon wrote the rest: the envelope naming the sender, the closing line, the log line, and the saved state the next poll resumes from.
 
-The whole source is [`scripts/examples/log-source.mts`](./scripts/examples/log-source.mts), 38 lines. A new source copies the `runEvents` and `UsageError` import and the `runEvents` call, and replaces the `File` cursor type and the fields `name`, `interval`, `usage`, `parseTarget`, and `poll`.
+The whole source is [`scripts/examples/log-source.mts`](./scripts/examples/log-source.mts), 41 lines. A new source copies the `runEvents` and `UsageError` import and the `runEvents` call, and replaces the `File` cursor type and the fields `name`, `interval`, `usage`, `parseTarget`, and `poll`.
 
 ## When to Apply
 
@@ -69,7 +69,7 @@ Six fields are optional:
 - **`idleInterval`:** the longest wait between polls.
   - A quiet poll doubles the wait from `interval` up to it.
   - The file source leaves it unset, so `5`.
-- **`usage`:** the source's own lines in `--help`, between the shared flags and the `serves:` and `files:` lines: the target's forms and the source's own flags. The file source gives one line: the target is an absolute file path.
+- **`usage`:** the source's own lines in `--help`, between the shared flags and the `serves:` and `files:` lines: the target's forms and the source's own flags. The file source gives two lines: the target is an absolute file path, and the event is a size change or a disappearance.
 - **`entry`:** the script the usage line and the start command name.
   - A source run as a bundle names the script it was built from.
   - The file source leaves it unset, so the running file.
@@ -142,7 +142,7 @@ A frame to a session's inbox is user-role text: the same channel the owner types
 
 The daemon is the session's own child, so its frames are delivered with no permission hold, and it exits on its own when the session does. Started detached (`nohup`, `setsid`, `disown`, a shell that exits), it is a cross-session sender and every message is held (Gotchas below).
 
-One poll's alerts are one message, at least 1.1 s after the one before, since the receiver drops a second frame from one sender within a second, and its notes stay in the log. The alerts are separated by a blank line, each its text and its URL, and the message ends `automated notice from <name>; no reply needed`.
+One poll's alerts are one message, at least 1.1 s after the one before, since the receiver drops a second frame from one sender within a second, and its notes stay in the log. The alerts are separated by a blank line, each its text and its URL, and the message ends `automated notice from <name>, no reply needed`.
 
 ## Lifecycle
 

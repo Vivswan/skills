@@ -287,7 +287,7 @@ describe("usage", () => {
   // naming a token is pinned to end on that token, so a cut inside it or an explanation after it
   // fails; one about an option's value is pinned by the option and by its one-line shape,
   // without the runtime's period.
-  test.each<[string[], string, "whole" | "token" | "ends"]>([
+  test.each<[string[], string, "whole" | "token" | "ends", string?]>([
     [["--pr", "abc"], "--pr needs a pull request number, got 'abc'", "whole"],
     [["--repo", "octocat/repo"], "--repo goes with --pr", "whole"],
     [["--pr", "12", "--repo", ""], "--repo needs [host/]owner/repo, got ''", "whole"],
@@ -296,7 +296,7 @@ describe("usage", () => {
       "--repo needs [host/]owner/repo, got 'not-a-slug'",
       "whole",
     ],
-    [["--pr", "1", "--file", "x"], "--pr and --file are two input forms; give one", "whole"],
+    [["--pr", "1", "--file", "x"], "--pr and --file are two input forms", "whole", "give one"],
     [["--file", ""], "--file needs a path", "whole"],
     [["--pr"], "--pr", "token"],
     [["--pr", "--measured"], "--pr", "token"],
@@ -306,8 +306,8 @@ describe("usage", () => {
     [["--bogus"], "'--bogus'", "ends"],
     [["--Part'. Draft.md"], "'--Part'. Draft.md'", "ends"],
   ])(
-    "%j exits 2 with the reason, the synopsis, and --help, never the whole help",
-    (args, reason, pin) => {
+    "%j exits 2 with the reason, the synopsis, and the next step, never the whole help",
+    (args, reason, pin, next = "rerun with --help") => {
       const result = run(args);
       expect([result.status, result.stdout]).toEqual([2, ""]);
       const [verdict, ...rest] = result.stderr.split("\n");
@@ -320,7 +320,7 @@ describe("usage", () => {
       }
       expect(rest).toEqual([
         "  body-size.mts [--pr <n> [--repo <[host/]owner/repo>] | --file <path>] [--measured]",
-        "next: rerun with --help",
+        `next: ${next}`,
         "",
       ]);
     },

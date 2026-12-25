@@ -468,10 +468,10 @@ function readTarget(saved: unknown, key: string, io: Io): Target {
 
   const config = CONFIG.safeParse(saved);
   if (!config.success) {
-    throw new Error(`${key}: the saved target names nothing this daemon can watch; watch it again`);
+    throw new Error(`${key}: the saved target names nothing to watch, so watch it again`);
   }
 
-  io.log(`${key}: the saved state is in no shape this daemon writes; the target starts over`);
+  io.log(`${key}: the saved state is in no shape this daemon writes, so the target starts over`);
   return { ...config.data, ...emptyReading() };
 }
 

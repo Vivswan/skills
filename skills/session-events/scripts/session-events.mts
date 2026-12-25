@@ -765,7 +765,7 @@ async function bindControlSocket(
   if (first !== null) return first;
   try {
     (await connectOnce(path)).destroy();
-    log(`another daemon answers on ${path}; exiting`);
+    log(`another daemon answers on ${path}, so this one exits`);
     return null;
   } catch (error) {
     if (!isNobodyListening(error)) {
@@ -775,12 +775,12 @@ async function bindControlSocket(
   log(`replacing the stale control socket ${path}`);
   rmSync(path, { force: true });
   const second = await tryListen(path);
-  if (second === null) log(`another start bound ${path} first; exiting`);
+  if (second === null) log(`another start bound ${path} first, so this one exits`);
   return second;
 }
 
 function closingLine(name: string): string {
-  return `automated notice from ${name}; no reply needed`;
+  return `automated notice from ${name}, no reply needed`;
 }
 
 /**
@@ -943,7 +943,7 @@ class Daemon<Target extends object> {
   /** A failed poll is a log line; the third in a row is one `trouble` event, delivered like an alert. */
   private async pollFailed(error: unknown): Promise<number> {
     this.failures += 1;
-    this.log(`poll failed (${this.failures} in a row): ${errorText(error)}`);
+    this.log(`poll failed, ${this.failures} in a row: ${errorText(error)}`);
     if (this.failures !== MAX_CONSECUTIVE_POLL_FAILURES) return 0;
     const trouble = this.number([
       {
@@ -992,7 +992,7 @@ class Daemon<Target extends object> {
       : Math.min(this.idleInterval, this.nextInterval * 2);
     const events = this.number(result.events);
     this.log(
-      `poll: ${plural(events.length, "event")}, ${result.busy ? "busy" : "quiet"}; next in ${this.nextInterval} s`,
+      `poll: ${plural(events.length, "event")}, ${result.busy ? "busy" : "quiet"}, next in ${this.nextInterval} s`,
     );
     this.commit(events);
     // A note is in the log for `wait` and `status`; the owner's inbox hears only the alerts.
@@ -1258,7 +1258,13 @@ async function runDaemon<Target extends object>(
     ].join("\n"),
   );
   log(
-    `${source.name} daemon ${process.pid} for ${describeOwner(owner)}; socket ${files.socket}; log ${files.log}; poll ${poll}; mode ${mode}`,
+    [
+      `${source.name} daemon ${process.pid} for ${describeOwner(owner)}`,
+      `  socket ${files.socket}`,
+      `  log ${files.log}`,
+      `  poll ${poll}`,
+      `  mode ${mode}`,
+    ].join("\n"),
   );
   return new Daemon({
     ...schedule,

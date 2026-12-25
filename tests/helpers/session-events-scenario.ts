@@ -337,7 +337,7 @@ export function attribute(value: string): string {
 }
 
 export function closingLine(name: string): string {
-  return `automated notice from ${name}; no reply needed`;
+  return `automated notice from ${name}, no reply needed`;
 }
 
 /** The digest inside a frame's peer envelope: the envelope names the frame's own sender and its mode. */

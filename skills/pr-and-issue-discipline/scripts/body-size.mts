@@ -114,8 +114,8 @@ function closing(word: "ok" | "refused" | "broken" | "usage", verdict: Verdict):
   return lines.join("\n");
 }
 
-function usage(message: string): never {
-  console.error(closing("usage", { fact: message, detail: [SYNOPSIS], next: "rerun with --help" }));
+function usage(message: string, next = "rerun with --help"): never {
+  console.error(closing("usage", { fact: message, detail: [SYNOPSIS], next }));
   process.exit(EXIT_USAGE);
 }
 
@@ -163,7 +163,7 @@ function optionsOf(flags: Flags): Options {
   const { pr, repo, file, measured } = flags;
 
   if (pr !== undefined && file !== undefined) {
-    usage("--pr and --file are two input forms; give one");
+    usage("--pr and --file are two input forms", "give one");
   }
 
   if (file === "") usage("--file needs a path");
