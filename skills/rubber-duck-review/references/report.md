@@ -112,7 +112,7 @@ For both shapes:
 - **It validates the reviewer and output file against what the launch recorded,** so waiting on the wrong reviewer or file, or on a file with no launch record beside it, fails at once with exit 2.
 - **The lead's single wait reads the same lines as the list above,** with one difference: any `broken: review failed` block, the timeout included, means relaunch.
 
-`bun "<skill-dir>/scripts/run-review.mts" <reviewer> --extract <output-file>` without `--wait` reads a finished run once: it exits 1 (`no exit status recorded`) while the reviewer is still running instead of blocking.
+`bun "<skill-dir>/scripts/run-review.mts" <reviewer> --extract <output-file>` without `--wait` reads a finished run once: while the reviewer is still running it exits 1 on `broken: review failed` with the line `no exit status recorded, the reviewer may still be running` and `next: wait, then extract again`, instead of blocking.
 
 ## The scratch dir
 
