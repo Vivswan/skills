@@ -2,10 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
 import {
+  type ControlVerdict,
   checkName,
   columns,
+  controlsVerdict,
   type Options,
   optionsFrom,
+  rendered,
   renderRegistries,
   renderTsv,
   run,
@@ -83,7 +86,13 @@ describe("check-name.mts controls", () => {
   test("a resolver blind to every host fails the DNS taken control while the HTTP controls pass", async () => {
     const failures = await runControls(allTakenIo([]), WITH_ARXIV, RANDOM);
     expect(failures).toEqual([
-      { column: "dns-com", control: "@", expected: "taken", got: { status: "free" } },
+      {
+        column: "dns-com",
+        control: "@",
+        expected: "taken",
+        requires: "taken",
+        got: { status: "free" },
+      },
     ]);
   });
 
@@ -106,7 +115,13 @@ describe("check-name.mts controls", () => {
     expect(cell(control.cells, "dns-co.uk")).toEqual({ status: "free" });
     const bogus: Options = { ...OPTIONS, domains: ["xyzzy"] };
     expect(await runControls(io, bogus, RANDOM)).toEqual([
-      { column: "dns-xyzzy", control: "@", expected: "taken", got: { status: "free" } },
+      {
+        column: "dns-xyzzy",
+        control: "@",
+        expected: "taken",
+        requires: "taken",
+        got: { status: "free" },
+      },
     ]);
     // The server list and the candidates' lookups are different resolvers: the control resolves
     // a listed server through the candidates' one, so a system lookup blind to every host fails
@@ -119,7 +134,13 @@ describe("check-name.mts controls", () => {
       },
     };
     expect(await runControls(blind, com, RANDOM)).toEqual([
-      { column: "dns-com", control: "@", expected: "taken", got: { status: "free" } },
+      {
+        column: "dns-com",
+        control: "@",
+        expected: "taken",
+        requires: "taken",
+        got: { status: "free" },
+      },
     ]);
     // A resolver that cannot answer leaves the control unknown, never free.
     const dark: Io = {
@@ -157,6 +178,7 @@ describe("check-name.mts controls", () => {
         column: "wiktionary",
         control: "pajero",
         expected: "taken",
+        requires: "a flagged sense",
         got: { status: "taken", detail: "word in Spanish" },
       },
     ]);
@@ -174,6 +196,7 @@ describe("check-name.mts controls", () => {
         column: "npm",
         control: RANDOM,
         expected: "free",
+        requires: "free",
         got: { status: "taken", detail: "npm package" },
       },
     ]);
@@ -220,7 +243,13 @@ describe("check-name.mts registry table", () => {
       table: [...REGISTRIES, { ...extra, lookup: async (): Promise<Cell> => ({ status: "free" }) }],
     };
     expect(await runControls(allTakenIo(["nic.com"]), blind, RANDOM)).toEqual([
-      { column: "extra", control: "occupied", expected: "taken", got: { status: "free" } },
+      {
+        column: "extra",
+        control: "occupied",
+        expected: "taken",
+        requires: "taken",
+        got: { status: "free" },
+      },
     ]);
   });
 
@@ -301,8 +330,17 @@ describe("check-name.mts registry table", () => {
     expect(rows.filter((row) => row.endsWith("\tyes")).map((row) => row.split("\t")[0])).toEqual(
       gates,
     );
+    // Every row fits a terminal as it shows it, tabs expanded at eight-column stops.
+    for (const row of rows) expect(expanded(row).length).toBeLessThan(100);
   });
 });
+
+/** The line as a terminal shows it, tabs expanded at eight-column stops. */
+function expanded(line: string): string {
+  let out = "";
+  for (const char of line) out += char === "\t" ? " ".repeat(8 - (out.length % 8)) : char;
+  return out;
+}
 
 describe("check-name.mts output", () => {
   test("the TSV carries one row per name with every cell spelled out, so an empty cell cannot pass as free", () => {
@@ -327,59 +365,185 @@ describe("check-name.mts output", () => {
     );
   });
 
-  test("no name, or a name with characters no registry accepts, is a usage error before any lookup", () => {
-    const none = Bun.spawnSync([process.execPath, SCRIPT], { stdout: "pipe", stderr: "pipe" });
-    expect(none.exitCode).toBe(2);
-    expect(none.stderr.toString()).toContain("usage:");
-    // An id the table lacks, and an empty id (which would otherwise select no column at all and
-    // print an empty row as a clean run), are refused before any lookup.
-    for (const selection of ["npm,gopher", "", ",npm"]) {
-      const refused = Bun.spawnSync(
-        [process.execPath, SCRIPT, "--registries", selection, "lumera"],
-        { stdout: "pipe", stderr: "pipe" },
-      );
-      expect(refused.exitCode, selection).toBe(2);
-      expect(refused.stderr.toString(), selection).toContain("--registries");
-    }
-    // The star threshold reaches the run as a number: the default, or the flag's value.
-    expect(optionsFrom({})).toMatchObject({ githubStars: 1000 });
-    expect(optionsFrom({ "github-stars": "50" })).toMatchObject({ githubStars: 50 });
-    // The star threshold is a positive whole number; anything else is refused before any lookup.
-    for (const stars of ["abc", "0", "-5", "1.5"]) {
-      const refused = Bun.spawnSync([process.execPath, SCRIPT, "--github-stars", stars, "lumera"], {
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      expect(refused.exitCode, stars).toBe(2);
-      expect(refused.stderr.toString(), stars).toContain("--github-stars");
-    }
-    // A valid selection that --no-arxiv then empties would print a clean row with no cells.
-    const emptied = Bun.spawnSync(
-      [process.execPath, SCRIPT, "--registries", "arxiv", "--no-arxiv", "lumera"],
-      { stdout: "pipe", stderr: "pipe" },
-    );
-    expect(emptied.exitCode).toBe(2);
-    expect(emptied.stderr.toString()).toContain("no column");
+  // Every refusal before a lookup is pinned whole: the fact, any reason, the synopsis, and the way
+  // to the help. parseArgs words the unknown option and the dash-led value; the rest are the script's.
+  const SYNOPSIS = [
+    "  check-name.mts [--domain <tld>]... [--registries <id,...>] [--github-stars <n>]",
+    "                 [--no-arxiv] [--json] <name>...",
+    "  check-name.mts --list-registries",
+    "next: rerun with --help",
+    "",
+  ];
+  const NAME_RULE =
+    "a name is letters and digits with single dashes between, a letter first, 39 at most";
+  const COLUMNS = [
+    "the columns for these domains: pypi, npm, crates, homebrew, docker, maven, hf, github-user,",
+    "  github-repo, bluesky, arxiv, dns-com, dns-ai, dns-dev, wiktionary, urban, typosquat, say",
+  ];
+  test.each<[string[], string, string[]]>([
+    [[], "no name given", []],
+    [["--bogus", "lumera"], "Unknown option '--bogus'", []],
+    [["--bad\noption", "lumera"], "Unknown option '--bad\\noption'", []],
+    [["--registries", "npm,gopher", "lumera"], "--registries names no column 'gopher'", COLUMNS],
+    [
+      ["--registries", "gopher,finger", "lumera"],
+      "--registries names no columns 'gopher', 'finger'",
+      COLUMNS,
+    ],
+    // An empty id would otherwise select no column at all and print an empty row as a clean run.
+    [["--registries", "", "lumera"], "--registries names no column ''", COLUMNS],
+    [["--registries", ",npm", "lumera"], "--registries names no column ''", COLUMNS],
+    [
+      ["--registries", "arxiv", "--no-arxiv", "lumera"],
+      "--registries and --no-arxiv together leave no selected column to run",
+      [],
+    ],
+    [
+      ["--github-stars", "abc", "lumera"],
+      "--github-stars needs a positive whole number, got 'abc'",
+      [],
+    ],
+    [
+      ["--github-stars", "0", "lumera"],
+      "--github-stars needs a positive whole number, got '0'",
+      [],
+    ],
+    [
+      ["--github-stars", "1.5", "lumera"],
+      "--github-stars needs a positive whole number, got '1.5'",
+      [],
+    ],
+    [["--github-stars", "-5", "lumera"], "Option '--github-stars' argument is ambiguous", []],
     // Dots alone would resolve the bare name as a host; a space or a comma is no zone at all.
-    for (const tld of [".", "", "com ", "com,net"]) {
-      const notHost = Bun.spawnSync([process.execPath, SCRIPT, "--domain", tld, "lumera"], {
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      expect(notHost.exitCode, JSON.stringify(tld)).toBe(2);
-      expect(notHost.stderr.toString(), JSON.stringify(tld)).toContain(
-        `--domain: not a top-level domain: ${JSON.stringify(tld)}`,
-      );
-    }
+    [["--domain", ".", "lumera"], "--domain needs a DNS zone, got '.'", []],
+    [["--domain", "", "lumera"], "--domain needs a DNS zone, got ''", []],
+    [["--domain", "com ", "lumera"], "--domain needs a DNS zone, got 'com '", []],
+    [["--domain", "com,net", "lumera"], "--domain needs a DNS zone, got 'com,net'", []],
+    [["--domain", "com\nnet", "lumera"], "--domain needs a DNS zone, got 'com\\nnet'", []],
     // A space, a trailing dash, and a 40th character: each refused by some registry, so none
     // may be read as free there.
-    for (const name of ["two words", "example-", `a${"b".repeat(39)}`]) {
-      const bad = Bun.spawnSync([process.execPath, SCRIPT, "lumera", name], {
+    [["lumera", "two words"], "'two words' is not a name every registry accepts", [NAME_RULE]],
+    [["lumera", "example-"], "'example-' is not a name every registry accepts", [NAME_RULE]],
+    [
+      ["lumera", `a${"b".repeat(39)}`],
+      `'a${"b".repeat(39)}' is not a name every registry accepts`,
+      [NAME_RULE],
+    ],
+  ])("%j ends on a usage block, exit 2, nothing on stdout", (args, fact, detail) => {
+    const result = Bun.spawnSync([process.execPath, SCRIPT, ...args], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect([result.exitCode, result.stdout.toString()]).toEqual([2, ""]);
+    expect(result.stderr.toString()).toBe(
+      [`usage: ${fact}`, ...detail.map((line) => `  ${line}`), ...SYNOPSIS].join("\n"),
+    );
+  });
+
+  test("--help anywhere on the line prints the help and nothing else", () => {
+    const help = Bun.spawnSync([process.execPath, SCRIPT, "--help"], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect([help.exitCode, help.stderr.toString()]).toEqual([0, ""]);
+    expect(help.stdout.toString().startsWith("usage: check-name.mts ")).toBe(true);
+    expect(help.stdout.toString().endsWith("\n        2  usage\n")).toBe(true);
+    for (const flag of ["--help", "-h"]) {
+      const late = Bun.spawnSync([process.execPath, SCRIPT, "lumera", flag], {
         stdout: "pipe",
         stderr: "pipe",
       });
-      expect(bad.exitCode, name).toBe(2);
-      expect(bad.stderr.toString(), name).toContain(name);
+      expect([late.exitCode, late.stdout.toString(), late.stderr.toString()]).toEqual([
+        0,
+        help.stdout.toString(),
+        "",
+      ]);
     }
+  });
+
+  test("the star threshold reaches the run as a number: the default, or the flag's value", () => {
+    expect(optionsFrom({})).toMatchObject({ githubStars: 1000 });
+    expect(optionsFrom({ "github-stars": "50" })).toMatchObject({ githubStars: 50 });
+  });
+
+  test("the closing block is one ok line, or broken with one line per control that answered wrongly, each under 100 columns", () => {
+    expect(controlsVerdict([])).toBe("ok: every control answered as expected\n");
+    const longDetail = `one edit from ${"a".repeat(60)} on claimed pypi (x), on claimed npm (y)`;
+    const failures: ControlVerdict[] = [
+      {
+        column: "npm",
+        control: "left-pad",
+        expected: "taken",
+        requires: "taken",
+        got: { status: "free" },
+      },
+      {
+        column: "dns-com",
+        control: RANDOM,
+        expected: "free",
+        requires: "free",
+        got: { status: "unknown", detail: "timeout" },
+      },
+      {
+        column: "typosquat",
+        control: "regez",
+        expected: "taken",
+        requires: "a hit on all three ranking lists",
+        got: { status: "taken", detail: longDetail },
+      },
+    ];
+    const block = controlsVerdict(failures);
+    expect(block).toBe(
+      [
+        "broken: 3 controls answered wrongly",
+        "  npm: the taken control left-pad read free, not taken",
+        `  dns-com: the free control ${RANDOM} read unknown(timeout), not free`,
+        "  typosquat: the taken control regez read taken(one edit...), not a hit on all three ranking lists",
+        "next: drop those columns and read the others",
+        "",
+      ].join("\n"),
+    );
+    for (const line of block.split("\n")) expect(line.length).toBeLessThan(100);
+    // Every built-in column's own control name and requirement leave room for a cell on the line.
+    const widest = REGISTRIES.filter((entry) => entry.kind === "registry").map((entry) => ({
+      column: entry.id,
+      control: entry.takenControl,
+      expected: "taken" as const,
+      requires: entry.finerControl?.requires ?? "taken",
+      got: { status: "unknown" as const, detail: "x".repeat(200) },
+    }));
+    for (const line of controlsVerdict(widest).split("\n")) {
+      expect(line.length).toBeLessThan(100);
+      if (line.startsWith("  ")) expect(line).toContain("unknown(xxxx");
+    }
+    expect(controlsVerdict(failures.slice(0, 1)).split("\n")[0]).toBe(
+      "broken: 1 control answered wrongly",
+    );
+  });
+
+  test("rendered() puts the table or the JSON on stdout and the closing block on stderr", () => {
+    const row = { name: "lumera", cells: { npm: { status: "free" as const } } };
+    const options: Options = { ...OPTIONS, registries: ["npm"], arxiv: false, domains: [] };
+    const clean = { rows: [row], failures: [] };
+    const failed = {
+      rows: [row],
+      failures: [
+        {
+          column: "npm",
+          control: "left-pad",
+          expected: "taken" as const,
+          requires: "taken",
+          got: { status: "free" as const },
+        },
+      ],
+    };
+    expect(rendered(clean, options, false)).toEqual({
+      stdout: renderTsv(options, [row]),
+      stderr: "ok: every control answered as expected\n",
+    });
+    expect(rendered(failed, options, true)).toEqual({
+      stdout: `${JSON.stringify(failed, null, 2)}\n`,
+      stderr: controlsVerdict(failed.failures),
+    });
   });
 });

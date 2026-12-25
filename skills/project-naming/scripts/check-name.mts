@@ -194,20 +194,37 @@ const {
   GITHUB_SEARCH_GAP_MS,
   REGISTRIES,
 } = await import("./columns/registries/table.mts");
-const { RATE_LIMIT_BASE_MS, renderCell, unknown } = await import("./core/cells.mts");
+const { RATE_LIMIT_BASE_MS, plural, renderCell, unknown } = await import("./core/cells.mts");
 
+const SYNOPSIS = [
+  "check-name.mts [--domain <tld>]... [--registries <id,...>] [--github-stars <n>]",
+  "               [--no-arxiv] [--json] <name>...",
+  "check-name.mts --list-registries",
+];
 const USAGE = [
-  "usage: check-name.mts [--domain <tld>]... [--registries <id,id,...>] [--github-stars <n>] [--no-arxiv] [--json] <name>...",
-  "       check-name.mts --list-registries",
-  "  --domain <tld>          a DNS column per zone (default: com, ai, dev; the list replaces the default)",
-  "  --registries <id,...>   the availability columns to run; the gate columns run on every name regardless",
-  "  --github-stars <n>      stars from which an exact-name GitHub repository is taken (default 1000); one with 20 or more stars under it reads free(repo with <n> stars)",
-  "  --no-arxiv              skip the arXiv column (one request every three seconds)",
+  `usage: ${SYNOPSIS[0]}`,
+  `       ${SYNOPSIS[1]}`,
+  `       ${SYNOPSIS[2]}`,
+  "  --domain <tld>          a DNS column per zone, replacing the default (default: com, ai, dev)",
+  "  --registries <id,...>   the availability columns to run, on top of the gate columns",
+  "  --github-stars <n>      stars from which a same-name GitHub repository is taken (default: 1000)",
+  "  --no-arxiv              skip the arXiv column, which takes one request every three seconds",
   "  --json                  one JSON object, rows and failures, instead of the table",
   "  --list-registries       the live column table: id, label, taken control, gate",
-  "exits: 0 every row printed and every control answered as expected;",
-  "       1 a control answered wrongly: the named columns are not evidence; 2 usage error",
+  "  --help, -h              this help, from any position on the line",
+  "prints: a TSV table on stdout, one row per name, one column per registry",
+  "        a closing block on stderr: ok, or broken naming each column whose control failed",
+  "exits:  0  every row printed and every control answered as expected",
+  "        1  a control answered wrongly, so the named columns are not evidence",
+  "        2  usage",
 ].join("\n");
+
+/** What a run ends on. */
+type Verdict = {
+  fact: string;
+  detail?: string[];
+  next?: string;
+};
 
 export type Row = { name: string; cells: Record<string, Cell> };
 
@@ -297,6 +314,8 @@ export type ControlVerdict = {
   column: string;
   control: string;
   expected: "taken" | "free";
+  /** What the control had to read, in the column's own words: `taken`, `free`, or something finer. */
+  requires: string;
   got: Cell;
 };
 
@@ -316,13 +335,25 @@ export async function runControls(
   const failures: ControlVerdict[] = [];
   cols.forEach((column, i) => {
     const got = takenCells[i] ?? unknown("missing");
-    const holds = column.controlHolds ?? ((cell: Cell) => cell.status === "taken");
+    const holds = column.finerControl?.holds ?? ((cell: Cell) => cell.status === "taken");
     if (!holds(got)) {
-      failures.push({ column: column.id, control: column.takenControl, expected: "taken", got });
+      failures.push({
+        column: column.id,
+        control: column.takenControl,
+        expected: "taken",
+        requires: column.finerControl?.requires ?? "taken",
+        got,
+      });
     }
     const freeCell = freeRow.cells[column.id] ?? unknown("missing");
     if (freeCell.status !== "free") {
-      failures.push({ column: column.id, control: freeControl, expected: "free", got: freeCell });
+      failures.push({
+        column: column.id,
+        control: freeControl,
+        expected: "free",
+        requires: "free",
+        got: freeCell,
+      });
     }
   });
   return failures;
@@ -386,22 +417,122 @@ function liveIo(githubStarsTaken: number): Io {
 
 type Flags = ReturnType<typeof parseArgs>["values"];
 
+/** The items after the lead, comma-separated, broken into lines of at most 96 columns, continued lines indented. */
+function wrapped(lead: string, items: readonly string[]): string[] {
+  const lines: string[] = [];
+  let line = lead;
+  for (const [i, item] of items.entries()) {
+    const word = i === items.length - 1 ? ` ${item}` : ` ${item},`;
+    if (line.length + word.length > 96) {
+      lines.push(line);
+      line = `  ${word.trimStart()}`;
+    } else {
+      line += word;
+    }
+  }
+  lines.push(line);
+  return lines;
+}
+
+/** A control character as its escape, `\n` or `\u0085`, so a line that holds one stays one line. */
+function escaped(text: string): string {
+  return text.replace(/\p{Cc}/gu, (char) => {
+    const json = JSON.stringify(char).slice(1, -1);
+    if (json !== char) return json;
+    return `\\u${(char.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`;
+  });
+}
+
+/** A caller's value in single quotes, backslashes and quotes escaped, control characters as `escaped` shows them. */
+function quoted(text: string): string {
+  return `'${escaped(text.replaceAll("\\", "\\\\").replaceAll("'", "\\'"))}'`;
+}
+
+/** The cell as the table prints it, or with its detail cut to fit `room` columns, the status whole. */
+function fittedCell(cell: Cell, room: number): string {
+  const whole = renderCell(cell);
+  if (whole.length <= room || cell.detail === undefined) return whole;
+  const kept = room - cell.status.length - 5;
+  return kept > 0 ? `${cell.status}(${cell.detail.slice(0, kept).trimEnd()}...)` : cell.status;
+}
+
+function closing(word: "ok" | "broken" | "usage", verdict: Verdict): string {
+  const lines = [`${word}: ${verdict.fact}`];
+  for (const line of verdict.detail ?? []) lines.push(`  ${line}`);
+  if (verdict.next !== undefined) lines.push(`next: ${verdict.next}`);
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * What parseArgs said without the explanation its error code appends: that text is fixed, so
+ * cutting by it keeps a token holding any punctuation whole. Positionals are allowed here, so an
+ * unknown option carries the advice to pass it after `--`, which repeats the token.
+ */
+function firstSentence(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const code = typeof error === "object" && error !== null && "code" in error ? error.code : "";
+  if (code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") {
+    return (message.split("\n")[0] ?? message).replace(/\.$/, "");
+  }
+  if (code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") {
+    return message.replace(/\. To specify a positional argument starting with a '-'.*$/s, "");
+  }
+  return message;
+}
+
+/** The usage block: what is wrong, the synopsis, and the way to the help; the run exits 2. */
+function usage(error: Verdict): number {
+  const detail = [...(error.detail ?? []), ...SYNOPSIS];
+  process.stderr.write(closing("usage", { fact: error.fact, detail, next: "rerun with --help" }));
+  return 2;
+}
+
+/** The block a run ends on: ok when every control answered as expected, broken naming each
+ * control that did not, one line per failure under 100 columns, so the reader drops those columns
+ * and keeps the rest; the whole cell is in the JSON. */
+export function controlsVerdict(failures: readonly ControlVerdict[]): string {
+  if (failures.length === 0) return closing("ok", { fact: "every control answered as expected" });
+  return closing("broken", {
+    fact: `${plural(failures.length, "control")} answered wrongly`,
+    detail: failures.map((f) => {
+      const lead = `${f.column}: the ${f.expected} control ${f.control} read `;
+      const tail = `, not ${f.requires}`;
+      return `${lead}${fittedCell(f.got, 96 - lead.length - tail.length)}${tail}`;
+    }),
+    next: "drop those columns and read the others",
+  });
+}
+
+/** What a run prints: the table or the JSON on stdout, the closing block on stderr. */
+export function rendered(
+  result: RunResult,
+  options: Options,
+  json: boolean,
+): { stdout: string; stderr: string } {
+  return {
+    stdout: json ? `${JSON.stringify(result, null, 2)}\n` : renderTsv(options, result.rows),
+    stderr: controlsVerdict(result.failures),
+  };
+}
+
 /** The Options the flags name, or the usage error that stops the run: a `--domain` spelling that
  * names no zone, a `--registries` id no column has, or a selection `--no-arxiv` leaves empty. */
 export function optionsFrom(
   flags: Flags,
-): { options: Options; githubStars: number } | { error: string } {
+): { options: Options; githubStars: number } | { error: Verdict } {
   const starsFlag = flags["github-stars"] as string | undefined;
   if (starsFlag !== undefined && !/^[1-9]\d*$/.test(starsFlag)) {
-    return { error: `--github-stars: a positive whole number, not ${JSON.stringify(starsFlag)}` };
+    return {
+      error: { fact: `--github-stars needs a positive whole number, got ${quoted(starsFlag)}` },
+    };
   }
   const githubStars = starsFlag === undefined ? GITHUB_STARS_TAKEN_DEFAULT : Number(starsFlag);
 
   const spellings = (flags.domain as string[] | undefined) ?? ["com", "ai", "dev"];
   const { zones: domains, rejected } = tlds(spellings);
   if (rejected.length > 0) {
-    const quoted = rejected.map((spelling) => JSON.stringify(spelling)).join(", ");
-    return { error: `--domain: not a top-level domain: ${quoted}` };
+    const got = rejected.map(quoted).join(", ");
+    return { error: { fact: `--domain needs a DNS zone, got ${got}` } };
   }
 
   const selected =
@@ -409,9 +540,11 @@ export function optionsFrom(
   const known = allColumns(REGISTRIES, domains).map((column) => column.id);
   const bad = (selected ?? []).filter((id) => !known.includes(id));
   if (bad.length > 0) {
-    const quoted = bad.map((id) => JSON.stringify(id)).join(", ");
     return {
-      error: `--registries: no column ${quoted}; the columns for these domains are ${known.join(", ")}`,
+      error: {
+        fact: `--registries names no ${bad.length === 1 ? "column" : "columns"} ${bad.map(quoted).join(", ")}`,
+        detail: wrapped("the columns for these domains:", known),
+      },
     };
   }
 
@@ -422,15 +555,17 @@ export function optionsFrom(
     registries: selected,
   };
   if (selected && !columns(options).some((column) => selected.includes(column.id))) {
-    return { error: "--registries and --no-arxiv together leave no column of the selection" };
+    return {
+      error: { fact: "--registries and --no-arxiv together leave no selected column to run" },
+    };
   }
 
   return { options, githubStars };
 }
 
 async function main(): Promise<number> {
-  const first = process.argv[2];
-  if (first === "--help" || first === "-h") {
+  const argv = process.argv.slice(2);
+  if (argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(`${USAGE}\n`);
     return 0;
   }
@@ -438,7 +573,7 @@ async function main(): Promise<number> {
   let parsed: ReturnType<typeof parseArgs>;
   try {
     parsed = parseArgs({
-      args: process.argv.slice(2),
+      args: argv,
       allowPositionals: true,
       options: {
         domain: { type: "string", multiple: true },
@@ -450,8 +585,7 @@ async function main(): Promise<number> {
       },
     });
   } catch (error) {
-    process.stderr.write(`${String(error)}\n${USAGE}\n`);
-    return 2;
+    return usage({ fact: escaped(firstSentence(error)) });
   }
 
   if (parsed.values["list-registries"]) {
@@ -460,39 +594,27 @@ async function main(): Promise<number> {
   }
 
   const names = parsed.positionals;
-  if (names.length === 0) {
-    process.stderr.write(`${USAGE}\n`);
-    return 2;
-  }
+  if (names.length === 0) return usage({ fact: "no name given" });
 
   // The strictest common rule, GitHub's handle: letters and digits, single dashes between them,
   // 39 characters at most. A name outside it reads free on a registry that would refuse it.
   const bad = names.find((name) => !/^[A-Za-z](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(name));
-  if (bad) {
-    process.stderr.write(
-      `name must be letters and digits with single dashes between, starting with a letter, at most 39 characters: ${bad}\n`,
-    );
-    return 2;
+  if (bad !== undefined) {
+    return usage({
+      fact: `${quoted(bad)} is not a name every registry accepts`,
+      detail: [
+        "a name is letters and digits with single dashes between, a letter first, 39 at most",
+      ],
+    });
   }
 
   const read = optionsFrom(parsed.values);
-  if ("error" in read) {
-    process.stderr.write(`${read.error}\n`);
-    return 2;
-  }
+  if ("error" in read) return usage(read.error);
 
   const result = await run(liveIo(read.githubStars), read.options, names);
-  if (parsed.values.json) {
-    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-  } else {
-    process.stdout.write(renderTsv(read.options, result.rows));
-  }
-
-  for (const failure of result.failures) {
-    process.stderr.write(
-      `instrument failed: ${failure.column} read ${renderCell(failure.got)} for ${failure.control}, expected ${failure.expected}; do not trust that column\n`,
-    );
-  }
+  const out = rendered(result, read.options, parsed.values.json === true);
+  process.stdout.write(out.stdout);
+  process.stderr.write(out.stderr);
   return result.failures.length > 0 ? 1 : 0;
 }
 

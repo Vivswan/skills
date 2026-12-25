@@ -298,6 +298,11 @@ export const freeNoting = (detail: string): Cell => ({ status: "free", detail })
 export const taken = (detail: string): Cell => ({ status: "taken", detail });
 export const unknown = (detail: string): Cell => ({ status: "unknown", detail });
 
+/** The count and the noun, an `s` added past one: the noun takes a regular plural. */
+export function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 export function renderCell(cell: Cell): string {
   if (cell.status === "free") return cell.detail === undefined ? "free" : `free(${cell.detail})`;
   return `${cell.status}(${cell.detail})`;

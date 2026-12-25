@@ -210,8 +210,8 @@ export type Registry = {
   /** A name known to be taken there: the row that proves the column reads before a free is trusted. */
   takenControl: string;
 
-  /** What the control must read; any taken cell unless the column exists to see something finer. */
-  controlHolds?: (cell: Cell) => boolean;
+  /** What the taken control must read when the column exists to see something finer than any taken cell: the predicate, and what it asks for in the words the closing block prints. */
+  finerControl?: { readonly holds: (cell: Cell) => boolean; readonly requires: string };
 
   /** Runs on every name whatever `--registries` selects: the page's gates read these columns. */
   gate?: true;
@@ -348,8 +348,11 @@ export const REGISTRIES: readonly RegistryEntry[] = [
     lookup: githubRepo,
     // A bar set above the control's own stars must not fail the instrument: a free cell naming
     // the repository proves the column saw it.
-    controlHolds: (cell) =>
-      cell.status === "taken" || (cell.status === "free" && cell.detail !== undefined),
+    finerControl: {
+      holds: (cell) =>
+        cell.status === "taken" || (cell.status === "free" && cell.detail !== undefined),
+      requires: "the repository seen",
+    },
   },
   {
     kind: "registry",
@@ -387,7 +390,10 @@ export const REGISTRIES: readonly RegistryEntry[] = [
     // The control word's offensive senses are what the column exists to see, so a label-less
     // reading of it is a failed instrument too.
     takenControl: "pajero",
-    controlHolds: (cell) => cell.status === "taken" && cell.detail.startsWith(WIKTIONARY_FLAG),
+    finerControl: {
+      holds: (cell) => cell.status === "taken" && cell.detail.startsWith(WIKTIONARY_FLAG),
+      requires: "a flagged sense",
+    },
     lookup: wiktionary,
   },
   {
@@ -406,19 +412,21 @@ export const REGISTRIES: readonly RegistryEntry[] = [
     // regex, popular on all three registries, with its last letter changed: a list that misses
     // it is a failed instrument, where a control on one list would pass with the other two blind.
     takenControl: "regez",
-    controlHolds: (cell) =>
-      cell.status === "taken" &&
-      ["pypi", "npm", "crates"].every((registry) =>
-        new RegExp(` on (?:un)?claimed ${registry} \\(`).test(cell.detail),
-      ),
+    finerControl: {
+      holds: (cell) =>
+        cell.status === "taken" &&
+        ["pypi", "npm", "crates"].every((registry) =>
+          new RegExp(` on (?:un)?claimed ${registry} \\(`).test(cell.detail),
+        ),
+      requires: "a hit on all three ranking lists",
+    },
     lookup: typosquat,
   },
   {
     kind: "note",
     id: "say",
     gate: true,
-    label:
-      "said as spelled: syllables, hard letters, doubled letters, clusters, two readings, spoken digits",
+    label: "syllables, hard or doubled letters, clusters, two readings, spoken digits",
     lookup: async (_io, name) => sayAsSpelled(name),
   },
 ];

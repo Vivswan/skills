@@ -177,7 +177,7 @@ if (import.meta.main && (await ensureBuilt(import.meta.path))) process.exit();
 // Loaded below the guard: a static import is hoisted above it and would resolve on the source path.
 
 const { cached, stringList, stringMap } = await import("../../core/cache.mts");
-const { free, freeNoting, get, renderCell, serialQueue, taken, unknown } = await import(
+const { free, freeNoting, get, plural, renderCell, serialQueue, taken, unknown } = await import(
   "../../core/cells.mts"
 );
 const { readWikitext } = await import("./wiktionary.mts");
@@ -301,10 +301,10 @@ export async function githubRepo(io: Io, name: string): Promise<Cell> {
     const exact = items.find((item) => item.name.toLowerCase() === name.toLowerCase());
     if (exact) {
       if (exact.stargazers_count >= threshold) {
-        return taken(`repo with ${exact.stargazers_count} stars`);
+        return taken(`repo with ${plural(exact.stargazers_count, "star")}`);
       }
       if (exact.stargazers_count >= floor) {
-        return freeNoting(`repo with ${exact.stargazers_count} stars`);
+        return freeNoting(`repo with ${plural(exact.stargazers_count, "star")}`);
       }
       return free;
     }
@@ -314,7 +314,7 @@ export async function githubRepo(io: Io, name: string): Promise<Cell> {
     if (!last || items.length < 100 || last.stargazers_count < floor) return free;
   }
   return unknown(
-    `github search: over ${GITHUB_SEARCH_PAGES * 100} repos named like it above ${floor} stars`,
+    `github search capped at ${GITHUB_SEARCH_PAGES * 100} repos named like it, all with ${plural(floor, "star")} or more`,
   );
 }
 
@@ -450,7 +450,7 @@ async function mavenLookup(io: Io, spelling: string): Promise<Cell> {
       const body = (await response.json()) as SolrReply;
       const count = body.response?.numFound;
       if (typeof count !== "number") return unknown("maven reply had no numFound");
-      return count === 0 ? free : taken(`${count} maven artifact(s)`);
+      return count === 0 ? free : taken(plural(count, "maven artifact"));
     } catch (error) {
       if (attempt >= MAVEN_ATTEMPTS || (error as { name?: string }).name !== "TimeoutError") {
         return unknown(`maven ${String(error)}`);
@@ -502,7 +502,7 @@ async function arxivLookup(io: Io, name: string): Promise<Cell> {
     const match = /<opensearch:totalResults[^>]*>(\d+)</.exec(await response.text());
     if (!match) return unknown("arxiv reply had no totalResults");
     const count = Number(match[1]);
-    return count === 0 ? free : taken(`${count} paper title(s)`);
+    return count === 0 ? free : taken(plural(count, "paper title"));
   } catch (error) {
     return unknown(`arxiv ${String(error)}`);
   }
