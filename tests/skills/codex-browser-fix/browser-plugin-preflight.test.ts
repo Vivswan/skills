@@ -406,11 +406,15 @@ test("-h after a bad flag prints the whole help and writes nothing", async () =>
   const result = await spawnPreflight(fixture, ["--bad", "-h"]);
   expect(help.stdout.startsWith("usage: browser-plugin-preflight.mts")).toBe(true);
   expect(help.stdout).toContain("\nprints: ");
-  expect(
-    help.stdout.endsWith(
-      "\nexits:  0  synchronized, or verified current\n        1  refused: drift under --check\n        1  refused: a sync blocked by an existing rollback or a concurrent config.toml edit\n        1  broken: a missing file, setting, or executable, or a copy that differs\n        2  usage\n",
-    ),
-  ).toBe(true);
+  const exits = [
+    "exits:  0  synchronized, or verified current",
+    "        1  refused: drift under --check",
+    "        1  refused: a sync blocked by an existing rollback or a concurrent config.toml edit",
+    "        1  broken: a missing file, setting, or executable, or a copy that differs",
+    "        2  usage",
+    "",
+  ];
+  expect(help.stdout.endsWith(`\n${exits.join("\n")}`)).toBe(true);
   expect({ ...result, after: await snapshot(fixture) }).toEqual({
     stdout: help.stdout,
     stderr: "",
