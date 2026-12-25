@@ -1281,8 +1281,12 @@ describe("retire-branch.mts --worktree form", () => {
         prunable: false,
         status: EXIT_BROKEN,
         stdout: lines(holds("<ws>/wtswap-tree"), reachable("refs/heads/topic")),
-        stderr:
-          "broken: <ws>/wtswap-tree answers for <ws>/wtswap/.git/worktrees/wtswap-other, not for its own registration <ws>/wtswap/.git/worktrees/wtswap-tree\n  what stands there is not this tree, so nothing measured there is\nnext: fix what is named, then rerun",
+        stderr: block(
+          "broken",
+          "<ws>/wtswap-tree answers for <ws>/wtswap/.git/worktrees/wtswap-other, not for its own registration <ws>/wtswap/.git/worktrees/wtswap-tree",
+          ["what stands there is not this tree, so nothing measured there is"],
+          "fix what is named, then rerun",
+        ),
         branch: "unchanged",
         tree: "present",
       });
