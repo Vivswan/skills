@@ -42,7 +42,7 @@ octo-org/gadgets#7: keep the queue order
 
 octo-org/lamps#3: retry the pairing
   pull request closed 2026-12-16 03:00, merged into main
-  ships in a pre-release alone, v4.0.1-beta2, published 2026-12-16 19:00
+  ships in a pre-release alone, v4.0.1-beta2, published 2026-12-16 19:00, which contains it
   code search: no file of ours names it
   local trace: no line names it
 
@@ -54,7 +54,8 @@ octo-org/tools#9: avoid the stale port
   local trace: no line names it
 
 octo-org/widgets#20: provider row drawn twice
-  issue closed 2026-12-19 06:00, completed by #21
+  issue closed 2026-12-19 06:00, completed
+  closing pull request #21: merged into main
   ships in v2.0.0, published 2026-12-22 10:00, which contains it
   code search: not answered
   local trace: no line names it
@@ -110,7 +111,7 @@ Not for a dependency bump, which Dependabot and the repository's own dependency 
 3. **Judge** each item by the table below, with the facts the script printed and the release notes it linked.
 4. **Report** in the shape [`references/report.md`](references/report.md) gives: the table, numbered actions each with its repository and machine, the fork table, one scope line.
 5. **Threads per repository, on the owner's word only.** Each runs on the repository's own project and machine, with no workspace strategy, from the brief template on that page.
-6. **Mark** once the owner accepts the report: the run's start, which the run printed, and `--waiting` for each item whose fix has not shipped or that was not judged. The next run reads those again, whatever its window, and says which it carried from the watermark.
+6. **Mark** once the owner accepts the report: the run's start, which the run printed, and `--waiting` for each item whose fix has not shipped or that was not judged. The next run reads those again, whatever its window, and says which it carried from the watermark. A run whose search hit its cap offers no mark: its closing block says the watermark stays, and the report closes on that line instead of a mark.
 
 ```bash
 bun "<skill-dir>/scripts/upstream-sweep.mts" repo --root ~/src/widgets
@@ -136,7 +137,7 @@ Actions rank in this order, and the report lists them so:
 | not planned, superseded, or closed by us                                                | check the code avoided the API; else only the fork branch | record |
 
 - **"What we run"** is the `repo` command's pin on the repository that wraps the upstream, or the installed version on the machine that runs it. `upstream` prints where the fix ships; the agent supplies what we run.
-- **A backport reads `diverged`** on GitHub's compare, so the script reads the release notes next; a release whose notes name the pull request ships it.
+- **A backport reads `diverged`** on GitHub's compare, so the script reads the release notes next. A release whose notes name the pull request is a backport or a revert, and the notes decide: the line says `whose notes name it` for that reason, on a stable release and on a pre-release alone.
 - **Stable only.** A pre-release counts as shipping only with `--pre-release`, on the owner's ask.
 - **Fork pruning deletes branches at 0 ahead,** never a repository. A fork's default branch stays whatever its reading.
 
@@ -156,6 +157,7 @@ The script applies the `/verify-with-controls` skill's rules before any zero rea
 - **A fork's zeros** count only after the upstream's last two commits compared as ahead through the same endpoint, per upstream.
 - **A repository with no pin and no named item** is exit 3, never an empty reading.
 - **Every instrument that could not answer** is a line under the closing block, counted as blind in its `ok:` line, and named in the report's scope line: a throttled code search, an image registry with no read, a release list that failed.
+- **A search at its cap** of a thousand items is a blind line, and the run offers no mark. The search sorts by best match, so which items the cap left out is unknown, and a watermark moved past them would never read them.
 
 Specimen: a thread search returned empty for a title known to exist, so the transcripts under the config directory were the working instrument for "why was this filed". The report named the blind instrument and the one that answered.
 

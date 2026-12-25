@@ -4,7 +4,7 @@ What the `upstream` command reads per item, and what each reading means for the 
 
 ## The Search
 
-Our pull requests and issues closed since the window opened, in repositories the account does not own: `gh search`, author `@me`, state closed, closed at or after the window, minus the account's own repositories. Each row carries the repository, the number, the title, the URL, and the close time. A search that returns its cap of a thousand rows is said to be cut, as a blind line.
+Our pull requests and issues closed since the window opened, in repositories the account does not own: `gh search`, author `@me`, state closed, closed at or after the window, minus the account's own repositories. Each row carries the repository, the number, the title, the URL, and the close time. A search that returns its cap of a thousand rows is said to be cut, as a blind line, and the run's closing block leaves the watermark where it is instead of naming a mark. The search sorts by best match, so which rows the cap left out is unknown, and a watermark moved past them would never read them.
 
 ## The Waiting List
 
@@ -13,6 +13,7 @@ An item whose fix has not shipped when the owner accepts the report is marked wa
 - **The next run reads each one again** whatever its window, says it is carried from the watermark when the window did not bring it back, and the owner marks again with the ones still waiting.
 - **One that is open again** is a blind line, not an item; one that could not be read is a blind line that says it was not judged, so its key stays in `--waiting`.
 - **Keys match the window without regard to case,** and a key given twice is kept once.
+- **A run whose search hit its cap is not marked,** waiting list included: its lines offer no mark, and its document says `cut` beside a `start` no mark takes.
 - **The watermark is per state directory,** not per account: it lives at `$XDG_STATE_HOME/upstream-sweep/watermark.json`, else under `~/.local/state`, so a second account runs with its own `XDG_STATE_HOME`. `mark` prints the path, and `--help` lists every flag and exit code.
 
 ## Why It Closed
@@ -21,7 +22,7 @@ An item whose fix has not shipped when the owner accepts the report is marked wa
 | ------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `merged`      | the pull request's merge commit and base branch    | our change is in the base; where it ships is the next reading; a merge GitHub names no commit for is said so, and its shipping is blind                                                            |
 | `closed`      | the timeline's `closed` event and cross-references | a pull request not merged, or an issue closed with no reason; `by` names who closed it, the `cited by` lines name the pull requests and issues that cite it, one of which may have superseded ours |
-| `completed`   | the issue's closing pull requests                  | fixed by the pull requests named, each with its merge; one that could not be read is said so, never shown as unmerged                                                                              |
+| `completed`   | the issue's closing pull requests                  | fixed by the pull requests named, one per line with its own state: merged into its base, merged with no merge commit named, not merged, or could not be read, never shown as unmerged              |
 | `not planned` | the issue's state reason and cross-references      | upstream declined; a workaround we keep is permanent, and its comment should stop calling it temporary                                                                                             |
 | `duplicate`   | the issue's state reason and cross-references      | the `cited by` lines name the original; follow that one; a timeline that failed leaves the citations unread, said under the item                                                                   |
 | `reopened`    | a view whose state is open again                   | the item is back in play; nothing retires, and the next window reads it when it closes again                                                                                                       |
@@ -41,7 +42,7 @@ For a merge (ours, or the first merged closing pull request of our issue, in whi
 | ------------------------------------------ | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `released`, which contains it              | GitHub's compare of the merge commit against the tag read `ahead` or `identical` | the fix is in that release                                                                           |
 | `released`, whose notes name it            | the compare read `diverged` and the release notes name the pull request          | a backport by cherry-pick, usually; read the linked notes, since a revert names the pull request too |
-| `pre-release only`, as a pre-release alone | only a pre-release contains it, or a diverged pre-release names it in its notes  | carry it, unless the owner asks for `--pre-release`                                                  |
+| `pre-release only`, as a pre-release alone | only a pre-release holds it, its compare containing it or its notes naming it    | carry it, unless the owner asks for `--pre-release`; notes alone can name a revert, so read them     |
 | `unreleased`                               | releases after the merge, none containing it, none naming it                     | the fix is on the base branch only; carry it                                                         |
 | `no releases`                              | the repository publishes none                                                    | the fix ships from the base branch, or from tags cut without releases; what we run is a commit       |
 | `blind`                                    | the release list, a compare, or the notes failed, or the cap cut the read        | the report names it; a compare that failed on another release is a blind line beside the answer      |

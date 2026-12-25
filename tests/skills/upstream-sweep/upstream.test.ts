@@ -3,15 +3,20 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
+import type { Gh } from "../../../skills/upstream-sweep/scripts/sweep/gh.mts";
+import { renderUpstream } from "../../../skills/upstream-sweep/scripts/sweep/table.mts";
+import { sweepUpstream } from "../../../skills/upstream-sweep/scripts/sweep/upstream.mts";
 import { fakeGh, type PlannedCall } from "../../helpers/fake-gh";
 import { tempDirs } from "../../helpers/temp-dirs";
 
 // What would drift silently: the conversation the `upstream` command holds with gh (which search, which
 // view, which compare, in which order), the close reason and ship state it derives from the replies,
 // the control behind an empty window, and the watermark contract. Every case runs the real entry
-// point against a stub gh whose plan is the whole conversation. Replies are hand-written in the
-// shapes gh documents, for invented repositories and an invented account; the five specimen
-// shapes (shipped, backported, pre-release only, superseded, not planned) are hand-written.
+// point against a stub gh whose plan is the whole conversation, but the thousand-row cap cases,
+// which answer the same plan in process, since the stub would spawn gh a thousand times. Replies
+// are hand-written in the shapes gh documents, for invented repositories and an invented account;
+// the six specimen shapes (shipped, backported, pre-release only, superseded, closed by a merged
+// pull request, not planned) are hand-written.
 
 const SCRIPT = join(ROOT, "skills", "upstream-sweep", "scripts", "upstream-sweep.mts");
 const SINCE = "2026-12-01T00:00:00Z";
@@ -92,6 +97,32 @@ function run(args: string[], plan: PlannedCall[], env: Record<string, string> = 
 
 function expectConversation(result: Run, plan: PlannedCall[]): void {
   expect(result.calls).toEqual(plan.map((call) => [...call.args]));
+}
+
+/** The stub's plan answered in process, for a conversation of a thousand calls the stub would spawn one by one. */
+function plannedGh(plan: readonly PlannedCall[]): { gh: Gh; calls: string[][] } {
+  const used = new Set<number>();
+  const calls: string[][] = [];
+  const gh: Gh = (args) => {
+    calls.push([...args]);
+    const index = plan.findIndex(
+      (call, i) =>
+        !used.has(i) &&
+        call.args.length === args.length &&
+        call.args.every((v, j) => v === args[j]),
+    );
+    if (index === -1) throw new Error(`unplanned call: gh ${args.join(" ")}`);
+    used.add(index);
+
+    const call = plan[index] as PlannedCall;
+    return {
+      status: call.status ?? 0,
+      stdout: call.stdout ?? "",
+      stderr: call.stderr ?? "",
+      http: undefined,
+    };
+  };
+  return { gh, calls };
 }
 
 function search(
@@ -219,7 +250,7 @@ function emptyWindow(): PlannedCall[] {
   ];
 }
 
-/** The five specimens as one window: shipped, backported, pre-release only, superseded, and not planned. */
+/** The six specimens as one window: shipped, backported, pre-release only, superseded, closed by a merged pull request, and not planned. */
 function specimens(): PlannedCall[] {
   return [
     LOGIN,
@@ -379,7 +410,7 @@ function dotfiles(): string {
   return root;
 }
 
-describe("the upstream command over a window with the five specimens", () => {
+describe("the upstream command over a window with the six specimens", () => {
   test("reads each close reason, each ship state, the traces, and the forks", () => {
     const plan = specimens();
     const trace = dotfiles();
@@ -408,7 +439,7 @@ describe("the upstream command over a window with the five specimens", () => {
         "",
         `${LAMPS}#3: retry the pairing`,
         "  pull request closed 2026-12-16 08:00, merged into main",
-        "  ships in a pre-release alone, v4.0.1-beta2, published 2026-12-17 00:00",
+        "  ships in a pre-release alone, v4.0.1-beta2, published 2026-12-17 00:00, which contains it",
         "  code search: no file of ours names it",
         "  local trace: no line names it",
         "",
@@ -420,7 +451,8 @@ describe("the upstream command over a window with the five specimens", () => {
         "  local trace: no line names it",
         "",
         `${WIDGETS}#20: provider row drawn twice`,
-        "  issue closed 2026-12-19 11:00, completed by #21",
+        "  issue closed 2026-12-19 11:00, completed",
+        "  closing pull request #21: merged into main",
         "  ships in v2.0.0, published 2026-12-22 15:00, which contains it",
         "  code search: not answered",
         "  local trace: no line names it",
@@ -477,6 +509,7 @@ describe("the upstream command over a window with the five specimens", () => {
     expect(document).toEqual({
       since: SINCE,
       start: "<start>",
+      cut: false,
       control: "the window itself read 6 items",
       items: [
         {
@@ -514,6 +547,7 @@ describe("the upstream command over a window with the five specimens", () => {
             kind: "pre-release only",
             tag: "v4.0.1-beta2",
             publishedAt: "2026-12-17T00:00:00Z",
+            how: "contains",
           },
           code: [],
           local: null,
@@ -1037,8 +1071,17 @@ describe("the forks", () => {
   });
 });
 
-/** A window holding one closed issue, widgets#20, completed by the pull request `ref` names. */
-function completedIssue(ref: Record<string, unknown>): PlannedCall[] {
+/** A closing pull request as the issue view lists it. */
+function closingRef(owner: string, name: string, number: number): Record<string, unknown> {
+  return {
+    url: `https://github.com/${owner}/${name}/pull/${number}`,
+    number,
+    repository: { name, owner: { login: owner } },
+  };
+}
+
+/** A window holding one closed issue, widgets#20, completed by the pull requests `refs` name. */
+function completedIssue(...refs: Record<string, unknown>[]): PlannedCall[] {
   return [
     LOGIN,
     search("prs", SINCE, 1000, []),
@@ -1050,7 +1093,7 @@ function completedIssue(ref: Record<string, unknown>): PlannedCall[] {
       stdout: JSON.stringify({
         state: "CLOSED",
         stateReason: "COMPLETED",
-        closedByPullRequestsReferences: [ref],
+        closedByPullRequestsReferences: refs,
       }),
     },
   ];
@@ -1061,11 +1104,7 @@ describe("a closing pull request", () => {
     const core = "octo-org/widgets-core";
     const sha = "e".repeat(40);
     const plan = [
-      ...completedIssue({
-        url: `https://github.com/${core}/pull/5`,
-        number: 5,
-        repository: { name: "widgets-core", owner: { login: "octo-org" } },
-      }),
+      ...completedIssue(closingRef("octo-org", "widgets-core", 5)),
       prView(`https://github.com/${core}/pull/5`, merged("2026-12-19T10:00:00Z", sha, "main")),
       releases(core, [{ tag: "v3.1.0", at: "2026-12-21T00:00:00Z" }]),
       compare(core, sha, "v3.1.0", "ahead"),
@@ -1080,7 +1119,8 @@ describe("a closing pull request", () => {
         "trace:   no --trace given, so no local line was read",
         "",
         `${WIDGETS}#20: provider row drawn twice`,
-        `  issue closed 2026-12-19 11:00, completed by ${core}#5`,
+        "  issue closed 2026-12-19 11:00, completed",
+        `  closing pull request ${core}#5: merged into main`,
         "  ships in v3.1.0, published 2026-12-21 00:00, which contains it",
         "  code search: no file of ours names it",
         "",
@@ -1091,11 +1131,7 @@ describe("a closing pull request", () => {
 
   test("that merged with no merge commit named keeps the issue completed, with the shipping blind", () => {
     const plan = [
-      ...completedIssue({
-        url: `https://github.com/${WIDGETS}/pull/21`,
-        number: 21,
-        repository: { name: "widgets", owner: { login: "octo-org" } },
-      }),
+      ...completedIssue(closingRef("octo-org", "widgets", 21)),
       prView(`https://github.com/${WIDGETS}/pull/21`, {
         state: "MERGED",
         mergedAt: "2026-12-19T11:00:00Z",
@@ -1109,7 +1145,8 @@ describe("a closing pull request", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
       [
-        "  issue closed 2026-12-19 11:00, completed by #21",
+        "  issue closed 2026-12-19 11:00, completed",
+        "  closing pull request #21: merged, merge commit unread",
         "  where it ships is blind, GitHub names no merge commit for closing pull request",
         `    ${WIDGETS}#21, so nothing compares against the releases`,
         "  code search: no file of ours names it",
@@ -1128,11 +1165,7 @@ describe("a closing pull request", () => {
 
   test("that cannot be read is said so under the item and in a blind line, never shown as unmerged", () => {
     const plan = [
-      ...completedIssue({
-        url: `https://github.com/${WIDGETS}/pull/21`,
-        number: 21,
-        repository: { name: "widgets", owner: { login: "octo-org" } },
-      }),
+      ...completedIssue(closingRef("octo-org", "widgets", 21)),
       {
         args: ["pr", "view", `https://github.com/${WIDGETS}/pull/21`, "--json", VIEW_FIELDS],
         ...NOT_FOUND,
@@ -1143,7 +1176,12 @@ describe("a closing pull request", () => {
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
-      "  issue closed 2026-12-19 11:00, completed by #21, which could not be read\n  code search: no file of ours names it\n",
+      [
+        "  issue closed 2026-12-19 11:00, completed",
+        "  closing pull request #21: could not be read",
+        "  code search: no file of ours names it",
+        "",
+      ].join("\n"),
     );
     expect(result.stdout).toContain(
       [
@@ -1151,6 +1189,44 @@ describe("a closing pull request", () => {
         `  ${WIDGETS}#20: closing pull request ${WIDGETS}#21 could not be read,`,
         "    gh: Not Found (HTTP 404)",
         "next:",
+      ].join("\n"),
+    );
+    expectConversation(result, plan);
+  });
+
+  test("two closing pull requests of different states each keep their own, one per line", () => {
+    const plan = [
+      ...completedIssue(
+        closingRef("octo-org", "widgets", 21),
+        closingRef("octo-org", "widgets", 22),
+      ),
+      prView(`https://github.com/${WIDGETS}/pull/21`, {
+        state: "CLOSED",
+        mergedAt: null,
+        mergeCommit: null,
+        baseRefName: "main",
+      }),
+      prView(
+        `https://github.com/${WIDGETS}/pull/22`,
+        merged("2026-12-19T11:00:00Z", SHA21, "main"),
+      ),
+      releases(WIDGETS, [{ tag: "v2.0.0", at: "2026-12-22T15:00:00Z" }]),
+      compare(WIDGETS, SHA21, "v2.0.0", "ahead"),
+      codeSearch(WIDGETS, 20, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE], plan);
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      [
+        `${WIDGETS}#20: provider row drawn twice`,
+        "  issue closed 2026-12-19 11:00, completed",
+        "  closing pull request #21: not merged",
+        "  closing pull request #22: merged into main",
+        "  ships in v2.0.0, published 2026-12-22 15:00, which contains it",
+        "  code search: no file of ours names it",
+        "",
       ].join("\n"),
     );
     expectConversation(result, plan);
@@ -1380,8 +1456,37 @@ describe("where a merge ships", () => {
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
-      "  pull request closed 2026-12-18 09:00, merged into dev\n  ships in a pre-release alone, v4.0.1-beta2, published 2026-12-19 00:00\n",
+      [
+        "  pull request closed 2026-12-18 09:00, merged into dev",
+        "  ships in a pre-release alone, v4.0.1-beta2, published 2026-12-19 00:00, whose notes name it",
+        "",
+      ].join("\n"),
     );
+    expectConversation(result, plan);
+  });
+
+  test("a diverged pre-release whose notes name a revert of the pull request is held by its notes alone, which the document says", () => {
+    const plan = [
+      ...mergedPr(LAMPS, 3, "dev", SHA3),
+      releases(LAMPS, [{ tag: "v4.0.1-beta2", at: "2026-12-19T00:00:00Z", pre: true }]),
+      preReleases(LAMPS, [{ tag: "v4.0.1-beta2", at: "2026-12-19T00:00:00Z", pre: true }]),
+      compare(LAMPS, SHA3, "v4.0.1-beta2", "diverged"),
+      {
+        args: ["release", "view", "v4.0.1-beta2", "--repo", LAMPS, "--json", "body"],
+        stdout: JSON.stringify({ body: "Reverts #3." }),
+      },
+      codeSearch(LAMPS, 3, { stdout: "[]" }),
+      NO_FORKS,
+    ];
+    const result = run(["upstream", "--since", SINCE, "--json"], plan);
+    expect(result.status).toBe(0);
+    const document = JSON.parse(result.stdout);
+    expect(document.items[0].ship).toEqual({
+      kind: "pre-release only",
+      tag: "v4.0.1-beta2",
+      publishedAt: "2026-12-19T00:00:00Z",
+      how: "notes",
+    });
     expectConversation(result, plan);
   });
 
@@ -1435,7 +1540,7 @@ describe("where a merge ships", () => {
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
-      "  ships in a pre-release alone, v2.1.0-beta1, published 2026-12-19 12:00\n",
+      "  ships in a pre-release alone, v2.1.0-beta1, published 2026-12-19 12:00, which contains it\n",
     );
     expect(result.stdout).toContain("\nok: 1 item and 0 forks read\nnext:");
     expectConversation(result, plan);
@@ -1645,7 +1750,7 @@ describe("where a merge ships", () => {
     const result = run(["upstream", "--since", SINCE], plan);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
-      "  ships in a pre-release alone, v2.0-beta1, published 2026-12-18 12:00\n",
+      "  ships in a pre-release alone, v2.0-beta1, published 2026-12-18 12:00, which contains it\n",
     );
     expectConversation(result, plan);
   });
@@ -1748,6 +1853,59 @@ describe("where a merge ships", () => {
     );
     expectConversation(result, plan);
   });
+});
+
+describe("a search at its cap", () => {
+  // the window's thousand items are answered in process: the stub would spawn gh a thousand times
+  test.each<["pr" | "issue", string]>([
+    ["pr", "pull request"],
+    ["issue", "issue"],
+  ])(
+    "the %s search at its cap offers no mark, since the items past the cap would fall before the next window",
+    (kind, what) => {
+      const rows = Array.from({ length: 1000 }, (_, index) => {
+        const closedAt = new Date(Date.UTC(2026, 11, 1, 0, index)).toISOString();
+        return itemRow(WIDGETS, index + 1, `fix ${index + 1}`, closedAt, kind);
+      });
+      const views = [...rows].reverse().map((row) =>
+        kind === "pr"
+          ? prView(row.url, { state: "OPEN" })
+          : {
+              args: ["issue", "view", row.url, "--json", ISSUE_FIELDS],
+              stdout: JSON.stringify({ state: "OPEN" }),
+            },
+      );
+      const plan = [
+        search("prs", SINCE, 1000, kind === "pr" ? rows : []),
+        search("issues", SINCE, 1000, kind === "issue" ? rows : []),
+        ...views,
+        NO_FORKS,
+      ];
+      const { gh, calls } = plannedGh(plan);
+      const document = sweepUpstream(gh, "example-user", {
+        since: SINCE,
+        start: "2026-12-25T07:00:00Z",
+        preRelease: false,
+        trace: [],
+        waiting: [],
+      });
+      expect(document.cut).toBe(true);
+      expect(document.blind).toEqual([
+        `the ${what} search hit its cap of 1000 items, so the window may be cut`,
+      ]);
+
+      const lines = renderUpstream(document);
+      expect(lines).toEndWith(
+        [
+          "ok: 1000 items and 0 forks read, 1 blind line",
+          `  the ${what} search hit its cap of 1000 items, so the window may be cut`,
+          "next: leave the watermark where it is, since a mark would skip what the cap cut from the window",
+        ].join("\n"),
+      );
+      expect(lines).not.toContain("mark 2026");
+      expect(calls).toEqual(plan.map((call) => [...call.args]));
+    },
+  );
 });
 
 describe("a read that failed", () => {
@@ -2311,7 +2469,7 @@ describe("usage", () => {
         "        repo: each pin listed with its latest, each upstream item checked, then the closing block",
         "        mark: the closing block, with the watermark's path",
         "        upstream's and repo's closing block: ok with the counts, then the blind lines",
-        "        upstream's closing block ends on the mark command to run once the report is accepted",
+        "        upstream's closing block ends on the mark command, or keeps the watermark on a cut window",
         "exits:  0  ok, a reading taken or the watermark saved",
         "        2  usage, or no watermark saved and no --since",
         "        3  refused, no reading can be taken from what was read",

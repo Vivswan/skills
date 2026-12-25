@@ -10,9 +10,11 @@ import type {
   ForkReport,
   Item,
   ItemReport,
+  Merge,
   PinReport,
   RepoDocument,
   Ship,
+  ShipHow,
   Trace,
   UpstreamDocument,
 } from "./records.mts";
@@ -23,6 +25,10 @@ const BRANCHES_NAMED = 20;
 
 /** Branches whose compare failed, named per fork with gh's words; the rest are counted. */
 const UNREAD_NAMED = 5;
+
+/** The step after a run whose search hit its cap: no mark, since the items the page left out would fall before the next window. */
+const KEEP_WATERMARK =
+  "leave the watermark where it is, since a mark would skip what the cap cut from the window";
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
@@ -52,12 +58,25 @@ function named(names: readonly string[], cap: number): string {
   return `${names.slice(0, cap).join(", ")}, and ${names.length - cap} more, which --json names`;
 }
 
-/** A closing pull request by number, with its repository when that is not the item's, and its state when not plainly merged. */
-function closingPrText(pr: ClosingPr, itemRepo: string): string {
-  const name = pr.repo === itemRepo ? `#${pr.number}` : `${pr.repo}#${pr.number}`;
-  if (pr.state.kind === "merged") return name;
-  if (pr.state.kind === "unmerged") return `${name}, not merged`;
-  return `${name}, which could not be read`;
+/** A merge by its base branch, or that GitHub named no commit for it. */
+function mergedText(merge: Merge | null): string {
+  return merge === null ? "merged, merge commit unread" : `merged into ${merge.base}`;
+}
+
+/** A closing pull request's state: its merge, that it did not merge, or that its view failed. */
+function closingStateText(state: ClosingPr["state"]): string {
+  if (state.kind === "merged") return mergedText(state.merge);
+  if (state.kind === "unmerged") return "not merged";
+  return "could not be read";
+}
+
+/** One line per pull request GitHub names as closing the issue, so each state stays with its own number. */
+function closingPrLines(reason: CloseReason, itemRepo: string): string[] {
+  if (reason.kind !== "completed") return [];
+  return reason.closingPrs.flatMap((pr) => {
+    const name = pr.repo === itemRepo ? `#${pr.number}` : `${pr.repo}#${pr.number}`;
+    return wrapped(`closing pull request ${name}: ${closingStateText(pr.state)}`, "  ");
+  });
 }
 
 /** Why the item is closed, after the kind and the time: `pull request closed 2026-12-20 10:00, merged into main`. */
@@ -66,9 +85,7 @@ function reasonText(reason: CloseReason, item: Item): string {
   const closed = `${kind} closed ${localDate(item.closedAt)}`;
   switch (reason.kind) {
     case "merged":
-      return reason.merge === null
-        ? `${closed}, merged, merge commit unread`
-        : `${closed}, merged into ${reason.merge.base}`;
+      return `${closed}, ${mergedText(reason.merge)}`;
     case "closed": {
       const by = reason.by === null ? "" : ` by ${reason.by}`;
       return item.kind === "pr" ? `${closed}${by}, not merged` : `${closed}${by}`;
@@ -76,7 +93,7 @@ function reasonText(reason: CloseReason, item: Item): string {
     case "completed":
       return reason.closingPrs.length === 0
         ? `${closed}, completed, no closing pull request named`
-        : `${closed}, completed by ${listed(reason.closingPrs.map((pr) => closingPrText(pr, item.repo)))}`;
+        : `${closed}, completed`;
     case "not planned":
       return `${closed}, not planned`;
     case "duplicate":
@@ -97,16 +114,21 @@ function citationLines(reason: CloseReason): string[] {
   return reason.references.map((url) => `  cited by ${url}`);
 }
 
+/** How the release holds the merge, as a clause after the tag. */
+function howText(how: ShipHow): string {
+  return how === "notes" ? "whose notes name it" : "which contains it";
+}
+
 /** Where the fix ships, or null when nothing merged. */
 function shipText(ship: Ship | null): string | null {
   if (ship === null) return null;
   switch (ship.kind) {
-    case "released": {
-      const how = ship.how === "notes" ? "whose notes name it" : "which contains it";
-      return `ships in ${ship.tag}, published ${localDate(ship.publishedAt)}, ${how}`;
+    case "released":
+      return `ships in ${ship.tag}, published ${localDate(ship.publishedAt)}, ${howText(ship.how)}`;
+    case "pre-release only": {
+      const published = `published ${localDate(ship.publishedAt)}`;
+      return `ships in a pre-release alone, ${ship.tag}, ${published}, ${howText(ship.how)}`;
     }
-    case "pre-release only":
-      return `ships in a pre-release alone, ${ship.tag}, published ${localDate(ship.publishedAt)}`;
     case "unreleased":
       return ship.compared.length === 0
         ? "not released, no release since the merge"
@@ -142,7 +164,11 @@ function itemLines(report: ItemReport): string[] {
   const key = `${item.repo}#${item.number}`;
   const lines = [item.title === "" ? key : `${key}: ${item.title}`];
   if (item.carried) lines.push("  carried from the watermark");
-  lines.push(...wrapped(reasonText(reason, item), "  "), ...citationLines(reason));
+  lines.push(
+    ...wrapped(reasonText(reason, item), "  "),
+    ...closingPrLines(reason, item.repo),
+    ...citationLines(reason),
+  );
 
   const ship = shipText(report.ship);
   if (ship !== null) lines.push(...wrapped(ship, "  "));
@@ -229,13 +255,13 @@ export function renderUpstream(doc: UpstreamDocument): string {
 
   const counts = [plural(doc.items.length, "item")];
   if (doc.forks !== null) counts.push(plural(doc.forks.length, "fork"));
-  const mark = `upstream-sweep.mts mark ${localIso(doc.start)} [--waiting <key>]...`;
+  const mark = `once accepted, upstream-sweep.mts mark ${localIso(doc.start)} [--waiting <key>]...`;
   lines.push(
     closing({
       verdict: "ok",
       fact: readFact(counts, "read", doc.blind.length),
       detail: doc.blind,
-      next: `once accepted, ${mark}`,
+      next: doc.cut ? KEEP_WATERMARK : mark,
     }),
   );
   return lines.join("\n");

@@ -57,15 +57,23 @@ export type CloseReason =
   | { readonly kind: "reopened" }
   | { readonly kind: "unreadable"; readonly why: string };
 
-/** Where a merge ships: a release that contains it, a pre-release alone, nothing yet, or no answer. */
+/** How a release holds a merge: GitHub's compare contains it, or only the release notes name the pull request. */
+export type ShipHow = "contains" | "notes";
+
+/** Where a merge ships: a release that holds it, a pre-release alone, nothing yet, or no answer. */
 export type Ship =
   | {
       readonly kind: "released";
       readonly tag: string;
       readonly publishedAt: string;
-      readonly how: "contains" | "notes";
+      readonly how: ShipHow;
     }
-  | { readonly kind: "pre-release only"; readonly tag: string; readonly publishedAt: string }
+  | {
+      readonly kind: "pre-release only";
+      readonly tag: string;
+      readonly publishedAt: string;
+      readonly how: ShipHow;
+    }
   | { readonly kind: "unreleased"; readonly base: string; readonly compared: readonly string[] }
   | { readonly kind: "no releases"; readonly base: string }
   | { readonly kind: "blind"; readonly why: string };
@@ -142,8 +150,11 @@ export interface UpstreamDocument {
   /** The window's start. */
   readonly since: string;
 
-  /** When the run started, the value the next mark takes. */
+  /** When the run started, the value the next mark takes once the window is read whole. */
   readonly start: string;
+
+  /** Whether a search hit its cap: the window may hold items the run did not read, so the watermark stays. */
+  readonly cut: boolean;
 
   /** The control behind the window: what read, or why an empty window is evidence. */
   readonly control: string;

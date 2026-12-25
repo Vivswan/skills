@@ -5,7 +5,7 @@
 // reading, never "unreleased".
 
 import { arrayOf, type Gh, isRecord, recordOf, refPath, stringField } from "./gh.mts";
-import type { Merge, Ship } from "./records.mts";
+import type { Merge, Ship, ShipHow } from "./records.mts";
 import { listed } from "./text.mts";
 import { escapeRegExp } from "./traces.mts";
 import { versionOf } from "./versions.mts";
@@ -35,7 +35,7 @@ export interface ShipReading {
 /** The first pre-release that holds the merge, and how: its compare contains it, or its notes name it. */
 interface Held {
   readonly release: Release;
-  readonly how: "contains" | "notes";
+  readonly how: ShipHow;
 }
 
 /** What comparing a run of releases against the merge left: the misses, the failed reads, and the first pre-release that holds it. */
@@ -56,7 +56,7 @@ interface MergeTarget {
 /** One release against the merge. */
 type Reading =
   | { readonly kind: "ships"; readonly ship: Ship }
-  | { readonly kind: "pre-release holds"; readonly how: Held["how"] }
+  | { readonly kind: "pre-release holds"; readonly how: ShipHow }
   | { readonly kind: "does not"; readonly status: string }
   | { readonly kind: "unread"; readonly what: string };
 
@@ -139,7 +139,7 @@ function notesName(gh: Gh, repo: string, tag: string, number: number): boolean |
   return asNumber.test(body) || asUrl.test(body);
 }
 
-function released(release: Release, how: "contains" | "notes"): Ship {
+function released(release: Release, how: ShipHow): Ship {
   return { kind: "released", tag: release.tag, publishedAt: release.publishedAt, how };
 }
 
@@ -196,7 +196,7 @@ function verdictOf(
   if (stableCut) return { kind: "blind", why: cutWhy(state, beyond, firstPreRelease) };
   if (firstPreRelease !== undefined) {
     const { tag, publishedAt } = firstPreRelease.release;
-    return { kind: "pre-release only", tag, publishedAt };
+    return { kind: "pre-release only", tag, publishedAt, how: firstPreRelease.how };
   }
   if (beyond > 0) {
     const why = `${total} releases after the merge, and the first ${COMPARES_CAP} compared do not contain it`;

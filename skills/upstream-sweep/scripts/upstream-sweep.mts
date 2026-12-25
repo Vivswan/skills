@@ -54,7 +54,7 @@ const USAGE = [
   "        repo: each pin listed with its latest, each upstream item checked, then the closing block",
   "        mark: the closing block, with the watermark's path",
   "        upstream's and repo's closing block: ok with the counts, then the blind lines",
-  "        upstream's closing block ends on the mark command to run once the report is accepted",
+  "        upstream's closing block ends on the mark command, or keeps the watermark on a cut window",
   "exits:  0  ok, a reading taken or the watermark saved",
   "        2  usage, or no watermark saved and no --since",
   "        3  refused, no reading can be taken from what was read",

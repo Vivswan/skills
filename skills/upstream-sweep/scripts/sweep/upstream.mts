@@ -31,7 +31,11 @@ import { type ReleaseLists, type ShipReading, shipOf } from "./releases.mts";
 import { listed, plural } from "./text.mts";
 import { traceItems } from "./traces.mts";
 
-/** The most items one search returns; GitHub's search stops here, so a full page is said to be cut. */
+/**
+ * The most items one search returns; GitHub's search stops here, so a full page is said to be cut.
+ * The search sorts by best match, so which items a full page left out is unknown, and the run
+ * offers no mark: a watermark moved past them would never read them.
+ */
 const SEARCH_LIMIT = 1000;
 
 /** Code search allows ten requests a minute, so a throttled reply ends the code reads for the run. */
@@ -48,7 +52,7 @@ export interface UpstreamOptions {
   /** The window's start, an ISO date. */
   readonly since: string;
 
-  /** When the run started, the value the next mark takes. */
+  /** When the run started, the value the next mark takes once the window is read whole. */
   readonly start: string;
 
   /** Whether a pre-release counts as shipping a fix. */
@@ -64,6 +68,12 @@ export interface UpstreamOptions {
 interface Timeline {
   readonly by: string | null;
   readonly references: readonly string[];
+}
+
+/** What one search returned: its items, and whether a full page cut the window. */
+interface Searched {
+  readonly items: Item[];
+  readonly cut: boolean;
 }
 
 /** What every item of one sweep shares: the runner, the account, the options, the release lists read, and the blind lines. */
@@ -102,7 +112,7 @@ function searchItems(
   since: string | null,
   blind: string[],
   limit: number = SEARCH_LIMIT,
-): Item[] {
+): Searched {
   const args = [
     "search",
     kind === "pr" ? "prs" : "issues",
@@ -125,7 +135,8 @@ function searchItems(
       "fix what gh names, then run again",
     );
   }
-  if (rows.length >= limit && since !== null) {
+  const cut = rows.length >= limit && since !== null;
+  if (cut) {
     const what = kind === "pr" ? "pull request" : "issue";
     blind.push(`the ${what} search hit its cap of ${limit} items, so the window may be cut`);
   }
@@ -135,7 +146,7 @@ function searchItems(
     const item = searchedItem(row, kind);
     if (item !== undefined) items.push(item);
   }
-  return items.sort((a, b) => (a.closedAt < b.closedAt ? 1 : -1));
+  return { items: items.sort((a, b) => (a.closedAt < b.closedAt ? 1 : -1)), cut };
 }
 
 /** The watermark's waiting items the window did not bring back, read one by one; `found` holds lowercased keys. */
@@ -407,8 +418,8 @@ function codeHits(
 function controlOf(gh: Gh, login: string, found: number, blind: string[]): string {
   if (found > 0) return `the window itself read ${plural(found, "item")}`;
 
-  const anyPr = searchItems(gh, login, "pr", null, blind, 1);
-  const anyIssue = anyPr.length > 0 ? [] : searchItems(gh, login, "issue", null, blind, 1);
+  const anyPr = searchItems(gh, login, "pr", null, blind, 1).items;
+  const anyIssue = anyPr.length > 0 ? [] : searchItems(gh, login, "issue", null, blind, 1).items;
   const any = anyPr.length + anyIssue.length;
   if (any === 0) {
     throw new BlindReading(
@@ -469,10 +480,9 @@ function itemReport(sweep: Sweep, item: Item, local: readonly Trace[] | null): I
 /** The whole `upstream` reading: the window's items with every reading, then the forks. */
 export function sweepUpstream(gh: Gh, login: string, options: UpstreamOptions): UpstreamDocument {
   const blind: string[] = [];
-  const windowed = [
-    ...searchItems(gh, login, "pr", options.since, blind),
-    ...searchItems(gh, login, "issue", options.since, blind),
-  ];
+  const prs = searchItems(gh, login, "pr", options.since, blind);
+  const issues = searchItems(gh, login, "issue", options.since, blind);
+  const windowed = [...prs.items, ...issues.items];
   const control = controlOf(gh, login, windowed.length, blind);
   const found = new Set(windowed.map((item) => keyOf(item).toLowerCase()));
   const items = [...windowed, ...carriedItems(gh, options.waiting, found, blind)];
@@ -487,6 +497,7 @@ export function sweepUpstream(gh: Gh, login: string, options: UpstreamOptions): 
   return {
     since: options.since,
     start: options.start,
+    cut: prs.cut || issues.cut,
     control,
     items: reports,
     forks: forkReports(gh, login, blind) ?? null,
