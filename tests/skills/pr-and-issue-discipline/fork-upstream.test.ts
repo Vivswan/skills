@@ -1,16 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
 import { fakeGh, type PlannedCall } from "../../helpers/fake-gh";
 import { tempDirs } from "../../helpers/temp-dirs";
 
 // What would drift silently: the conversation the command holds with gh (which endpoint reads a
-// setting, which write switches it off, that every write is read back), and the verdict it draws
-// from the readings. Every case runs the real entry point against a stub gh whose plan is the whole
-// expected conversation, so an extra, missing, or reordered call fails the case. Replies are
-// hand-written in the shapes the REST endpoints and gh's piped output document, for invented
-// repositories.
+// setting, which write switches it off, that every write is read back), the verdict it draws from
+// the readings, and the blocks it prints them in. Every case runs the real entry point against a
+// stub gh whose plan is the whole expected conversation, so an extra, missing, or reordered call
+// fails the case, and pins a closing or usage block whole. Replies are hand-written in the shapes
+// the REST endpoints and gh's piped output document, for invented repositories.
 
 /** The command under test, run as the real entry point. */
 const SCRIPT = join(ROOT, "skills", "pr-and-issue-discipline", "scripts", "fork-upstream.mts");
@@ -59,6 +60,15 @@ const ACTIONS_WRITE: PlannedCall = {
   args: ["api", "-X", "PUT", `repos/${FORK}/actions/permissions`, "-F", "enabled=false"],
 };
 
+/** gh's refusal of a write, two lines: the HTTP error, then the scope hint gh adds under it. */
+const FORBIDDEN = [
+  "gh: Must have admin rights to Repository. (HTTP 403)",
+  'gh: This API operation needs the "repo" scope. To request it, run:  gh auth refresh -s repo',
+];
+
+/** The first line of the fork that existed, which the fork call names on stderr. */
+const FORK_EXISTS = `fork: ${FORK} exists, a fork of ${UPSTREAM}`;
+
 /** The report lines of the three endpoints the fixtures leave off. */
 const REST_OFF_LINES = [
   "  dependabot alerts: already off",
@@ -75,6 +85,34 @@ const ALL_OFF_LINES = [
   "  discussions: already off",
   ...REST_OFF_LINES,
 ];
+
+/** The usage block every wrong invocation prints under its fact: the two forms, then the next step. */
+const USAGE_TAIL = [
+  "  fork-upstream.mts <owner/repo> [--clone <dir>] [--json]",
+  "  fork-upstream.mts --all [--json]",
+  "next: rerun with --help",
+  "",
+];
+
+/** The help, whole: the forms, the flag table, and prints: and exits: one item per line. */
+const HELP = [
+  "usage: fork-upstream.mts <owner/repo> [--clone <dir>] [--json]",
+  "       fork-upstream.mts --all [--json]",
+  "  --clone <dir>  clone the fork into <dir>, with owner/repo as gh's default repository there",
+  "  --all          every fork of the account, creating none",
+  "  --json         the document instead of the lines",
+  "  --help, -h     print this block",
+  "prints: fork: <fork>, then a line per setting with what was read, written, and read back",
+  "        ok: <fork> hardened, or under --all the count of forks hardened",
+  "        refused: <fork> not hardened, with what stays on and the command that turns it off",
+  "        broken: <fork> not hardened, with what failed under it",
+  "        broken: <fork> hardened, and what went wrong with the clone",
+  "exits:  0  every fork hardened and read back, or archived and left alone",
+  "        1  Pages stays on, the one setting the command leaves alone",
+  "        2  usage",
+  "        3  gh failed, a read failed, a write did not take, or --clone on an archived fork",
+  "",
+].join("\n");
 
 type Flags = Partial<
   Record<"has_issues" | "has_wiki" | "has_projects" | "has_discussions", boolean>
@@ -127,6 +165,25 @@ function quiet(fork: string = FORK, parent: string = UPSTREAM): PlannedCall[] {
   ];
 }
 
+/** The conversation of an existing fork whose one setting still on is Pages, at its site. */
+function pagesOn(site: string): PlannedCall[] {
+  return [
+    EXISTS,
+    { args: ["api", `repos/${FORK}`], stdout: repository() },
+    ACTIONS_OFF,
+    read("vulnerability-alerts", NOT_FOUND),
+    read("automated-security-fixes", { stdout: '{"enabled":false,"paused":false}' }),
+    read("pages", { stdout: JSON.stringify({ html_url: site }) }),
+  ];
+}
+
+/** The closing block of a broken fork: the verdict, its reasons, and the one next step. */
+function brokenBlock(fact: string, reasons: string[], next: string): string {
+  return [`broken: ${fact}`, ...reasons.map((reason) => `  ${reason}`), `next: ${next}`, ""].join(
+    "\n",
+  );
+}
+
 function run(args: string[], plan: PlannedCall[]): Run {
   const gh = fakeGh(temps.dir("fork-upstream-"), plan);
   const proc = spawnSync(process.execPath, [SCRIPT, ...args], {
@@ -163,14 +220,14 @@ describe("a new fork", () => {
     const result = run([UPSTREAM], plan);
     expect(result.stderr).toBe("");
     expect(result.stdout.split("\n")).toEqual([
-      `fork ${UPSTREAM} -> ${FORK}: created`,
-      "  actions: on, switched off, read back off",
+      `fork: ${FORK} created from ${UPSTREAM}`,
+      "  actions: switched off, read back off",
       "  issues: already off",
-      "  wiki: on, switched off, read back off",
-      "  projects: on, switched off, read back off",
+      "  wiki: switched off, read back off",
+      "  projects: switched off, read back off",
       "  discussions: already off",
       ...REST_OFF_LINES,
-      `HARDENED ${FORK}`,
+      `ok: ${FORK} hardened`,
       "",
     ]);
     expect(result.status).toBe(0);
@@ -226,10 +283,11 @@ describe("a new fork", () => {
     expect(result.stderr).toBe("");
     expect(result.stdout).toContain(
       [
-        "  dependabot alerts: on, switched off, read back off",
-        "  dependabot security updates: on, switched off, read back off",
+        "  dependabot alerts: switched off, read back off",
+        "  dependabot security updates: switched off, read back off",
         "  pages: none",
-        `HARDENED ${FORK}`,
+        `ok: ${FORK} hardened`,
+        "",
       ].join("\n"),
     );
     expect(result.status).toBe(0);
@@ -254,7 +312,7 @@ describe("a new fork", () => {
       const result = run([UPSTREAM, "--clone", dir], plan);
       expect(result.stderr).toBe("");
       expect(result.stdout).toContain(
-        `  clone: ${dir}, gh default repository read back Octo-Org/Widgets\nHARDENED ${FORK}\n`,
+        `  clone: ${dir}, gh default repository read back Octo-Org/Widgets\nok: ${FORK} hardened\n`,
       );
       expect(result.status).toBe(0);
       expectConversation(result, plan);
@@ -262,7 +320,7 @@ describe("a new fork", () => {
     RETRY_TIMEOUT_MS,
   );
 
-  test("--clone stops retrying once the clone left a directory, and reports git's last line", () => {
+  test("--clone stops retrying once the clone left a .git: unfinished, with git's last line", () => {
     const dir = join(temps.dir("fork-upstream-clone-"), "widgets");
     const plan: PlannedCall[] = [
       CREATED,
@@ -271,13 +329,17 @@ describe("a new fork", () => {
         args: ["repo", "clone", FORK, dir],
         status: 1,
         stderr: "Cloning into 'widgets'...\nfatal: unable to access the upstream remote\n",
-        mkdir: dir,
+        mkdir: join(dir, ".git"),
       },
     ];
     const result = run([UPSTREAM, "--clone", dir], plan);
     expect(result.stderr).toBe("");
     expect(result.stdout).toContain(
-      `  clone: ${dir} failed: fatal: unable to access the upstream remote\nBROKEN ${FORK}: clone\n`,
+      `  clone: ${dir} unfinished, fatal: unable to access the upstream remote\n${brokenBlock(
+        `${FORK} hardened, clone unfinished`,
+        [],
+        `run gh repo set-default ${UPSTREAM} inside ${dir}`,
+      )}`,
     );
     expect(result.status).toBe(3);
     expectConversation(result, plan);
@@ -290,9 +352,9 @@ describe("an existing fork", () => {
     const result = run([UPSTREAM], plan);
     expect(result.stderr).toBe("");
     expect(result.stdout.split("\n")).toEqual([
-      `fork ${UPSTREAM} -> ${FORK}: exists`,
+      FORK_EXISTS,
       ...ALL_OFF_LINES,
-      `HARDENED ${FORK}`,
+      `ok: ${FORK} hardened`,
       "",
     ]);
     expect(result.status).toBe(0);
@@ -312,9 +374,9 @@ describe("an existing fork", () => {
     ];
     const result = run([UPSTREAM], plan);
     expect(result.stderr).toBe("");
-    expect(result.stdout).toContain(`fork ${UPSTREAM} -> ${renamed}: exists\n`);
+    expect(result.stdout).toContain(`fork: ${renamed} exists, a fork of ${UPSTREAM}\n`);
     expect(result.stdout).toContain("  dependabot security updates: already off\n");
-    expect(result.stdout).toContain(`HARDENED ${renamed}\n`);
+    expect(result.stdout).toContain(`ok: ${renamed} hardened\n`);
     expect(result.status).toBe(0);
     expectConversation(result, plan);
   });
@@ -324,7 +386,9 @@ describe("an existing fork", () => {
     archived.archived = true;
     const plan = [EXISTS, { args: ["api", `repos/${FORK}`], stdout: JSON.stringify(archived) }];
     const result = run([UPSTREAM], plan);
-    expect(result.stdout).toBe(`fork ${FORK}: archived, left alone\n`);
+    expect(result.stdout).toBe(
+      `fork: ${FORK} archived, left alone\nok: ${FORK} archived, nothing to harden\n`,
+    );
     expect(result.status).toBe(0);
     expectConversation(result, plan);
   });
@@ -336,25 +400,30 @@ describe("an existing fork", () => {
     const plan = [EXISTS, { args: ["api", `repos/${FORK}`], stdout: JSON.stringify(archived) }];
     const result = run([UPSTREAM, "--clone", dir], plan);
     expect(result.stdout).toBe(
-      `fork ${FORK}: archived, so it cannot be hardened and ${dir} was not cloned; run: gh repo unarchive ${FORK}\n`,
+      `fork: ${FORK} archived, not cloned into ${dir}\n${brokenBlock(
+        `${FORK} not hardened`,
+        ["archived, not cloned"],
+        `gh repo unarchive ${FORK}, then rerun`,
+      )}`,
     );
     expect(result.status).toBe(3);
+    const json = run([UPSTREAM, "--clone", dir, "--json"], plan);
+    expect(JSON.parse(json.stdout).forks[0].note).toBe(`archived, not cloned into ${dir}`);
     expectConversation(result, plan);
   });
 
   test("with Pages on and --clone asked skips the clone, so a retry after fixing Pages can make it", () => {
     const dir = join(temps.dir("fork-upstream-clone-"), "widgets");
-    const plan = [
-      EXISTS,
-      { args: ["api", `repos/${FORK}`], stdout: repository() },
-      ACTIONS_OFF,
-      read("vulnerability-alerts", NOT_FOUND),
-      read("automated-security-fixes", { stdout: '{"enabled":false,"paused":false}' }),
-      read("pages", { stdout: '{"html_url":"https://example-user.github.io/widgets/"}' }),
-    ];
+    const plan = pagesOn("https://example-user.github.io/widgets/");
     const result = run([UPSTREAM, "--clone", dir], plan);
     expect(result.stdout).toContain(
-      `  clone: ${dir} skipped: pages not confirmed off\nNOT HARDENED ${FORK}: pages\n`,
+      [
+        `  clone: ${dir} skipped, 1 setting not confirmed off`,
+        `refused: ${FORK} not hardened`,
+        "  pages stays on",
+        `next: gh api -X DELETE repos/${FORK}/pages, then rerun`,
+        "",
+      ].join("\n"),
     );
     expect(result.status).toBe(1);
     expectConversation(result, plan);
@@ -362,30 +431,86 @@ describe("an existing fork", () => {
     expect(JSON.parse(json.stdout).forks[0].clone).toEqual({
       kind: "skipped",
       dir,
-      why: "pages not confirmed off",
+      why: "1 setting not confirmed off",
     });
   });
 
-  test("with Pages on is not hardened: the line carries the command, the exit is 1", () => {
-    const plan = [
-      EXISTS,
-      { args: ["api", `repos/${FORK}`], stdout: repository() },
-      ACTIONS_OFF,
-      read("vulnerability-alerts", NOT_FOUND),
-      read("automated-security-fixes", { stdout: '{"enabled":false,"paused":false}' }),
-      read("pages", { stdout: '{"html_url":"https://example-user.github.io/widgets/"}' }),
-    ];
+  test("with Pages on is not hardened: the block ends on the command, the exit is 1", () => {
+    const plan = pagesOn("https://example-user.github.io/widgets/");
     const result = run([UPSTREAM], plan);
-    expect(result.stdout).toContain(
-      `  pages: on at https://example-user.github.io/widgets/, left alone; turn it off: gh api -X DELETE repos/${FORK}/pages\n` +
-        `NOT HARDENED ${FORK}: pages\n`,
+    expect(result.stdout).toBe(
+      [
+        FORK_EXISTS,
+        ...ALL_OFF_LINES.slice(0, -1),
+        "  pages: on at https://example-user.github.io/widgets/, left alone",
+        `refused: ${FORK} not hardened`,
+        "  pages stays on",
+        `next: gh api -X DELETE repos/${FORK}/pages, then rerun`,
+        "",
+      ].join("\n"),
     );
     expect(result.status).toBe(1);
     expectConversation(result, plan);
   });
 
-  test("--clone of a fork that existed is tried once, and a failure is broken", () => {
+  test("--clone into an empty directory that gh then leaves a .git in is unfinished, not uncloned", () => {
+    // git clones into an empty directory, so what was there before tells nothing: the .git does.
     const dir = join(temps.dir("fork-upstream-clone-"), "widgets");
+    mkdirSync(dir);
+    const plan = [
+      EXISTS,
+      ...quiet(),
+      {
+        args: ["repo", "clone", FORK, dir],
+        status: 1,
+        stderr: "fatal: unable to access the upstream remote\n",
+        mkdir: join(dir, ".git"),
+      },
+    ];
+    const result = run([UPSTREAM, "--clone", dir], plan);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain(
+      `  clone: ${dir} unfinished, fatal: unable to access the upstream remote\n${brokenBlock(
+        `${FORK} hardened, clone unfinished`,
+        [],
+        `run gh repo set-default ${UPSTREAM} inside ${dir}`,
+      )}`,
+    );
+    expect(result.status).toBe(3);
+    expectConversation(result, plan);
+  });
+
+  test("--clone of a fork that existed is tried once, and a failure with nothing at the path is not cloned", () => {
+    const dir = join(temps.dir("fork-upstream-clone-"), "widgets");
+    const refused =
+      "fatal: unable to access 'https://github.com/example-user/widgets/': Could not resolve host: github.com";
+    const plan = [
+      EXISTS,
+      ...quiet(),
+      { args: ["repo", "clone", FORK, dir], status: 1, stderr: `${refused}\n` },
+    ];
+    const result = run([UPSTREAM, "--clone", dir], plan);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain(
+      `  clone: ${dir} failed, ${refused}\n${brokenBlock(
+        `${FORK} hardened, not cloned`,
+        [],
+        "fix what git reports above, then rerun",
+      )}`,
+    );
+    expect(result.status).toBe(3);
+    expectConversation(result, plan);
+  });
+
+  // A destination git refuses is not ours: a file there, or a checkout's own .git, which must never
+  // read as an unfinished clone of the fork.
+  test.each<[string, (dir: string) => void]>([
+    ["holding a file", (dir) => writeFileSync(join(dir, "notes.md"), "taken\n")],
+    ["holding a checkout", (dir) => mkdirSync(join(dir, ".git"))],
+  ])("--clone into a taken path %s is not cloned, whatever git left there", (_name, take) => {
+    const dir = join(temps.dir("fork-upstream-clone-"), "widgets");
+    mkdirSync(dir);
+    take(dir);
     const plan = [
       EXISTS,
       ...quiet(),
@@ -398,13 +523,43 @@ describe("an existing fork", () => {
     const result = run([UPSTREAM, "--clone", dir], plan);
     expect(result.stderr).toBe("");
     expect(result.stdout).toContain(
-      `  clone: ${dir} failed: fatal: destination path 'widgets' already exists and is not an empty directory.\nBROKEN ${FORK}: clone\n`,
+      `  clone: ${dir} failed, fatal: destination path 'widgets' already exists and is not an empty directory.\n${brokenBlock(
+        `${FORK} hardened, not cloned`,
+        [],
+        "fix what git reports above, then rerun",
+      )}`,
     );
     expect(result.status).toBe(3);
     expectConversation(result, plan);
   });
 
-  test("--clone whose default repository reads back wrong is broken, naming the command", () => {
+  test("--clone whose default repository cannot be read is broken, not uncloned, naming the command", () => {
+    const dir = join(temps.dir("fork-upstream-clone-"), "widgets");
+    const plan = [
+      EXISTS,
+      ...quiet(),
+      { args: ["repo", "clone", FORK, dir], mkdir: dir },
+      {
+        args: ["repo", "set-default", "--view"],
+        cwd: dir,
+        status: 1,
+        stderr: "failed to run git: exit status 128\n",
+      },
+    ];
+    const result = run([UPSTREAM, "--clone", dir], plan);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain(
+      `  clone: ${dir}, gh repo set-default --view failed, failed to run git: exit status 128\n${brokenBlock(
+        `${FORK} hardened, gh default repository unread`,
+        [],
+        `run gh repo set-default ${UPSTREAM} inside ${dir}`,
+      )}`,
+    );
+    expect(result.status).toBe(3);
+    expectConversation(result, plan);
+  });
+
+  test("--clone whose default repository reads back wrong is broken, not uncloned, naming the command", () => {
     const dir = join(temps.dir("fork-upstream-clone-"), "widgets");
     const plan = [
       EXISTS,
@@ -412,17 +567,18 @@ describe("an existing fork", () => {
       { args: ["repo", "clone", FORK, dir], mkdir: dir },
       { args: ["repo", "set-default", "--view"], cwd: dir, stdout: `${FORK}\n` },
     ];
+    const why = `gh default repository read back '${FORK}', not ${UPSTREAM}`;
     const result = run([UPSTREAM, "--clone", dir], plan);
     expect(result.stderr).toBe("");
     expect(result.stdout).toContain(
-      `  clone: ${dir} failed: gh default repository reads back '${FORK}', not ${UPSTREAM}; run: gh repo set-default ${UPSTREAM}\nBROKEN ${FORK}: clone\n`,
+      `  clone: ${dir}, ${why}\n${brokenBlock(
+        `${FORK} hardened, gh default repository wrong`,
+        [],
+        `run gh repo set-default ${UPSTREAM} inside ${dir}`,
+      )}`,
     );
     const json = run([UPSTREAM, "--clone", dir, "--json"], plan);
-    expect(JSON.parse(json.stdout).forks[0].clone).toEqual({
-      kind: "broken",
-      dir,
-      why: `gh default repository reads back '${FORK}', not ${UPSTREAM}; run: gh repo set-default ${UPSTREAM}`,
-    });
+    expect(JSON.parse(json.stdout).forks[0].clone).toEqual({ kind: "broken", dir, why });
     expect(result.status).toBe(3);
     expectConversation(result, plan);
   });
@@ -440,30 +596,59 @@ describe("a write that did not take", () => {
       ...restOff(),
     ];
     const result = run([UPSTREAM], plan);
+    expect(result.stdout).toContain("  actions: switched off, read back on\n");
     expect(result.stdout).toContain(
-      "  actions: on, switched off, read back on: the write did not take\n",
+      brokenBlock(
+        `${FORK} not hardened`,
+        ["actions write did not take"],
+        "rerun, or switch it off on github.com",
+      ),
     );
-    expect(result.stdout).toContain(`BROKEN ${FORK}: actions\n`);
-    expect(result.stdout).not.toContain("HARDENED");
+    expect(result.stdout).not.toContain("ok:");
     expect(result.status).toBe(3);
     expectConversation(result, plan);
   });
 
-  test("a failed write is reported with gh's words, exit 3", () => {
+  test("a failed write is reported with every line gh said, exit 3", () => {
     const plan: PlannedCall[] = [
       EXISTS,
       { args: ["api", `repos/${FORK}`], stdout: repository() },
       ACTIONS_ON,
-      {
-        ...ACTIONS_WRITE,
-        status: 1,
-        stderr: "gh: Must have admin rights to Repository. (HTTP 403)\n",
-      },
+      { ...ACTIONS_WRITE, status: 1, stderr: `${FORBIDDEN.join("\n")}\n` },
       ...restOff(),
     ];
     const result = run([UPSTREAM], plan);
     expect(result.stdout).toContain(
-      "  actions: on, write failed (exit 1: gh: Must have admin rights to Repository. (HTTP 403))\n",
+      `  actions: write failed, ${FORBIDDEN[0]}\n    ${FORBIDDEN[1]}\n  issues: already off\n`,
+    );
+    expect(result.stdout).toContain(
+      brokenBlock(
+        `${FORK} not hardened`,
+        ["actions write failed"],
+        "fix what gh reports above, then rerun",
+      ),
+    );
+    expect(result.status).toBe(3);
+    expectConversation(result, plan);
+  });
+
+  test("a failed write beside Pages on lists both reasons and points at the lines above", () => {
+    const plan: PlannedCall[] = [
+      EXISTS,
+      { args: ["api", `repos/${FORK}`], stdout: repository() },
+      ACTIONS_ON,
+      { ...ACTIONS_WRITE, status: 1, stderr: `${FORBIDDEN[0]}\n` },
+      read("vulnerability-alerts", NOT_FOUND),
+      read("automated-security-fixes", { stdout: '{"enabled":false,"paused":false}' }),
+      read("pages", { stdout: '{"html_url":"https://example-user.github.io/widgets/"}' }),
+    ];
+    const result = run([UPSTREAM], plan);
+    expect(result.stdout).toContain(
+      brokenBlock(
+        `${FORK} not hardened`,
+        ["actions write failed", "pages stays on"],
+        "fix what the lines above report, then rerun",
+      ),
     );
     expect(result.status).toBe(3);
     expectConversation(result, plan);
@@ -481,30 +666,32 @@ describe("a write that did not take", () => {
     ];
     const result = run([UPSTREAM], plan);
     expect(result.stdout).toContain(
-      `  pages: unreadable (gh: Service Unavailable (HTTP 503))\nBROKEN ${FORK}: pages\n`,
+      `  pages: unreadable, gh: Service Unavailable (HTTP 503)\n${brokenBlock(
+        `${FORK} not hardened`,
+        ["pages unreadable"],
+        "fix what gh reports above, then rerun",
+      )}`,
     );
     expect(result.status).toBe(3);
     expectConversation(result, plan);
   });
 
-  test("a repository that cannot be read is broken before any setting is touched", () => {
+  test("a repository that cannot be read is broken before any setting is touched, every gh line kept", () => {
     const plan: PlannedCall[] = [
       EXISTS,
-      {
-        args: ["api", `repos/${FORK}`],
-        status: 1,
-        stderr: "gh: Service Unavailable (HTTP 503)\n",
-      },
+      { args: ["api", `repos/${FORK}`], status: 1, stderr: `${FORBIDDEN.join("\n")}\n` },
     ];
     const result = run([UPSTREAM], plan);
     expect(result.stdout).toBe(
-      `fork ${FORK}: repository unreadable (gh: Service Unavailable (HTTP 503))\n`,
+      `fork: ${FORK} unreadable, ${FORBIDDEN[0]}\n  ${FORBIDDEN[1]}\n${brokenBlock(
+        `${FORK} not hardened`,
+        ["unreadable"],
+        "fix what gh reports above, then rerun",
+      )}`,
     );
     expect(result.status).toBe(3);
     const json = run([UPSTREAM, "--json"], plan);
-    expect(JSON.parse(json.stdout).forks[0].note).toBe(
-      "repository unreadable (gh: Service Unavailable (HTTP 503))",
-    );
+    expect(JSON.parse(json.stdout).forks[0].note).toBe(`unreadable, ${FORBIDDEN[0]}`);
     expectConversation(result, plan);
   });
 });
@@ -521,7 +708,7 @@ describe("--all", () => {
     "nameWithOwner,isArchived",
   ];
 
-  test("hardens every live fork, names an archived one, and sums up the ones that stay on", () => {
+  test("hardens every live fork, names an archived one, and counts the ones that fell short", () => {
     const site = "example-user/site";
     const old = "example-user/old";
     const plan: PlannedCall[] = [
@@ -548,20 +735,20 @@ describe("--all", () => {
     const result = run(["--all"], plan);
     expect(result.stderr).toBe("");
     expect(result.stdout.split("\n")).toEqual([
-      `fork ${UPSTREAM} -> ${FORK}: exists`,
+      FORK_EXISTS,
       "  actions: already off",
       "  issues: already off",
-      "  wiki: on, switched off, read back off",
+      "  wiki: switched off, read back off",
       "  projects: already off",
       "  discussions: already off",
       ...REST_OFF_LINES,
-      `HARDENED ${FORK}`,
-      `fork octo-org/site -> ${site}: exists`,
+      `fork: ${site} exists, a fork of octo-org/site`,
       ...ALL_OFF_LINES.slice(0, -1),
-      `  pages: on at https://example-user.github.io/site/, left alone; turn it off: gh api -X DELETE repos/${site}/pages`,
-      `NOT HARDENED ${site}: pages`,
-      `fork ${old}: archived, left alone`,
-      `HARDENED 1 of 2 forks; ${site} not hardened`,
+      "  pages: on at https://example-user.github.io/site/, left alone",
+      `fork: ${old} archived, left alone`,
+      "refused: 1 of 2 forks not hardened",
+      `  ${site}: pages stays on`,
+      "next: gh api -X DELETE repos/<fork>/pages for each fork above, then rerun",
       "",
     ]);
     expect(result.status).toBe(1);
@@ -581,6 +768,62 @@ describe("--all", () => {
     expect(json.status).toBe(1);
   });
 
+  test("with every live fork hardened counts them, an archived one aside", () => {
+    const old = "example-user/old";
+    const plan: PlannedCall[] = [
+      LOGIN,
+      {
+        args: LIST,
+        stdout: JSON.stringify([
+          { nameWithOwner: FORK, isArchived: false },
+          { nameWithOwner: old, isArchived: true },
+        ]),
+      },
+      ...quiet(),
+    ];
+    const result = run(["--all"], plan);
+    expect(result.stdout.split("\n").slice(-3)).toEqual([
+      `fork: ${old} archived, left alone`,
+      "ok: 1 fork hardened",
+      "",
+    ]);
+    expect(result.status).toBe(0);
+    expectConversation(result, plan);
+  });
+
+  test("with a broken fork beside one that stays on is broken, every reason under its fork", () => {
+    const site = "example-user/site";
+    const plan: PlannedCall[] = [
+      LOGIN,
+      {
+        args: LIST,
+        stdout: JSON.stringify([
+          { nameWithOwner: FORK, isArchived: false },
+          { nameWithOwner: site, isArchived: false },
+        ]),
+      },
+      { args: ["api", `repos/${FORK}`], stdout: repository() },
+      ACTIONS_ON,
+      { ...ACTIONS_WRITE, status: 1, stderr: `${FORBIDDEN[0]}\n` },
+      ...restOff(),
+      { args: ["api", `repos/${site}`], stdout: repository({}, "octo-org/site", site) },
+      read("actions/permissions", { stdout: '{"enabled":false}' }, site),
+      read("vulnerability-alerts", NOT_FOUND, site),
+      read("automated-security-fixes", { stdout: '{"enabled":false,"paused":false}' }, site),
+      read("pages", { stdout: '{"html_url":"https://example-user.github.io/site/"}' }, site),
+    ];
+    const result = run(["--all"], plan);
+    expect(result.stdout).toContain(
+      brokenBlock(
+        "2 of 2 forks not hardened",
+        [`${FORK}: actions write failed`, `${site}: pages stays on`],
+        "fix what the lines above report, then rerun",
+      ),
+    );
+    expect(result.status).toBe(3);
+    expectConversation(result, plan);
+  });
+
   test("a list as long as this command reads stops the run before any fork is touched", () => {
     const rows = Array.from({ length: 1000 }, (_, i) => ({
       nameWithOwner: `example-user/fork-${i}`,
@@ -588,7 +831,17 @@ describe("--all", () => {
     }));
     const plan: PlannedCall[] = [LOGIN, { args: LIST, stdout: JSON.stringify(rows) }];
     const result = run(["--all"], plan);
-    expect(result.stderr).toContain("returned 1000 forks, the most this command reads in one list");
+    expect(result.stderr).toBe(
+      brokenBlock(
+        "gh repo list example-user --fork returned 1000 forks",
+        [
+          "1000 forks is the most this command reads at once",
+          "the account may have more",
+          "nothing was changed",
+        ],
+        "harden the forks one owner/repo at a time",
+      ),
+    );
     expect(result.stdout).toBe("");
     expect(result.status).toBe(3);
     expectConversation(result, plan);
@@ -600,7 +853,13 @@ describe("--all", () => {
       { args: LIST, stdout: JSON.stringify([{ isArchived: false }]) },
     ];
     const result = run(["--all"], plan);
-    expect(result.stderr).toContain('printed an entry without nameWithOwner: {"isArchived":false}');
+    expect(result.stderr).toBe(
+      brokenBlock(
+        "gh repo list example-user --fork printed an entry without nameWithOwner",
+        ['{"isArchived":false}'],
+        "run the same gh repo list by hand and check its JSON",
+      ),
+    );
     expect(result.stdout).toBe("");
     expect(result.status).toBe(3);
     expectConversation(result, plan);
@@ -615,7 +874,11 @@ describe("what stops the run before any setting is touched", () => {
     ];
     const result = run([UPSTREAM], plan);
     expect(result.stdout).toBe(
-      `fork ${FORK}: not a fork of ${UPSTREAM} (parent: someone-else/widgets)\n`,
+      `fork: ${FORK} is not a fork of ${UPSTREAM}, its parent is someone-else/widgets\n${brokenBlock(
+        `${FORK} not hardened`,
+        [`not a fork of ${UPSTREAM}`],
+        `rename ${FORK}, then rerun`,
+      )}`,
     );
     expect(result.status).toBe(3);
     expectConversation(result, plan);
@@ -624,40 +887,69 @@ describe("what stops the run before any setting is touched", () => {
   test("a fork call that names no fork, exit 3", () => {
     const plan: PlannedCall[] = [{ args: FORK_CALL, stdout: "something else\n" }];
     const result = run([UPSTREAM], plan);
-    expect(result.stderr).toContain(`gh repo fork ${UPSTREAM} named no fork: something else`);
+    expect(result.stderr).toBe(
+      brokenBlock(
+        `gh repo fork ${UPSTREAM} named no fork`,
+        ["something else"],
+        `fork ${UPSTREAM} on github.com, then rerun`,
+      ),
+    );
     expect(result.status).toBe(3);
     expectConversation(result, plan);
   });
 
-  test("gh signed out under --all, exit 3", () => {
-    const plan: PlannedCall[] = [
-      {
-        args: LOGIN.args,
-        status: 4,
-        stderr: "To get started with GitHub CLI, please run:  gh auth login\n",
-      },
-    ];
+  // A failed login read quotes gh's lines, or names the exit when gh said nothing.
+  test.each<[string, Partial<PlannedCall>, string]>([
+    [
+      "gh signed out under --all, exit 3",
+      { status: 4, stderr: "To get started with GitHub CLI, please run:  gh auth login\n" },
+      "To get started with GitHub CLI, please run:  gh auth login",
+    ],
+    [
+      "gh failing with nothing on stderr names its exit",
+      { status: 1 },
+      "exit 1, nothing on stderr",
+    ],
+  ])("%s", (_name, reply, detail) => {
+    const plan: PlannedCall[] = [{ args: LOGIN.args, ...reply }];
     const result = run(["--all"], plan);
-    expect(result.stderr).toContain("gh cannot name the signed-in account: To get started");
+    expect(result.stderr).toBe(
+      brokenBlock("gh cannot name the signed-in account", [detail], "gh auth login, then rerun"),
+    );
     expect(result.status).toBe(3);
     expectConversation(result, plan);
   });
 
-  test.each<[string[], string]>([
-    [[], "give owner/repo, or --all for every fork"],
-    [["--all", UPSTREAM], "--all takes no owner/repo"],
-    [["not-a-slug"], "the upstream is owner/repo, got 'not-a-slug'"],
-    [["--all", "--clone", "x"], "--clone goes with one owner/repo, not --all"],
-    [["--clone", "", UPSTREAM], "--clone needs a directory"],
-    [[UPSTREAM, "octo-org/gadgets"], "one owner/repo at a time"],
-    [["--bogus"], "--bogus"],
-  ])("%j is a usage error, exit 2, with the usage block", (args, reason) => {
-    const result = run(args, []);
-    expect(result.status).toBe(2);
-    expect(result.stdout).toBe("");
-    expect(result.stderr.startsWith("fork-upstream.mts: ")).toBe(true);
-    expect(result.stderr).toContain(reason);
-    expect(result.stderr).toContain("\n\nusage: fork-upstream.mts ");
-    expect(result.calls).toEqual([]);
+  // The script's own refusals are pinned whole, and so is the one parseArgs words, without the
+  // positional-argument advice the runtime appends to it. The arguments of a run that gave several
+  // are detail lines, one each, so the block never widens with them.
+  test.each<[string[], string, string[]]>([
+    [[], "give owner/repo, or --all for every fork", []],
+    [["--all", UPSTREAM], "--all takes no owner/repo", []],
+    [["not-a-slug"], "the upstream is owner/repo, got 'not-a-slug'", []],
+    [["--all", "--clone", "x"], "--clone goes with one owner/repo, not --all", []],
+    [["--clone", "", UPSTREAM], "--clone needs a directory", []],
+    [
+      [UPSTREAM, "octo-org/gadgets", "octo-org/gizmos"],
+      "one owner/repo at a time, got 3 arguments",
+      [`  ${UPSTREAM}`, "  octo-org/gadgets", "  octo-org/gizmos"],
+    ],
+    [["--bogus"], "Unknown option '--bogus'", []],
+  ])(
+    "%j is a usage error, exit 2, with the forms and never the flag table",
+    (args, fact, detail) => {
+      const result = run(args, []);
+      expect([result.status, result.stdout]).toEqual([2, ""]);
+      expect(result.stderr.split("\n")).toEqual([`usage: ${fact}`, ...detail, ...USAGE_TAIL]);
+      expect(result.calls).toEqual([]);
+    },
+  );
+
+  test("--help and -h print the help to stdout, exit 0, and agree, wherever they sit", () => {
+    const long = run(["--help"], []);
+    expect(long).toMatchObject({ status: 0, stdout: HELP, stderr: "", calls: [] });
+    for (const line of HELP.split("\n")) expect(line.length).toBeLessThan(100);
+    expect(run(["-h"], [])).toEqual(long);
+    expect(run([UPSTREAM, "--help"], [])).toEqual(long);
   });
 });

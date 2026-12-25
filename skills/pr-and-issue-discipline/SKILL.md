@@ -33,20 +33,20 @@ bun "<skill-dir>/scripts/fork-upstream.mts" octo-org/widgets
 ```
 
 ```text
-fork octo-org/widgets -> example-user/widgets: exists
+fork: example-user/widgets exists, a fork of octo-org/widgets
   actions: already off
   issues: already off
-  wiki: on, switched off, read back off
-  projects: on, switched off, read back off
+  wiki: switched off, read back off
+  projects: switched off, read back off
   discussions: already off
   dependabot alerts: already off
   dependabot security updates: already off
   pages: none
-HARDENED example-user/widgets
+ok: example-user/widgets hardened
 ```
 
 - **`--clone <dir>`** makes the upstream gh's default repository in the clone, so `gh pr create` there targets it.
-- **Pages** is reported and left alone, since a site on a fork was a choice. Its line carries the command that turns it off, and the exit stays 1 until it is.
+- **Pages** is reported and left alone, since a site on a fork was a choice. Once it is all that stays on, the closing block ends on the command that turns it off, and the exit is 1 until it is.
 - **Dependabot alerts off** takes the dependency graph with it. A fork for a PR needs neither.
 - **Apps installed on all repositories** of the account reach every new fork at once (a deploy or a dependency bot). gh's own token cannot list them, so check the account's installations page once, and narrow each to selected repositories.
 - **Exit 3** when a write did not take on read-back, or a setting could not be read. Nothing is reported hardened on a write's own success line.
