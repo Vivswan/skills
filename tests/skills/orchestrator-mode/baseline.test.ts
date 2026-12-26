@@ -3,6 +3,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -74,6 +75,19 @@ function fileStatus(summary: Summary | null, path: string) {
   const entry = summary?.files.find((file) => file.path === path);
   expect(entry).toBeDefined();
   return entry as NonNullable<typeof entry>;
+}
+
+/**
+ * The runtime's own words for a refused removal, asked the way the script asks them, so the test
+ * pins no one version's phrasing.
+ */
+function removalRefusal(path: string): string {
+  try {
+    rmSync(path, { recursive: true, force: true });
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  throw new Error(`${path} was removed after all, so the fixture did not refuse`);
 }
 
 describe("baseline.mts pure helpers", () => {
@@ -337,6 +351,51 @@ describe("baseline.mts pin/check", () => {
       const check = runBaseline(["check", fx.baseline, fx.tree]);
       expect(check.code).toBe(0);
       expect(fileStatus(check.summary, "docs/a.md").status).toBe("identical");
+    },
+  );
+
+  test.skipIf(process.getuid?.() === 0)(
+    "an old baseline the install cannot remove is a warning: notice ahead of the ok block, never a failed pin",
+    () => {
+      const fx = makeFixture({ "notes.md": "first\n" });
+      expect(runBaseline(["pin", fx.baseline, fx.tree, "notes.md"]).code).toBe(0);
+      fx.write("notes.md", "second\n");
+
+      // The install moves the old baseline aside as <staging>.previous and removes it last. Its
+      // content dir made read-only leaves that rename alone and refuses the removal, so the notice
+      // prints after the new baseline is in place.
+      chmodSync(join(fx.baseline, "content"), 0o500);
+      const root = dirname(fx.tree);
+      const backups = () =>
+        readdirSync(root)
+          .filter((name) => name.endsWith(".previous"))
+          .map((name) => join(root, name));
+      try {
+        const pin = runBaseline(["pin", fx.baseline, fx.tree, "notes.md"]);
+        const [backup] = backups();
+        if (backup === undefined) throw new Error(`no <staging>.previous was left in ${root}`);
+        const refusal = removalRefusal(backup);
+        expect(pin.code).toBe(0);
+        expect(pin.summary?.ok).toBe(true);
+        expect(fileStatus(pin.summary, "notes.md").pinned).toBe(true);
+        expect(pin.stderr).toBe(
+          [
+            `warning: the old baseline backup ${backup} was not removed, ${refusal}`,
+            `ok: 1 file pinned, manifest at ${join(fx.baseline, "manifest.json")}`,
+            "",
+          ].join("\n"),
+        );
+        expect(readFileSync(join(fx.baseline, "content", "notes.md"), "utf-8")).toBe("second\n");
+        expect(readFileSync(join(backup, "content", "notes.md"), "utf-8")).toBe("first\n");
+        const check = runBaseline(["check", fx.baseline, fx.tree]);
+        expect(check.code).toBe(0);
+        expect(fileStatus(check.summary, "notes.md").status).toBe("identical");
+      } finally {
+        for (const dir of [fx.baseline, ...backups()]) {
+          const content = join(dir, "content");
+          if (existsSync(content)) chmodSync(content, 0o755);
+        }
+      }
     },
   );
 
