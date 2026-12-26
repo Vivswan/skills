@@ -270,11 +270,12 @@ export function purgeStaleScratch(keep: { except: string | null }): void {
     root = realpathSync(tmpdir());
     entries = readdirSync(root, { withFileTypes: true });
   } catch (error) {
-    process.stderr.write(`stale scratch purge skipped: ${String(error)}\n`);
+    process.stderr.write(
+      `warning: the stale scratch purge skipped ${tmpdir()}, ${String(error)}\n`,
+    );
     return;
   }
-  const purge = (dir: string) =>
-    removeTree(dir, (line) => process.stderr.write(`stale scratch purge skipped: ${line}\n`));
+  const purge = (dir: string) => removeTree(dir, (line) => process.stderr.write(`${line}\n`));
   const kept: { dir: string; mtimeMs: number }[] = [];
   for (const entry of entries) {
     if (!entry.isDirectory() || !entry.name.startsWith(SCRATCH_PREFIX)) continue;
@@ -288,7 +289,7 @@ export function purgeStaleScratch(keep: { except: string | null }): void {
       const age = now - mtimeMs;
       stale = age > SCRATCH_RETENTION_MS || (age > PROMPT_DIR_RETENTION_MS && isMintedDir(dir));
     } catch (error) {
-      process.stderr.write(`stale scratch purge skipped ${dir}: ${String(error)}\n`);
+      process.stderr.write(`warning: the stale scratch purge skipped ${dir}, ${String(error)}\n`);
       continue;
     }
     if (stale) purge(dir);
@@ -515,28 +516,35 @@ export function readLaunchRecord(tool: Tool, outputFile: string): LaunchRecord |
   return { ...record, status };
 }
 
-export function readPrompt(promptFile: string): string {
+/** The prompt's text, or the usage fact the read refuses with: a file that cannot be read, or an empty one. */
+function promptText(promptFile: string): { prompt: string } | { problem: string } {
   let prompt: string;
   try {
     prompt = readFileSync(promptFile, "utf-8");
   } catch (error) {
-    usageError(`cannot read prompt file ${promptFile}: ${String(error)}`);
+    return { problem: `cannot read prompt file ${promptFile}: ${String(error)}` };
   }
-  if (prompt.trim() === "") usageError(`prompt file is empty: ${promptFile}`);
+  if (prompt.trim() === "") return { problem: `prompt file is empty: ${promptFile}` };
 
-  return prompt;
+  return { prompt };
+}
+
+export function readPrompt(promptFile: string): string {
+  const read = promptText(promptFile);
+  if ("problem" in read) usageError(read.problem);
+  return read.prompt;
 }
 
 /** The prompt from its minted directory, which goes with the read, however the read ends. Nothing
  * needs the directory once the text is in memory: a --background monitor reads the snapshot beside
- * its capture. Nothing else removed it, and launched prompt dirs piled up under the tmp dir. */
+ * its capture. Nothing else removed it, and launched prompt dirs piled up under the tmp dir. The
+ * directory goes before a refused read's usage block, so a removal notice never follows it. */
 export function consumeMintedPrompt(promptFile: string): string {
   const dir = requireMintedPrompt(promptFile);
-  try {
-    return readPrompt(promptFile);
-  } finally {
-    removeTree(dir, (line) => process.stderr.write(`${line}\n`));
-  }
+  const read = promptText(promptFile);
+  removeTree(dir, (line) => process.stderr.write(`${line}\n`));
+  if ("problem" in read) usageError(read.problem);
+  return read.prompt;
 }
 
 /** The real path of the directory holding the prompt this launch was asked to read, which the sweep

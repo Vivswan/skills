@@ -146,8 +146,8 @@ describe("removeTrustEntries", () => {
       text: OWN,
       entries: ["config.toml"],
       lines: [
-        `trust entry for ${COPY} removed from ${config}`,
-        `trust entry for ${sub} removed from ${config}`,
+        `warning: the trust entry codex persisted for ${COPY} was removed from ${config}`,
+        `warning: the trust entry codex persisted for ${sub} was removed from ${config}`,
       ],
     });
   });
@@ -190,8 +190,9 @@ describe("removeTrustEntries", () => {
     );
     const lines: string[] = [];
     removeTrustEntries([COPY, sub], home.home, (line) => lines.push(line));
-    expect(lines.map((line) => line.split(":")[0])).toEqual([
-      `trust entries for ${COPY} and ${sub} left in place`,
+    expect(lines).toEqual([
+      `warning: the trust entries were left in place for ${COPY} and ${sub}`,
+      `  the table for ${COPY} is not a plain [projects."<dir>"] table`,
     ]);
   });
 
@@ -224,12 +225,14 @@ describe("removeTrustEntries", () => {
       ),
       stranger: readFileSync(stranger, "utf-8"),
       entries: homes.slice(0, 3).map((home) => readdirSync(home.home)),
-      lines: lines.map((line) => line.split(":")[0]),
+      lines: lines.filter((line) => !line.startsWith("  ")),
+      details: lines.filter((line) => line.startsWith("  ")).length,
     }).toEqual({
       unchanged: [true, true, true, true],
       stranger: "not ours\n",
       entries: [["config.toml"], ["config.toml"], ["config.toml"]],
-      lines: Array(4).fill(`trust entry for ${COPY} left in place`),
+      lines: Array(4).fill(`warning: the trust entry was left in place for ${COPY}`),
+      details: 4,
     });
   });
 
@@ -261,7 +264,10 @@ describe("removeTrustEntries", () => {
       runs: [fifo, dir].map(({ config }) => ({
         signal: null,
         status: 0,
-        lines: [`trust entry for ${COPY} left in place: not a regular file: ${config}`],
+        lines: [
+          `warning: the trust entry was left in place for ${COPY}`,
+          `  not a regular file: ${config}`,
+        ],
       })),
       kinds: [true, true],
       entries: [["config.toml"], ["config.toml"]],
@@ -306,8 +312,8 @@ describe("removeTrustEntries", () => {
         ).toEqual({
           exits: [0, 0],
           outputs: [
-            `trust entry for ${COPY} removed from ${config}\n`,
-            `trust entry for ${sub} removed from ${config}\n`,
+            `warning: the trust entry codex persisted for ${COPY} was removed from ${config}\n`,
+            `warning: the trust entry codex persisted for ${sub} was removed from ${config}\n`,
           ],
           text: `${OWN}${FILLER}`,
           entries: ["config.toml"],
@@ -371,12 +377,16 @@ describe("removeTrustEntries", () => {
       stale: {
         text: OWN,
         entries: ["config.toml"],
-        lines: [`trust entry for ${COPY} removed from ${stale.config}`],
+        lines: [
+          `warning: the trust entry codex persisted for ${COPY} was removed from ${stale.config}`,
+        ],
       },
       orphan: {
         text: OWN,
         entries: ["config.toml"],
-        lines: [`trust entry for ${COPY} removed from ${orphan.config}`],
+        lines: [
+          `warning: the trust entry codex persisted for ${COPY} was removed from ${orphan.config}`,
+        ],
         outlasted: true,
       },
     });

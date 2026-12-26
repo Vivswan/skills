@@ -231,7 +231,9 @@ if (import.meta.main && (await ensureBuilt(import.meta.path))) process.exit();
 // Loaded below the guard: a static import is hoisted above it and would resolve on the source path.
 
 // The companion block and the selection, and the refusal the catch at the end reports as a usage error.
-const { CriteriaError, companionBlock, selectCriteria } = await import("./criteria.mts");
+const { CriteriaError, companionBlock, noneNotice, selectCriteria } = await import(
+  "./criteria.mts"
+);
 
 // The plan, the kill forwarding, codex's config, the prompt and delivery the reviewer gets, and the run.
 const {
@@ -301,13 +303,18 @@ const LAUNCH_FLAGS = ["background", "capture", "network", "stall", "criteria"] a
 const EXTRACT_FLAGS = ["wait", "timeout"] as const;
 
 /** The `criteria` subcommand: the same block for a review run through a dedicated tool, which the
- * launcher never sees, so that path cannot omit the companion criteria either. */
+ * launcher never sees, so that path cannot omit the companion criteria either. Its closing block on
+ * stderr counts the pages, or says why there are none. */
 function printCriteria(args: string[]): void {
   let spec: string | null = null;
   if (args.length === 2 && args[0] === "--criteria") spec = args[1] ?? null;
   else if (args.length !== 0)
     usageError("criteria takes at most --criteria <name>[,<name>] or none");
-  process.stdout.write(companionBlock(selectCriteria(spec)));
+  const { criteria, none } = selectCriteria(spec);
+  process.stdout.write(companionBlock(criteria));
+  const pages = criteria.length === 1 ? "1 companion page" : `${criteria.length} companion pages`;
+  process.stderr.write(`ok: ${criteria.length === 0 ? "no companion criteria" : pages}\n`);
+  if (none !== null) process.stderr.write(`  ${none}\n`);
 }
 
 function runForeground(
@@ -534,7 +541,10 @@ function mintedLaunch(
   criteriaSpec: string | null,
 ): { prompt: string; criteria: CompanionPage[] } {
   const prompt = consumeMintedPrompt(promptFile);
-  return { prompt, criteria: selectCriteria(criteriaSpec) };
+  const { criteria, none } = selectCriteria(criteriaSpec);
+  // Said where it was noted, so an empty list is never silent, and the launch goes on without companion pages.
+  if (none !== null) process.stderr.write(noneNotice(none));
+  return { prompt, criteria };
 }
 
 /** The reviewer run in this process: the foreground run that prints the verdict, or under `--capture` the

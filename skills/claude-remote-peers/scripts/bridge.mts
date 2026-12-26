@@ -191,7 +191,7 @@ for path in (os.path.join(sessions, n) for n in names):
         if not (isinstance(pid, int) and isinstance(sock, str)):
             raise ValueError("pid or messagingSocketPath has the wrong type")
     except Exception as e:
-        print(f"unreadable registry record {path}: {e}", file=sys.stderr)
+        print(f"warning: the registry record {path} could not be read, {e}", file=sys.stderr)
         continue
     try:
         os.kill(pid, 0)
@@ -205,7 +205,7 @@ for path in (os.path.join(sessions, n) for n in names):
     except FileNotFoundError:
         continue
     except OSError as e:
-        print(f"cannot inspect {sock} named by {path}: {e}", file=sys.stderr)
+        print(f"warning: the socket {sock} named by {path} could not be inspected, {e}", file=sys.stderr)
         continue
     print(json.dumps(record))
 `;

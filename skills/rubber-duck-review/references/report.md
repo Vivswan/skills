@@ -20,7 +20,7 @@ This page owns the output side of `scripts/run-review.mts`: the launch pitfalls 
   - Leads keep working or talking: they launch with `--background` and collect the verdict with `--extract --wait` (below), or delegate the review through a harness that wakes them when it ends.
   - A subagent uses `--background` for a review that may outlast one foreground call, with the bounded waits below.
   - Killing that PID cancels the review (the signal is forwarded to the reviewer and its process group).
-- **Progress:** a foreground run prints at most two progress lines to stderr, one when the stream first shows life and one when the reviewer exits (a failure then adds its own `broken: review failed` block; the codex copy mode adds its notice first).
+- **Progress:** a foreground run prints its progress to stderr: a line when the stream first shows life, one when the reviewer exits, and a kill line when a stall ends it. A `warning:` notice lands where the run noted something, the codex copy mode among them, and a failure adds its own `broken: review failed` block.
   - Silence in between is normal.
   - A real review can take a while.
 

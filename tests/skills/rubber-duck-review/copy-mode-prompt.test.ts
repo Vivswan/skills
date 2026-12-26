@@ -152,7 +152,7 @@ describe("the copy-mode prompt", () => {
     const block = companionBlock();
     const bwrap = "bwrap: Failed to make / slave: Permission denied";
     const byChoice =
-      "--network asks for shell network, which codex's sandbox refuses\nreviewing a snapshot copy at ";
+      "warning: --network asks for shell network, which codex's sandbox refuses\n  reviewing a snapshot copy at ";
     const rows: readonly Row[] = [
       {
         id: "bwrap-copy",
@@ -160,7 +160,7 @@ describe("the copy-mode prompt", () => {
         flags: [],
         env: { STUB_SANDBOX: "bwrap" },
         reportedSandbox: "copy",
-        stderrPrefix: `codex sandbox unavailable, ${bwrap}\nreviewing a snapshot copy at `,
+        stderrPrefix: `warning: codex sandbox unavailable, ${bwrap}\n  reviewing a snapshot copy at `,
         tailAfterNotice: `\n\n${block}`,
         cause: "no-sandbox",
       },
@@ -190,7 +190,7 @@ describe("the copy-mode prompt", () => {
         flags: ["--network"],
         env: { STUB_SANDBOX: "bwrap" },
         reportedSandbox: "copy",
-        stderrPrefix: `codex sandbox unavailable, ${bwrap}\n--network asked too\nreviewing a snapshot copy at `,
+        stderrPrefix: `warning: codex sandbox unavailable, ${bwrap}\n  --network asked too\n  reviewing a snapshot copy at `,
         tailAfterNotice: `\n\n${block}`,
         cause: "no-sandbox",
       },

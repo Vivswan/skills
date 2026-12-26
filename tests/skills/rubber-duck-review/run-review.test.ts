@@ -18,6 +18,7 @@ import {
   chmodSync,
   existsSync,
   linkSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -1037,7 +1038,7 @@ describe("run-review.mts", () => {
   }
 
   const BWRAP_LINE =
-    "codex sandbox unavailable, bwrap: Failed to make / slave: Permission denied\nreviewing a snapshot copy at ";
+    "warning: codex sandbox unavailable, bwrap: Failed to make / slave: Permission denied\n  reviewing a snapshot copy at ";
 
   test("codex whose bubblewrap sandbox cannot start reviews an unsandboxed snapshot copy that dies with the review", () => {
     const repo = sharedRepo();
@@ -1206,8 +1207,11 @@ describe("run-review.mts", () => {
         repo,
       );
       expect(r.code, id).toBe(0);
-      expect(cwdReport(reportFile).codexHome, id).toBe(resolved);
-      expect(r.stderr, id).toContain(` removed from ${config}`);
+      const seen = cwdReport(reportFile);
+      expect(seen.codexHome, id).toBe(resolved);
+      expect(r.stderr, id).toContain(
+        `warning: the trust entry codex persisted for ${seen.top} was removed from ${config}`,
+      );
       expect(readFileSync(config, "utf-8"), id).toBe(before);
     }
     expectFailure(
@@ -1349,6 +1353,86 @@ describe("run-review.mts", () => {
     expect(readdirSync(parenTmp)).toEqual([]);
   });
 
+  /** The sweep alone, in a child whose tmp dir is `tmp`: its stderr is the sweep's own lines and nothing else,
+   * and its stdout is `swept` once the sweep returns, which an exit inside the sweep would leave out. */
+  function sweep(tmp: string): { code: number; stdout: string; stderr: string } {
+    const scratch = JSON.stringify(join(dirname(SCRIPT), "scratch.mts"));
+    const sweepCall = `(await import(${scratch})).purgeStaleScratch({ except: null });`;
+    const script = `${sweepCall} process.stdout.write("swept\\n");`;
+    const result = Bun.spawnSync([process.execPath, "-e", script], {
+      env: { ...inheritedEnv(), TMPDIR: tmp },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return {
+      code: result.exitCode,
+      stdout: result.stdout.toString(),
+      stderr: result.stderr.toString(),
+    };
+  }
+
+  /** A tmp dir holding one scratch dir two days old, with `mode` on the tmp dir while `body` runs: 0o500 lets
+   * the sweep list and stat the child and refuses its removal, 0o400 refuses the stat. The mode is restored
+   * after, so the fixture can be removed. The real path, since the sweep resolves the tmp dir before naming
+   * what it skipped, and a tmp root may be a symlink. */
+  function sweptTmp(mode: number, body: (tmp: string, stale: string) => void): void {
+    const tmp = realpathSync(temp.dir("run-review-sweep-"));
+    const stale = join(tmp, "rubber-duck-stale");
+    mkdirSync(stale);
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    utimesSync(stale, twoDaysAgo, twoDaysAgo);
+    chmodSync(tmp, mode);
+    try {
+      body(tmp, stale);
+    } finally {
+      chmodSync(tmp, 0o700);
+    }
+  }
+
+  /** The words the OS says when `step` fails, which the sweep forwards after its comma as said. */
+  function osError(step: () => unknown): string {
+    try {
+      step();
+    } catch (error) {
+      return String(error);
+    }
+    throw new Error("the step did not fail");
+  }
+
+  // The page names `warning: <fact>` for a notice a run goes on from. The sweep's three lines once opened
+  // `stale scratch purge skipped` and read as a verdict, and nothing else reads them whole.
+  describe("the sweep's notices open warning: and name what it skipped, and it goes on", () => {
+    test("a tmp dir it cannot read", () => {
+      const missing = join(temp.dir("run-review-sweep-"), "missing");
+      expect(sweep(missing)).toEqual({
+        code: 0,
+        stdout: "swept\n",
+        stderr: `warning: the stale scratch purge skipped ${missing}, ${osError(() => realpathSync(missing))}\n`,
+      });
+    });
+
+    test.skipIf(process.getuid?.() === 0)("a stale scratch dir it cannot remove", () => {
+      sweptTmp(0o500, (tmp, stale) => {
+        const refused = osError(() => rmSync(stale, { recursive: true, force: true }));
+        expect(sweep(tmp)).toEqual({
+          code: 0,
+          stdout: "swept\n",
+          stderr: `warning: ${stale} was not removed, ${refused}\n`,
+        });
+      });
+    });
+
+    test.skipIf(process.getuid?.() === 0)("a scratch dir it cannot stat", () => {
+      sweptTmp(0o400, (tmp, stale) => {
+        expect(sweep(tmp)).toEqual({
+          code: 0,
+          stdout: "swept\n",
+          stderr: `warning: the stale scratch purge skipped ${stale}, ${osError(() => lstatSync(stale))}\n`,
+        });
+      });
+    });
+  });
+
   /** A codex home whose config is as codex leaves it after a session in the user's own project, with the mode a
    * file that may carry credentials has; the stub persists the next session's entry into it as codex does. */
   function trustedCodexHome(): { home: string; config: string; before: string } {
@@ -1386,8 +1470,12 @@ describe("run-review.mts", () => {
       // does, and the subdirectory itself, so a launcher that stops removing either leaves a table behind.
       const seen = cwdReport(reportFile);
       expect(seen.cwd, id).toMatch(/\/rubber-duck-[^/]+\/repo\/sub$/);
-      expect(r.stderr, id).toContain(`trust entry for ${seen.top} removed from ${config}`);
-      expect(r.stderr, id).toContain(`trust entry for ${seen.cwd} removed from ${config}`);
+      expect(r.stderr, id).toContain(
+        `warning: the trust entry codex persisted for ${seen.top} was removed from ${config}`,
+      );
+      expect(r.stderr, id).toContain(
+        `warning: the trust entry codex persisted for ${seen.cwd} was removed from ${config}`,
+      );
       expect(
         {
           text: readFileSync(config, "utf-8"),
@@ -1413,7 +1501,7 @@ describe("run-review.mts", () => {
     expect(waitForStatus(outputFile)).toBe("0");
     const copy = join(realpathSync(dirname(outputFile)), "repo");
     expect(readFileSync(join(dirname(outputFile), "review.err"), "utf-8")).toContain(
-      `trust entry for ${copy} removed from ${config}\n`,
+      `warning: the trust entry codex persisted for ${copy} was removed from ${config}\n`,
     );
     expect(readFileSync(config, "utf-8")).toBe(before);
     expect(run(["codex", "--extract", outputFile]).code).toBe(0);
@@ -1477,7 +1565,9 @@ describe("run-review.mts", () => {
       );
       expect(r.code, id).toBe(0);
       expect(cwdReport(reportFile).codexHome, id).toBe(realpathSync(dirname(config)));
-      expect(r.stderr, id).toMatch(/trust entry for \S+\/rubber-duck-[^/]+\/repo removed from /);
+      expect(r.stderr, id).toMatch(
+        /warning: the trust entry codex persisted for \S+\/rubber-duck-[^/]+\/repo was removed from /,
+      );
       expect(
         {
           text: readFileSync(config, "utf-8"),
@@ -1601,7 +1691,7 @@ describe("run-review.mts", () => {
     expect(r.code).toBe(0);
     expect(r.report().sandbox).toBe("copy");
     expect(r.stderr).toContain(
-      "codex sandbox unavailable, bwrap: Failed to make / slave: Permission denied\n",
+      "warning: codex sandbox unavailable, bwrap: Failed to make / slave: Permission denied\n",
     );
   });
 
@@ -2021,6 +2111,33 @@ describe("run-review.mts", () => {
     expect(existsSync(oldBare)).toBe(true);
   });
 
+  test.skipIf(process.getuid?.() === 0)(
+    "an empty minted prompt whose directory cannot be removed: the removal warning, then the usage block, and the run ends on next:",
+    () => {
+      // The directory once went after the read's usage block, so the notice was the run's last line.
+      const tmp = realpathSync(temp.dir("run-review-locked-tmp-"));
+      const minted = Bun.spawnSync([process.execPath, SCRIPT, "prepare", "prompt"], {
+        env: { ...inheritedEnv(), TMPDIR: tmp },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect([minted.exitCode, minted.stderr.toString()]).toEqual([0, ""]);
+      const empty = minted.stdout.toString().trimEnd();
+      writeFileSync(empty, "");
+      chmodSync(tmp, 0o500);
+      try {
+        const r = run(["codex", empty], { TMPDIR: tmp });
+        const refused = osError(() => rmSync(dirname(empty), { recursive: true, force: true }));
+        expect([r.code, r.stdout]).toEqual([2, ""]);
+        const notice = `^warning: ${escapeRegExp(dirname(empty))} was not removed, ${escapeRegExp(refused)}\\n`;
+        const usage = `usage: prompt file is empty: ${escapeRegExp(empty)}\\n(?: {2}[^\\n]+\\n)+next: rerun with --help\\n$`;
+        expect(r.stderr).toMatch(new RegExp(`${notice}${usage}`));
+      } finally {
+        chmodSync(tmp, 0o700);
+      }
+    },
+  );
+
   test("--capture without its --background launch record is refused: exit 2", () => {
     // --capture must not be a side door around the minted-prompt guard.
     const predictable = join(binDir, "capture-prompt.txt");
@@ -2071,10 +2188,11 @@ describe("run-review.mts", () => {
     expect(r.stderr).toMatch(
       /\n {2}stderr kept at ([^\n]+)\/review\.err\n {2}output kept at \1\/review\.jsonl\nnext: relaunch\n$/,
     );
-    expect(r.stderr).toContain(
-      "review stalled, no stream event for 1 s\nkilling the reviewer, pid ",
+    // The liveness line, the kill step, the exit line, then the closing block: a stall notice would read
+    // between the first two, and the kill is the only line the stall adds.
+    expect(r.stderr).toMatch(
+      /(?:^|\n)review stream alive\nkilling the reviewer, pid \d+\nreviewer killed\nbroken: review failed\n {2}stalled: no stream event for 1 s\n/,
     );
-    expect(r.stderr).toContain("\nreviewer killed\n");
     expect(r.captureKept).toBe(true);
     for (const pid of stubPids(pidFile)) expectGone(pid);
   }, 15000);

@@ -28,7 +28,7 @@ export const USAGE = [
   "        sandbox too, when codex reviewed the snapshot copy",
   "        --background: output-file: <path> and pid: <n>",
   "        prepare: the minted prompt file path",
-  "        criteria: the companion block a launch appends",
+  "        criteria: the companion block a launch appends, with its ok: block on stderr",
   "exits:  0  a verdict printed, or a background launch started",
   "        1  no usable verdict, a stall, or --wait timed out, never a clean pass",
   "        2  usage, a reviewer binary missing, or codex's sandbox unavailable outside a repository",

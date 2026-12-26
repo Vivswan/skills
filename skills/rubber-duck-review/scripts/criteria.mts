@@ -260,6 +260,12 @@ export interface Criteria {
  * monitor and --extract read it back from. */
 export type CompanionPage = Pick<Criteria, "name" | "page" | "dir" | "section">;
 
+/** What a spec selects: the pages, and why the collection is empty where no record names this skill, else null. */
+export interface Selection {
+  readonly criteria: Criteria[];
+  readonly none: string | null;
+}
+
 /** A page's frontmatter (the YAML between its opening `---` lines, null without one) and the
  * Markdown body after it, whatever the line endings. A frontmatter that never closes is refused,
  * since read as a body its metadata would declare criteria and its invocation policy would be lost. */
@@ -417,18 +423,17 @@ function checkoutCollection(): Set<string> | null {
 }
 
 /** The collection: the repository checkout's own list, else every name the installer recorded
- * under this skill's source in any record naming it, else "none", said on stderr so an empty list
- * is never silent. */
-function collectionNames(): Set<string> | "none" {
+ * under this skill's source in any record naming it, else why there is none, for the caller to say
+ * so an empty list is never silent. */
+function collectionNames(): Set<string> | { none: string } {
   const checkout = checkoutCollection();
   if (checkout !== null) return checkout;
 
   const records = installerRecords();
   if (records.length === 0) {
-    process.stderr.write(
-      `no companion criteria: no skills-lock.json from ${dirname(SKILLS_ROOT)} upward names ${basename(SKILL_DIR)}, nor ${lockfileCandidates().global}\n`,
-    );
-    return "none";
+    return {
+      none: `no skills-lock.json from ${dirname(SKILLS_ROOT)} upward names ${basename(SKILL_DIR)}, nor ${lockfileCandidates().global}`,
+    };
   }
 
   const names = new Set<string>();
@@ -443,7 +448,7 @@ function collectionNames(): Set<string> | "none" {
 
 /** An entry with no SKILL.md (a file, a dangling link, a stray directory) is no skill; any other
  * failure to read one is a broken install, since a skill silently dropped is a rule silently dropped. */
-function installedCriteria(collection: Set<string> | "none"): Criteria[] {
+function installedCriteria(collection: Set<string> | null): Criteria[] {
   const found: Criteria[] = [];
   for (const name of readdirSync(SKILLS_ROOT).sort()) {
     const pagePath = join(SKILLS_ROOT, name, "SKILL.md");
@@ -459,7 +464,7 @@ function installedCriteria(collection: Set<string> | "none"): Criteria[] {
     const section = criteriaSection(body);
     if (section === null) continue;
 
-    const ours = collection !== "none" && collection.has(name);
+    const ours = collection?.has(name) ?? false;
     found.push({
       name,
       page: realpathSync(pagePath),
@@ -490,23 +495,42 @@ function selectable(selected: Criteria[]): Criteria[] {
   return selected;
 }
 
+/** The notice a launch prints where no record names this skill: the fact, and where it looked as its detail line. */
+export function noneNotice(where: string): string {
+  return `warning: no companion criteria\n  ${where}\n`;
+}
+
+/** The default selection: this collection's declaring skills that allow model invocation, with the
+ * missing-record notice said here when a page's refusal ends the run before any caller can. */
+function defaultSelection(): Selection {
+  const collection = collectionNames();
+  const none = collection instanceof Set ? null : collection.none;
+  let selected: Criteria[];
+  try {
+    const installed = installedCriteria(collection instanceof Set ? collection : null);
+    selected = selectable(installed.filter((criteria) => criteria.ours && !criteria.userOnly));
+  } catch (error) {
+    // A page's refusal ends the run here, with no caller left to say the missing record first.
+    if (none !== null) process.stderr.write(noneNotice(none));
+    throw error;
+  }
+  return { criteria: selected, none };
+}
+
 /** The criteria a launch appends: this collection's declaring skills that allow model invocation
  * by default, the named ones (any declaring skill, user-only included) under `--criteria a,b`,
  * none under `--criteria none`. A name that declares none is refused. */
-export function selectCriteria(spec: string | null): Criteria[] {
+export function selectCriteria(spec: string | null): Selection {
   // Opting out reads no record and no page, so a broken install cannot stop a review that asked for none.
-  if (spec === "none") return [];
+  if (spec === "none") return { criteria: [], none: null };
 
   // The collection decides the default selection alone: a named selection reads no record.
-  if (spec === null) {
-    const installed = installedCriteria(collectionNames());
-    return selectable(installed.filter((criteria) => criteria.ours && !criteria.userOnly));
-  }
+  if (spec === null) return defaultSelection();
   // A stray comma names nothing: `a,` is one name, and `,` alone is none, refused before any
   // page is read.
   const chosen = spec.split(",").filter((name) => name !== "");
   if (chosen.length === 0) refuse("--criteria names no skill");
-  const installed = installedCriteria("none");
+  const installed = installedCriteria(null);
   const declaring = installed.map((criteria) => criteria.name);
   const unknown = chosen.filter((name) => !declaring.includes(name));
   if (unknown.length > 0) {
@@ -524,7 +548,10 @@ export function selectCriteria(spec: string | null): Criteria[] {
         : wrapNames("the installed skills that do:", declaring, DETAIL_WIDTH);
     refuse([...named, ...others].join("\n"));
   }
-  return selectable(installed.filter((criteria) => chosen.includes(criteria.name)));
+  return {
+    criteria: selectable(installed.filter((criteria) => chosen.includes(criteria.name))),
+    none: null,
+  };
 }
 
 /** The block a launch appends to the prompt: the pages to read, never their text, so the prompt

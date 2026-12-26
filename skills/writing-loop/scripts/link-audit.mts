@@ -53,7 +53,7 @@ const USAGE = [
   "  --help, -h         as the first argument",
   "prints: ok: <n> pages clean",
   "        a hit per line as page:line: kind: fact, then refused: <n> hits",
-  "        a concept with no term to match, as map: fact",
+  '        warning: "<concept>" in <map> has no term long enough to match, on stderr',
   "exits:  0  every page is clean",
   "        1  hits",
   "        2  usage, an unreadable page, or a map that names no owner",
@@ -1320,7 +1320,7 @@ if (import.meta.main) {
     const map = label(options.owners, options.root);
     for (const owner of owners) {
       if (owner.terms.length > 0) continue;
-      console.error(`${map}: "${owner.concept}" has no term long enough to match`);
+      console.error(`warning: "${owner.concept}" in ${map} has no term long enough to match`);
     }
 
     const pages = options.pages.map((page) => readPage(page, options.root));
