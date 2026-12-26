@@ -360,7 +360,7 @@ export const REGISTRIES: readonly RegistryEntry[] = [
   {
     kind: "registry",
     id: "github-repo",
-    label: `GitHub repository with --github-stars or more (default ${GITHUB_STARS_TAKEN_DEFAULT})`,
+    label: `GitHub repository with --github-stars or more (default: ${GITHUB_STARS_TAKEN_DEFAULT})`,
     takenControl: "linux",
     lookup: githubRepo,
     // A bar set above the control's own stars must not fail the instrument: a free cell naming
