@@ -169,6 +169,7 @@ next: land the branch first, or remove its worktree alone with --worktree
 - **Every block:**
   - A closing block is `<verdict>: <fact>`, with detail lines indented two spaces and a sub-list under a counting line two more. The verdicts are `ok`, `refused`, `broken`, and `usage`.
   - `next: <one step>` ends a block whenever the reader has a step to take, and is left out when nothing follows.
+  - A notice is `warning: <fact>`, its detail lines indented two spaces. It is printed on stderr where the run noted it and went on, never as the last line the run prints on either stream. It is never a verdict, and the closing block does not repeat it.
   - A usage error is `usage: <fact>`, its detail, the synopsis forms indented, and `next: rerun with --help` or the error's own step. It never prints the flag table.
   - `--help` is the synopsis, a flag table with a `--help, -h` row, and `prints:` and `exits:` rows. [`tests/repo/command-help.test.ts`](./tests/repo/command-help.test.ts) holds every command to the `usage:` opening, the width, those rows, nothing on stderr, and `-h` printing the same block.
 - **Output for a program:** JSON stays JSON, and the streams and exit codes are each command's own contract.

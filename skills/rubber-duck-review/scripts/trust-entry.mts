@@ -277,8 +277,9 @@ export function removeTrustEntries(
   const path = join(codexHome, "config.toml");
   const leftInPlace = (reason: unknown) => {
     const detail = reason instanceof Error ? reason.message : String(reason);
-    const entries = roots.length === 1 ? "trust entry" : "trust entries";
-    warn(`${entries} for ${roots.join(" and ")} left in place: ${detail}`);
+    const kept = roots.length === 1 ? "trust entry was" : "trust entries were";
+    warn(`warning: the ${kept} left in place for ${roots.join(" and ")}`);
+    warn(`  ${detail}`);
   };
 
   let file: string;
@@ -297,5 +298,7 @@ export function removeTrustEntries(
     return;
   }
 
-  for (const root of removed) warn(`trust entry for ${root} removed from ${path}`);
+  for (const root of removed) {
+    warn(`warning: the trust entry codex persisted for ${root} was removed from ${path}`);
+  }
 }

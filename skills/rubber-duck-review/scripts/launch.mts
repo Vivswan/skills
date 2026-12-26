@@ -569,7 +569,6 @@ function stallClock(
     if (clock !== null) clearTimeout(clock);
     clock = setTimeout(() => {
       onStall();
-      run.warn(`review stalled, no stream event for ${run.stallSeconds} s`);
       run.warn(`killing the reviewer, pid ${child.pid}`);
       killTree(child, "SIGKILL");
     }, run.stallSeconds * 1000);
@@ -789,8 +788,9 @@ function runAcpReviewer(
       return null;
     }
     copyMode = built.copyMode;
-    for (const line of launch.reason.split("\n")) warn(line);
-    warn(`reviewing a snapshot copy at ${copyMode.copy}`);
+    // The reason's first line is the fact and any line after it its detail, then the step taken.
+    warn(`warning: ${launch.reason.replaceAll("\n", "\n  ")}`);
+    warn(`  reviewing a snapshot copy at ${copyMode.copy}`);
   }
 
   const run: Run = {

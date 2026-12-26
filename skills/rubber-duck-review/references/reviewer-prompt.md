@@ -98,7 +98,7 @@ A launch through `scripts/run-review.mts` appends a `## Companion review criteri
 - **The collection is what the installer recorded:** in every record naming this skill (each `skills-lock.json` above the skills directory, and the global `.skill-lock.json`), the skills under the same source as this skill's.
   - A checkout of the repository counts what its plugin manifest lists.
   - Another collection's skill never rides in by default, even when it declares the heading.
-  - No record at all is said on stderr, never silent.
+  - No record at all is a `warning:` notice on a launch's stderr, and the `criteria` subcommand's `ok: no companion criteria` block, never silent.
 - **A dedicated tool's review:** step 3 of `SKILL.md` says to paste the block `criteria` prints into its prompt.
 - **A skill marked user-invoke-only** (`disable-model-invocation: true` in its frontmatter) is never appended by default, since automatic folding is a model invocation. It rides in only when `--criteria` names it.
 - **Specimen:** a lead's fifteen briefs pointed builders at the prompt template and never said "expand code-standards"; about thirty rounds in one day passed closure factories and paragraph comments the house rules forbid.

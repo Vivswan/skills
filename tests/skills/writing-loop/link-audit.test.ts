@@ -29,7 +29,7 @@ const HELP = [
   "  --help, -h         as the first argument",
   "prints: ok: <n> pages clean",
   "        a hit per line as page:line: kind: fact, then refused: <n> hits",
-  "        a concept with no term to match, as map: fact",
+  '        warning: "<concept>" in <map> has no term long enough to match, on stderr',
   "exits:  0  every page is clean",
   "        1  hits",
   "        2  usage, an unreadable page, or a map that names no owner",
@@ -715,7 +715,7 @@ describe("the CLI", () => {
   );
 
   test(
-    "a concept with no term long enough to match is said on stderr under the map's label, and the run goes on",
+    "a concept with no term long enough to match is a warning on stderr naming the map, and the run goes on",
     () => {
       const root = repo({
         "a.md": "# A\n\nPlain.\n",
@@ -725,7 +725,7 @@ describe("the CLI", () => {
       expect([result.status, result.stdout, result.stderr]).toEqual([
         0,
         "ok: 1 page clean\n",
-        'short.md: "d" has no term long enough to match\n',
+        'warning: "d" in short.md has no term long enough to match\n',
       ]);
     },
     CLI_TIMEOUT,

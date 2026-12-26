@@ -215,7 +215,7 @@ export function removeTree(path: string, warn: (line: string) => void): void {
     makeDirectoriesWritable(path);
     rmSync(path, { recursive: true, force: true });
   } catch (error) {
-    warn(`not removed ${path}: ${String(error)}`);
+    warn(`warning: ${path} was not removed, ${String(error)}`);
   }
 }
 

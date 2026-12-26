@@ -236,7 +236,9 @@ describe("run-review.mts companion criteria", () => {
       { name: "gamma", page: install.page("gamma") },
     ];
     expect(readFileSync(r.promptCopy, "utf-8")).toBe(withCompanion(PROMPT, declared));
-    expect(install.print().stdout).toBe(companionBlock(declared));
+    const printed = install.print();
+    expect(printed.stdout).toBe(companionBlock(declared));
+    expect(printed.stderr).toBe("ok: 2 companion pages\n");
 
     for (const name of ["delta", "epsilon"]) {
       const named = install.launch("--criteria", name);
@@ -244,7 +246,9 @@ describe("run-review.mts companion criteria", () => {
       expect(named.report().criteria).toEqual([name]);
       const one = [{ name, page: install.page(name) }];
       expect(readFileSync(named.promptCopy, "utf-8")).toBe(withCompanion(PROMPT, one));
-      expect(install.print("--criteria", name).stdout).toBe(companionBlock(one));
+      const printedOne = install.print("--criteria", name);
+      expect(printedOne.stdout).toBe(companionBlock(one));
+      expect(printedOne.stderr).toBe("ok: 1 companion page\n");
     }
 
     // eta is in the collection, and its only heading sits in a quoted example: it declares nothing.
@@ -278,16 +282,40 @@ describe("run-review.mts companion criteria", () => {
       join(strayBase, ".claude-plugin", "plugin.json"),
       JSON.stringify({ skills: ["./skills/other"] }),
     );
-    const stray = scratchInstall(strayBase, "skills", {
+    const strayInstall = scratchInstall(strayBase, "skills", {
       XDG_STATE_HOME: join(strayBase, "state"),
-    }).launch();
+    });
+    const stray = strayInstall.launch();
     expect(stray.code).toBe(0);
     expect(stray.report().criteria).toEqual([]);
     expect(readFileSync(stray.promptCopy, "utf-8")).toBe(PROMPT);
     // Beside the launch's own progress lines: the notice names where it looked.
-    expect(stray.stderr).toContain(
-      `no companion criteria: no skills-lock.json from ${strayBase} upward names rubber-duck-review, nor ${join(strayBase, "state", "skills", ".skill-lock.json")}\n`,
+    const looked = `no skills-lock.json from ${strayBase} upward names rubber-duck-review, nor ${join(strayBase, "state", "skills", ".skill-lock.json")}`;
+    expect(stray.stderr).toContain(`warning: no companion criteria\n  ${looked}\n`);
+    // The subcommand's run ends on its closing block, which carries the same reason as its detail.
+    const printed = strayInstall.print();
+    expect([printed.code, printed.stdout, printed.stderr]).toEqual([
+      0,
+      "",
+      `ok: no companion criteria\n  ${looked}\n`,
+    ]);
+    // A sibling page that fails validation ends both runs on its usage block, the missing record said first:
+    // moving the notice to the callers once lost it on this path.
+    const kappa = join(strayBase, "skills", "kappa");
+    mkdirSync(kappa);
+    writeFileSync(
+      join(kappa, "SKILL.md"),
+      "---\nname: kappa\ndisable-model-invocation: true\ndescription: |\n  ## Review Criteria\n",
     );
+    const refusal = `usage: the frontmatter of ${join(kappa, "SKILL.md")} never closes\n`;
+    for (const [id, r] of [
+      ["launch", strayInstall.launch()],
+      ["print", strayInstall.print()],
+    ] as const) {
+      expect([r.code, r.stdout], id).toEqual([2, ""]);
+      expect(r.stderr, id).toStartWith(`warning: no companion criteria\n  ${looked}\n${refusal}`);
+      expect(r.stderr, id).toEndWith("next: rerun with --help\n");
+    }
   }, 60000);
 
   test("a project install is recorded at the project's top as skills-lock.json, whatever depth the agent's directory sits at, local sources relative to it and a .git suffix kept; a copy under an agent's own directory is in the global record", () => {
@@ -401,7 +429,11 @@ describe("run-review.mts companion criteria", () => {
     expect(optedOut.report().criteria).toEqual([]);
     expect(readFileSync(optedOut.promptCopy, "utf-8")).toBe(PROMPT);
     const printedNone = install.print("--criteria", "none");
-    expect([printedNone.code, printedNone.stdout, printedNone.stderr]).toEqual([0, "", ""]);
+    expect([printedNone.code, printedNone.stdout, printedNone.stderr]).toEqual([
+      0,
+      "",
+      "ok: no companion criteria\n",
+    ]);
 
     // A record that reads, over a page whose frontmatter never closes: read as a body, its metadata would
     // declare criteria and its invocation policy would be lost.
