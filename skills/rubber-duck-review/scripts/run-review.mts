@@ -244,6 +244,7 @@ const {
   planLaunch,
   reviewPrompt,
   runReviewer,
+  stepLine,
 } = await import("./launch.mts");
 
 // The verdict report and the failure block, from a foreground run or from a recorded one.
@@ -324,7 +325,7 @@ function runForeground(
 ): ReturnType<typeof spawn> | null {
   const { tool, launch } = reviewer;
   return runReviewer(reviewer, scratch, rules, {
-    onLife: () => process.stderr.write("review stream alive\n"),
+    onLife: () => process.stderr.write(`${stepLine("stream", "alive")}\n`),
     onSpawnError: (error) => {
       // Nothing was captured; a retained empty scratch dir would be noise.
       removeTree(scratch.dir, (line) => process.stderr.write(`${line}\n`));
@@ -338,7 +339,7 @@ function runForeground(
     },
     onDone: (status) => {
       const killed = status === "signal" || STALL_STATUS.test(status);
-      process.stderr.write(killed ? "reviewer killed\n" : `reviewer exited ${status}\n`);
+      process.stderr.write(`${stepLine("reviewer", killed ? "killed" : `exited ${status}`)}\n`);
       let extraction = extractVerdict(tool, readFileSync(scratch.outFile, "utf-8"), rules.criteria);
       if (STALL_STATUS.test(status) || (status !== "0" && extraction.ok)) {
         const fact = failureReason(status, `reviewer status: ${status}`);

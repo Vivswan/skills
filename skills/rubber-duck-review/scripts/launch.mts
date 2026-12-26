@@ -246,6 +246,14 @@ const TOOL_ARGS: Record<CliTool, (prompt: string, pageDirs: string[]) => string[
   ],
 };
 
+/** The labels a step line carries: the stream's life, and the reviewer's kill and exit. */
+const STEP_LABELS = ["stream", "reviewer"] as const;
+
+/** The column a step line's fact starts in: the longest label and two spaces. */
+const LABEL_WIDTH = Math.max(...STEP_LABELS.map((label) => label.length)) + 2;
+
+type StepLabel = (typeof STEP_LABELS)[number];
+
 /** The binary a tool needs on PATH: its adapter for an ACP reviewer, itself for a CLI one. */
 function binaryOf(tool: Tool): string {
   return tool === "copilot" ? tool : ACP_REVIEWERS[tool].adapter;
@@ -259,6 +267,11 @@ export function binaryMissing(tool: Tool): string {
       ? "install the copilot CLI"
       : `npm install -g @agentclientprotocol/${binary}`;
   return `broken: reviewer binary not found, ${binary}\nnext: ${next}\n`;
+}
+
+/** A progress line, no newline: `label` padded to the fact column, then `fact`. */
+export function stepLine(label: StepLabel, fact: string): string {
+  return `${label.padEnd(LABEL_WIDTH)}${fact}`;
 }
 
 /** What the launch runs under beyond the sandbox: the stall clock, the criteria appended to the prompt, and for
@@ -569,7 +582,7 @@ function stallClock(
     if (clock !== null) clearTimeout(clock);
     clock = setTimeout(() => {
       onStall();
-      run.warn(`killing the reviewer, pid ${child.pid}`);
+      run.warn(stepLine("reviewer", `killing pid ${child.pid}`));
       killTree(child, "SIGKILL");
     }, run.stallSeconds * 1000);
   };
