@@ -146,7 +146,7 @@ Every brief includes:
 
     The brief states the rule in one line (the `/code-standards` skill's "prefer a library over hand-rolling") instead of pointing at the whole skill. A concrete instruction such as "follow the sibling script" or "fix in place" never overrides it.
 
-    The brief frames the outcome and names the library check, never the function the builder is to write. A brief that specifies behaviour at the function level ("refuse past the count-word max", "a parse-render round trip") pre-empts the search.
+    The brief frames the outcome and names the library check, never the function the builder is to write. A brief that specifies behaviour at the function level ("refuse past the count-word max", "a parse-render round trip") pre-empts the search. The same holds for a track that finds out whether or how something works, a probe track, under item 23: a brief that lists the requests to try pre-empts the exploration.
 19. **Read-back reporting: every completion signal and every status claim states what the agent READ BACK from the system after acting**, never what it intended or ran. The brief names the read-back command for each claim it asks for, and the signal quotes that command's output beside the claim.
 
     | Claim               | Read-back                                                         |
@@ -241,3 +241,7 @@ Every brief includes:
 22. **The tree rule: a brief that touches a surface the `/think-in-trees` skill's description names points at that skill.**
     - The builder holds the whole tree before placing or naming anything and shows it in the signal.
     - A lead reviewing the result runs that skill's checks on the picture.
+23. **The probe rule: a track whose task is to find out whether or how something works is a probe track, and its brief points at the `/verify-with-controls` skill's rule 7, "A briefed probe carries its controls, not its method".** The thing probed is an API, a route, a tool, a format, a capability.
+    - The brief holds the goal, the facts in hand, the success criterion with a positive and a negative control, the privacy limits, and the signal's shape, as rule 7 lists them, and leaves the method out.
+    - The brief's one exact instruction is a working request from someone else.
+    - A working request in a builder's signal gets rule 7's replay too: byte for byte, within the privacy limits, before the lead doubts the evidence.

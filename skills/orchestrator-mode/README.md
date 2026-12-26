@@ -26,7 +26,7 @@ Beyond the required `/session-events` skill, four companion skills carry rules t
 - [`/pr-and-issue-discipline`](../pr-and-issue-discipline/): the PR body format.
 - [`/pr-landing-discipline`](../pr-landing-discipline/): the landing mechanics (draft discipline, comment convergence, line accounting, who merges).
 - [`/worktree-hygiene`](../worktree-hygiene/): the worktree rules (removal safety, handovers, shared trees).
-- [`/verify-with-controls`](../verify-with-controls/): the fleet monitor's general measurement rules (the six controls a reading survives before it becomes a claim).
+- [`/verify-with-controls`](../verify-with-controls/): the controls a reading survives before it becomes a claim, for the fleet monitor's readings and for the brief of a track that finds out whether or how something works.
 
 ```bash
 npx skills add Vivswan/skills -g --skill pr-and-issue-discipline
