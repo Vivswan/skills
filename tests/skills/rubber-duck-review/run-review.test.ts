@@ -203,7 +203,7 @@ describe("run-review.mts", () => {
     expect(report.trajectory).toHaveLength(7);
     expect(readFileSync(r.promptCopy, "utf-8")).toBe(FULL_PROMPT);
     const statusLines = r.stderr.split("\n").filter(Boolean);
-    expect(statusLines).toEqual(["review stream alive", "reviewer exited 0"]);
+    expect(statusLines).toEqual(["stream    alive", "reviewer  exited 0"]);
   });
 
   test("claude: plan mode runs its reads unasked, and the trailing object of the final message is the verdict", () => {
@@ -2191,7 +2191,7 @@ describe("run-review.mts", () => {
     // The liveness line, the kill step, the exit line, then the closing block: a stall notice would read
     // between the first two, and the kill is the only line the stall adds.
     expect(r.stderr).toMatch(
-      /(?:^|\n)review stream alive\nkilling the reviewer, pid \d+\nreviewer killed\nbroken: review failed\n {2}stalled: no stream event for 1 s\n/,
+      /(?:^|\n)stream {4}alive\nreviewer {2}killing pid \d+\nreviewer {2}killed\nbroken: review failed\n {2}stalled: no stream event for 1 s\n/,
     );
     expect(r.captureKept).toBe(true);
     for (const pid of stubPids(pidFile)) expectGone(pid);
@@ -2200,7 +2200,7 @@ describe("run-review.mts", () => {
   test("an ACP adapter that exits mid-turn settles as its own exit code, not 0", () => {
     const r = run(["codex", promptFile()], { STUB_MODE: "crash" });
     expectFailure(r, { code: 1, stderr: "broken: review failed\n  error event: " });
-    expect(r.stderr).toContain("\nreviewer exited 7\n");
+    expect(r.stderr).toContain("\nreviewer  exited 7\n");
   });
 
   test("a signal forwarded to an ACP launch mid-turn kills the reviewer and records the signal, never status 0", () => {
