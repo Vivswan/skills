@@ -121,7 +121,7 @@ Harnesses that auto-clean isolation worktrees remove them when their actor compl
 
 The reference is one of two, and the flag says which:
 
-- **Landed, the default:** the mainline holds the work, by ancestry, by three-way merge, or by squash.
+- **Landed, the default:** the mainline holds the work, by ancestry, by three-way merge, by squash, or through a landed descendant that contains the branch (`--landed-via`).
 - **Pushed, `--pushed`:** `<remote>/<name>` holds the tip, fetched fresh, the remote being where `git push` sends the branch (`--remote` overrides). For a branch whose pull request still waits: the local tree and ref go, the remote ref stays.
 
 CI verdict first: the `/watch-github` skill delivers it. Then rehearse. Without `--execute` every gate runs and nothing is destroyed:
@@ -183,7 +183,26 @@ A squash or rebase merge leaves the branch's shas off the mainline, so ancestry 
 
 A later mainline commit to a line a squash-merged branch changed fails the merge too. The squash proof settles that: the branch's whole patch against its merge base is one mainline commit's patch since that base, both read by `git patch-id --stable`, and that commit's tree is the branch squashed onto its parent. It reads an exact squash only. A squash whose content was edited at merge time is another patch, or another tree, and is refused, by design. The [squash section](references/retire-branch.md#a-squash-proof-settles-a-line-the-mainline-changed-later) owns what else it cannot read.
 
-It prints which gate cleared it: `landed    by ancestry`, `landed    by three-way merge`, `landed    by squash`, or `pushed`. Why each gate exists: [the retire-branch reference](references/retire-branch.md).
+A stack of pull requests squashed into one commit leaves a lower layer off all three gates once a later layer rewrote its lines: the squash carries the whole stack's patch, and merging the layer back conflicts there. The refusal names the way through, `--landed-via <ref>`: the branch is proven through a descendant the three gates prove landed, by being contained in it.
+
+```bash
+bun "<skill-dir>/scripts/retire-branch.mts" --branch feature/low --landed-via feature/top
+```
+
+```text
+fetch     origin/main is at 4f2a9c1, the remote-tracking ref was already current
+branch    refs/heads/feature/low is at 7c1e2b4
+landed    by squash, feature/top matches 9a0d3f2 on origin/main
+landed    by descendant feature/top, feature/low is contained in 2e8b5c7
+worktree  no worktree holds refs/heads/feature/low
+delete    would delete refs/heads/feature/low at 7c1e2b4
+ok: every gate passed for feature/low, nothing was destroyed
+next: add --execute to delete refs/heads/feature/low
+```
+
+The descendant is proven by the three gates alone, never through another descendant, and the re-check before the destructive phase proves it again once the mainline moved. What the proof reads, and the stack that set it: the [descendant section](references/retire-branch.md#a-landed-descendant-settles-a-stack-squashed-as-one).
+
+It prints which gate cleared it: `landed    by ancestry`, `landed    by three-way merge`, `landed    by squash`, `landed    by descendant`, or `pushed`. Why each gate exists: [the retire-branch reference](references/retire-branch.md).
 
 ## Handing Over a Worktree
 

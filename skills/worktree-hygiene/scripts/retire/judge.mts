@@ -81,10 +81,25 @@ interface Proving {
   readonly reference: string;
 }
 
+// A descendant the gates proved landed, as --landed-via spelled it and as it resolved: a tip it
+// contains landed through it.
+export interface Via {
+  readonly given: string;
+  readonly commit: string;
+}
+
+// The descendant's own landing takes no descendant: a chain would prove a tip through a branch
+// no gate proved landed, and the refusal of the one named never asks for a further one.
+export type Descendant =
+  | { readonly kind: "named"; readonly via: Via }
+  | { readonly kind: "unnamed" }
+  | { readonly kind: "itself" };
+
 // A landed proof carries the way out of a tip the mainline does not hold: the branch's is to
 // land it, a pre-rebase tip's is to look for what the rebase dropped.
 interface Landing extends Proving {
   readonly next: string;
+  readonly descendant: Descendant;
 }
 
 // The paths git named, one per line under the line that counts them.
@@ -96,6 +111,10 @@ const HOLDS_WORK_NEXT = "clear what is listed, or keep the worktree";
 
 // The way out of a branch the mainline does not hold.
 export const UNLANDED_NEXT = "land the branch first, or remove its worktree alone with --worktree";
+
+// The way out of a named descendant the mainline does not hold.
+const viaNext = (given: string): string =>
+  `land ${given} first, or name another landed descendant with --landed-via`;
 
 // The way out of a pre-rebase tip the mainline does not hold: a command pasted from anywhere,
 // so it names the repository by its physical path, which a `..` behind a symbolic link cannot
@@ -110,6 +129,19 @@ export function originalTipNext(root: string, originalTip: string, branchTip: st
   const range = `${short(originalTip)}...${short(branchTip)}`;
   return `run git -C ${quoted} range-diff ${range}, the rebase may have dropped work`;
 }
+
+// The descendant's own landing: the three mainline gates, never another descendant.
+export function viaLanding(
+  judged: { root: string; shallow: boolean; at: RemoteBranch; reference: string },
+  via: Via,
+): Landing {
+  const { given, commit } = via;
+  const descendant: Descendant = { kind: "itself" };
+  return { ...judged, label: given, subject: commit, next: viaNext(given), descendant };
+}
+
+export const descendantOf = (via: Via | null): Descendant =>
+  via === null ? { kind: "unnamed" } : { kind: "named", via };
 
 // Named arguments: the swapped order exits 0 on exactly the unlanded work the gates protect.
 function contained(root: string, args: { subject: string; reference: string }): boolean {
@@ -231,6 +263,18 @@ function squashLines(squash: Squash, name: string): string[] {
   ];
 }
 
+// A conflict is what a squashed stack leaves on a lower layer whose lines a later layer rewrote,
+// so with no descendant named that refusal points at the flag.
+function descendantLines(descendant: Descendant, merged: MergeResult): string[] {
+  if (descendant.kind === "named") {
+    const { given, commit } = descendant.via;
+    return [`it is not contained in ${given} at ${short(commit)} either`];
+  }
+  if (descendant.kind === "unnamed" && merged.kind === "conflict")
+    return ["a landed descendant that contains it proves it with --landed-via <ref>"];
+  return [];
+}
+
 // Squash and rebase merges never put the branch's shas on the mainline, so a
 // three-way merge settles them: merging the branch into the mainline tip must give back that
 // tip's own tree, which means the branch carries nothing the mainline lacks.
@@ -239,6 +283,8 @@ function squashLines(squash: Squash, name: string): string[] {
 // A later mainline edit of the lines the branch changed fails the merge too, and the
 // squash proof settles that: the branch's patch is a mainline commit's patch, and that
 // commit's tree is the branch squashed onto its parent.
+// A stack squashed as one commit leaves a lower layer off all three once a later layer rewrote its
+// lines. The descendant proof settles that: the layer sits in a tip the gates prove landed.
 export function requireLanded(check: Landing): string {
   const { root, label, subject, at, reference } = check;
   if (contained(root, { subject, reference }))
@@ -259,8 +305,14 @@ export function requireLanded(check: Landing): string {
   const squash = squashedInto(root, { subject, reference }, notContained);
   if (squash.landed !== null)
     return `by squash, ${label} matches ${short(squash.landed)} on ${name}`;
+  const { descendant } = check;
+  if (descendant.kind === "named") {
+    const { given, commit } = descendant.via;
+    if (contained(root, { subject, reference: commit }))
+      return `by descendant ${given}, ${label} is contained in ${short(commit)}`;
+  }
   return refuse(notContained, {
-    detail: [...unmerged, ...squashLines(squash, name)],
+    detail: [...unmerged, ...squashLines(squash, name), ...descendantLines(descendant, merged)],
     next: check.next,
   });
 }
@@ -323,7 +375,7 @@ export interface Retiring {
 
 // What a proof established, re-proven before the destructive phase.
 export type Proven =
-  | { readonly kind: "landed"; readonly originalTip: string | null }
+  | { readonly kind: "landed"; readonly originalTip: string | null; readonly via: Via | null }
   | { readonly kind: "pushed" };
 
 // `at` is the remote branch the proof was judged against, `reference` its fetched tip.
@@ -380,6 +432,10 @@ export function reverify(gates: Gates): void {
     );
     return;
   }
+  const { via } = proven;
+  if (via !== null)
+    step("recheck", requireLanded(viaLanding({ root, shallow, at, reference: currentTip }, via)));
+  const descendant = descendantOf(via);
   step(
     "recheck",
     requireLanded({
@@ -390,6 +446,7 @@ export function reverify(gates: Gates): void {
       at,
       reference: currentTip,
       next: UNLANDED_NEXT,
+      descendant,
     }),
   );
   if (proven.originalTip === null) return;
@@ -403,6 +460,7 @@ export function reverify(gates: Gates): void {
       at,
       reference: currentTip,
       next: originalTipNext(root, proven.originalTip, branchTip),
+      descendant,
     }),
   );
 }

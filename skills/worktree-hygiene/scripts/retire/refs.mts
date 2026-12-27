@@ -230,11 +230,14 @@ export function fetchRemoteBranch(root: string, at: RemoteBranch, form: Proof["k
   // --refmap= : the remote's configured mapping would also write every ref it maps the
   // fetched branch to, and a mirror's refs/heads/* mapping overwrites the branch being
   // judged before its tip is read (verified: an ahead branch lost its commit, then passed).
+  // --no-write-fetch-head: the operator's own fetch may be what --landed-via or
+  // --original-tip names, as FETCH_HEAD, and this fetch would overwrite it with the mainline.
   const args = [
     "fetch",
     "--no-tags",
     "--force",
     "--refmap=",
+    "--no-write-fetch-head",
     "--end-of-options",
     at.remote,
     refspec,
