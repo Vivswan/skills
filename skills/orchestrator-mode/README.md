@@ -69,9 +69,9 @@ npx skills add Vivswan/skills -g --skill verify-with-controls
 - **[`scripts/fleet/`](./scripts/fleet)**: the fleet readings.
   - `git.mts` for the worktrees and `processes.mts` for the processes in them, shared by the daemon and `sweep.mts`.
   - `transcript-tail.mts` is the sweep's `--transcripts` sensor, and `transcripts.mts` the daemon's reducer of what each agent waits on.
-- **[`scripts/`](./scripts)**: the lead's instruments, `sweep.mts` (the one-shot worktree reading), `probe.mts`, `ledger.mts`, and `baseline.mts`.
+- **[`scripts/`](./scripts)**: the lead's instruments, `sweep.mts` (the one-shot worktree reading), `probe.mts`, `ledger.mts`, and `baseline.mts`, and the builders' `suite-lock.mts`, one lock per suite the machine cannot run twice at once.
   - Run with bun.
-  - The first three also run on Node 24.3+, but `baseline.mts` bundles its one dependency, `diff`, into the skill's `.build` folder on first run and needs bun.
+  - All but `baseline.mts` also run on Node 24.3+; it bundles its one dependency, `diff`, into the skill's `.build` folder on first run and needs bun.
 
 ## Plugin-Ready Layout
 
