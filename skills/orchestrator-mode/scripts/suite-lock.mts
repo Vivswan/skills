@@ -35,8 +35,7 @@ const PID_MAX = 2_147_483_647;
 // A lock name is one path segment, so the lock lives at <fleet-dir>/locks/<name>.
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-// A record file inside a lock directory, holder.<token>.json, the token the six random bytes
-// minted for the run that wrote it.
+// A record file in a lock directory, holder.<token>.json, the token minted for the run that wrote it.
 const RECORD = /^holder\.([0-9a-f]{12})\.json$/;
 
 // The unit the held-for line counts in.
@@ -116,9 +115,11 @@ type Read =
   | { readonly kind: "free" }
   | { readonly kind: "unreadable"; readonly reason: string };
 
+// An error's message, or the thrown value as text.
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+// An error's code, or nothing when it carries none.
 const errorCode = (error: unknown): string =>
   typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
 
