@@ -245,18 +245,12 @@ Every brief includes:
     - The brief holds the goal, the facts in hand, the success criterion with a positive and a negative control, the privacy limits, and the signal's shape, as rule 7 lists them, and leaves the method out.
     - The brief's one exact instruction is a working request from someone else.
     - A working request in a builder's signal gets rule 7's replay too: byte for byte, within the privacy limits, before the lead doubts the evidence.
-24. **The suite lock, in every brief whose hook or gate runs a suite the machine cannot run twice at once** (a Workers runtime suite in a pre-commit hook, an emulator, a port-bound service). The brief carries the two commands around the one that runs the suite, three steps of one plain command each, with the fleet directory and the builder's name:
+24. **The suite lock, in every brief whose hook or gate runs a suite the machine cannot run twice at once** (a Workers runtime suite in a pre-commit hook, an emulator, a port-bound service). The brief wraps the command that runs the suite in the lock's `run`, with the fleet directory and the builder's name, and the command's exit is the run's:
 
     ```bash
-    bun "<skill-dir>/scripts/suite-lock.mts" acquire worker-tests \
-      --dir /tmp/fleet-<sessionId> --owner builder-a
-    git -C <worktree> commit -m "<subject>"
-    bun "<skill-dir>/scripts/suite-lock.mts" release worker-tests \
-      --dir /tmp/fleet-<sessionId> --owner builder-a --token <the token acquire printed>
+    bun "<skill-dir>/scripts/suite-lock.mts" run worker-tests \
+      --dir /tmp/fleet-<sessionId> --owner builder-a \
+      -- git -C <worktree> commit -m "<subject>"
     ```
 
-    The commit runs only after an `acquire` that exited 0: a refused one names the live holder, and the builder waits in a bounded foreground call (item 3) and reruns it. One refused as `held by <owner> already` is the builder's own lock, never waited on: the builder releases it with the token `acquire` printed once its suite stopped, then reruns. One that took over a dead holder's lock says so, and the signal repeats that line.
-
-    `release` runs after the commit whatever it returned, as its own step, so the commit's exit is read on its own and never behind the release's. It names the token `acquire` printed, so a release that arrives late frees nothing newer.
-
-    The lock, the holder pid it records and when the brief passes `--pid`, and how two takers never both hold it: `references/spawn-mechanics.md`, The Suite Lock.
+    A refused run names the live holder: the builder waits in a bounded foreground call (item 3) and reruns it. One that says it took over a dead holder's lock has its signal repeat that line. The lock, the pid it records, and how two runs never both hold it: `references/spawn-mechanics.md`, The Suite Lock.

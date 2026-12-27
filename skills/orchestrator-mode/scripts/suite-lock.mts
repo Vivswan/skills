@@ -1,38 +1,35 @@
 #!/usr/bin/env bun
-// One lock per suite a machine cannot run twice at once, held for the length of the command that
-// runs it. The lock is a directory under the fleet directory with the holder's name and pid inside,
-// so a holder that died is told from a live one by its pid and taken over, never removed by hand.
+// One lock per suite a machine cannot run twice at once, held by the run that wraps the suite's
+// command for as long as it runs. The lock is a directory under the fleet directory holding one
+// record, the holder's name and pid, so a holder that died is told from a live one by its pid and
+// taken over.
 
-import { spawnSync } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
-  lstatSync,
+  closeSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, join } from "node:path";
+import { constants } from "node:os";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-// The exit of a gate that refused on the evidence.
+// The exit of a gate that refused on the evidence, before the suite ran.
 const EXIT_REFUSED = 1;
 
 // The exit of a wrong invocation.
 const EXIT_USAGE = 2;
 
-// The exit of a question never answered: a read or a write that failed, or no holder process found.
+// The exit of a question never answered: a read or a write that failed.
 const EXIT_BROKEN = 3;
-
-// A shell the command runs in ends with the command, so it is never the holder.
-const SHELLS = new Set(["sh", "bash", "rbash", "zsh", "dash", "fish", "ksh", "csh", "tcsh"]);
-
-// How far up the default holder is looked for.
-const ANCESTORS_WALKED = 32;
 
 // The largest pid kill(2) takes through the runtime.
 const PID_MAX = 2_147_483_647;
@@ -40,26 +37,23 @@ const PID_MAX = 2_147_483_647;
 // A lock name is one path segment, so the lock lives at <fleet-dir>/locks/<name>.
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-// The token minted for one acquisition, six random bytes: it names the tombstone and the release.
-const TOKEN = /^[0-9a-f]{12}$/;
-
-// The record inside a lock directory.
-const HOLDER_FILE = "holder.json";
+// A record file in a lock directory, holder.<token>.json, the token minted for its run.
+const RECORD = /^holder\.([0-9a-f]{12})\.json$/;
 
 // The unit the held-for line counts in.
 const MINUTE_MS = 60_000;
 
-// A name that changes hands between two reads is read again, this often, the pause doubling.
+// How often a take is tried: at once after moving a dead holder aside, after a pause otherwise.
 const TAKE_ATTEMPTS = 3;
 
-// The first of those pauses.
+// The first pause, doubling, while a name is changing hands between two reads.
 const RETRY_PAUSE_MS = 20;
 
-// A test seam: where a run notes each pause point and waits for the test's go file.
-const PAUSE_DIR = process.env.SUITE_LOCK_PAUSE_DIR ?? "";
+// The signals a run listens for, and ends by once the suite ended by one.
+const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
-// How long a paused run waits for the test's go file before going on.
-const PAUSE_CAP_MS = 10_000;
+// The signal a terminal delivers to its whole foreground group on Ctrl+C, the suite included.
+const TERMINAL_SIGNAL = "SIGINT";
 
 // The next step after a read or a write that failed.
 const FIX_NEXT = "fix what is named, then rerun";
@@ -71,14 +65,11 @@ const BY_HAND_NEXT = "remove it by hand once no suite runs";
 const OPTIONS = {
   dir: { type: "string" },
   owner: { type: "string" },
-  pid: { type: "string" },
-  token: { type: "string" },
 } as const;
 
-// The three forms: the head of --help, and the lines of a usage block before its next step.
+// The two forms: the head of --help, and the lines of a usage block before its next step.
 const SYNOPSIS = [
-  "suite-lock.mts acquire <name> --dir <fleet-dir> --owner <who> [--pid <pid>]",
-  "suite-lock.mts release <name> --dir <fleet-dir> --owner <who> [--token <token>]",
+  "suite-lock.mts run <name> --dir <fleet-dir> --owner <who> -- <command> [args...]",
   "suite-lock.mts status --dir <fleet-dir>",
 ];
 
@@ -86,22 +77,19 @@ const SYNOPSIS = [
 const USAGE = [
   `usage: ${SYNOPSIS[0]}`,
   ...SYNOPSIS.slice(1).map((form) => `       ${form}`),
-  "  acquire <name>     take the lock, or take over one whose holder's pid is dead",
-  "  release <name>     free the lock, the caller's own only",
+  "  run <name> -- ...  take the lock, run the command with the terminal's streams, release it",
+  "                     the lock of a holder whose pid is dead is taken over first",
   "  status             every lock under the fleet directory, with its holder's liveness",
   "  --dir <fleet-dir>  the fleet directory, the lock lives at <fleet-dir>/locks/<name>",
   "  --owner <who>      the holder's name, the builder's",
-  "  --pid <pid>        the process that lives for the whole run (default: the nearest ancestor",
-  "                     of this command outside a shell)",
-  "  --token <token>    the token acquire printed: release frees that acquisition alone, and a",
-  "                     newer lock of the same owner stays",
   "  --help, -h         this help, as the first argument",
-  "prints: one lock line per fact, then a closing block: ok, refused, broken, or usage",
-  "        acquire's ok line ends on the acquisition's token",
-  "exits:  0  acquired, released or already free, or the status read",
-  "        1  refused: a live holder, a release by another owner, or a token naming no acquisition",
+  "prints: one lock line per fact around the command's own output, then a closing block: ok,",
+  "        refused, broken, or usage",
+  "exits:  the command's own exit or signal, the lock released, or the status read, 0",
+  "        1  refused: a live holder, before the command ran",
   "        2  usage",
-  "        3  broken: no holder process found, or the fleet directory cannot be read or written",
+  "        3  broken: the fleet directory cannot be read or written, the command did not start,",
+  "           or the lock did not hold while the command ran",
 ].join("\n");
 
 interface Holder {
@@ -112,20 +100,15 @@ interface Holder {
   readonly token: string;
 }
 
-type Command =
-  | {
-      readonly kind: "acquire";
-      readonly name: string;
-      readonly owner: string;
-      readonly pid: number | null;
-    }
-  | {
-      readonly kind: "release";
-      readonly name: string;
-      readonly owner: string;
-      readonly token: string | null;
-    }
-  | { readonly kind: "status" };
+interface Run {
+  readonly kind: "run";
+  readonly name: string;
+  readonly owner: string;
+  readonly program: string;
+  readonly args: string[];
+}
+
+type Command = Run | { readonly kind: "status" };
 
 interface Options {
   readonly dir: string;
@@ -137,8 +120,26 @@ type Read =
   | { readonly kind: "free" }
   | { readonly kind: "unreadable"; readonly reason: string };
 
+// An error's message, or the thrown value as text.
+const reasonOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+// An error's code, or nothing when it carries none.
+const errorCode = (error: unknown): string =>
+  typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
+
+// Text as one transcript line: a whitespace run, line breaks included, becomes one space.
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+// A line to a stream, lost when the stream's reader is gone (EPIPE) or its terminal hung up (EIO):
+// the run's work, the lock and the command's exit, is not its transcript's.
 function emit(stream: 1 | 2, message: string): void {
-  writeFileSync(stream, `${message}\n`);
+  try {
+    writeFileSync(stream, `${message}\n`);
+  } catch (error) {
+    const code = errorCode(error);
+    if (code !== "EPIPE" && code !== "EIO") throw error;
+  }
 }
 
 function step(fact: string): void {
@@ -169,35 +170,8 @@ function broken(fact: string, detail: readonly string[], next: string): never {
   return exitWith(EXIT_BROKEN, closing("broken", fact, detail, next));
 }
 
-const reasonOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
-const errorCode = (error: unknown): string =>
-  typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
-
 function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-// The pause before the next read of a name that changed hands: 20 ms, then 40.
-function pauseBefore(attempt: number): void {
-  sleep(RETRY_PAUSE_MS * 2 ** (attempt - 1));
-}
-
-// Before a record's read, and before its rename: the run writes `<point>.paused` and waits for
-// `<point>.go`, the test's signal that it has acted in between.
-function testPause(point: "read" | "rename"): void {
-  if (PAUSE_DIR === "") return;
-  writeFileSync(join(PAUSE_DIR, `${point}.paused`), "");
-  const go = join(PAUSE_DIR, `${point}.go`);
-  for (let waited = 0; waited < PAUSE_CAP_MS; waited += RETRY_PAUSE_MS) {
-    try {
-      statSync(go);
-      return;
-    } catch {
-      sleep(RETRY_PAUSE_MS);
-    }
-  }
 }
 
 // Strict: an unknown option and a missing value are parseArgs's own usage errors.
@@ -213,55 +187,41 @@ function parsed(argv: string[]) {
 
 type Values = ReturnType<typeof parsed>["values"];
 
-// Decimal digits only: Number() would read a hex, an exponent, or padding as a pid.
-function parsePid(given: string | undefined): number | null {
-  if (given === undefined) return null;
-  const pid = /^[1-9][0-9]*$/.test(given) ? Number(given) : Number.NaN;
-  if (!(pid <= PID_MAX)) usage(`--pid ${given} is not a process id`);
-  return pid;
-}
-
-function statusCommand(name: string | undefined, values: Values): Command {
+function statusCommand(name: string | undefined, values: Values, command: string[]): Command {
   if (name !== undefined) usage(`unexpected argument: ${name}`);
-  if (values.owner !== undefined) usage("--owner applies to acquire and release only");
-  if (values.pid !== undefined) usage("--pid applies to acquire only");
-  if (values.token !== undefined) usage("--token applies to release only");
+  if (values.owner !== undefined) usage("--owner applies to run only");
+  if (command.length > 0) usage("status runs no command");
   return { kind: "status" };
 }
 
-function parseToken(given: string | undefined): string | null {
-  if (given === undefined) return null;
-  if (!TOKEN.test(given)) usage(`--token ${given} is not a token acquire printed`);
-  return given;
-}
-
-function parseCommand(kind: string | undefined, name: string | undefined, values: Values): Command {
+function parseCommand(positionals: string[], values: Values, command: string[]): Command {
+  const [kind, name, ...rest] = positionals;
   if (kind === undefined) usage("a command is required");
-  if (kind === "status") return statusCommand(name, values);
-  if (kind !== "acquire" && kind !== "release") usage(`unknown command: ${kind}`);
-  if (name === undefined) usage(`${kind} needs a lock name`);
+  if (rest.length > 0) usage(`unexpected argument: ${rest[0]}`);
+  if (kind === "status") return statusCommand(name, values, command);
+  if (kind !== "run") usage(`unknown command: ${kind}`);
+  if (name === undefined) usage("run needs a lock name");
   if (!NAME.test(name))
     usage(`${name} is not a lock name`, "use letters, digits, dots, dashes, and underscores");
   if (values.owner === undefined || values.owner === "") usage("--owner <who> is required");
-  const owner = values.owner;
-  if (kind === "acquire") {
-    if (values.token !== undefined) usage("--token applies to release only");
-    return { kind, name, owner, pid: parsePid(values.pid) };
-  }
-  if (values.pid !== undefined) usage("--pid applies to acquire only");
-  return { kind, name, owner, token: parseToken(values.token) };
+  const [program, ...args] = command;
+  if (program === undefined) usage("run needs the command after --");
+  if (oneLine(program) === "") usage("the command after -- names no program");
+  return { kind, name, owner: values.owner, program, args };
 }
 
+// Everything after the first `--` is the command, untouched by the option parser.
 function parseOptions(argv: string[]): Options {
   if (argv[0] === "--help" || argv[0] === "-h") {
     emit(1, USAGE);
     process.exit(0);
   }
-  const { values, positionals } = parsed(argv);
-  const [kind, name, ...rest] = positionals;
-  if (rest.length > 0) usage(`unexpected argument: ${rest[0]}`);
+  const dashes = argv.indexOf("--");
+  const own = dashes === -1 ? argv : argv.slice(0, dashes);
+  const command = dashes === -1 ? [] : argv.slice(dashes + 1);
+  const { values, positionals } = parsed(own);
   if (values.dir === undefined || values.dir === "") usage("--dir <fleet-dir> is required");
-  return { dir: values.dir, command: parseCommand(kind, name, values) };
+  return { dir: values.dir, command: parseCommand(positionals, values, command) };
 }
 
 // Alive, as `kill -0` answers: a process this user may not signal is alive all the same.
@@ -277,101 +237,65 @@ function isLive(pid: number): boolean {
   }
 }
 
-// Two -o flags: POSIX reads one `ppid=,comm=` as a single column with a header of `,comm=`.
-function processRow(pid: number): { ppid: number; command: string } | null {
-  const args = ["-o", "ppid=", "-o", "comm=", "-p", String(pid)];
-  const run = spawnSync("ps", args, { encoding: "utf8" });
-  if (run.status !== 0) return null;
-  const [first = "", ...rest] = run.stdout.trim().split(/\s+/);
-  const ppid = Number(first);
-  if (!Number.isInteger(ppid) || rest.length === 0) return null;
-  // A login shell reports itself with a leading dash.
-  return { ppid, command: basename(rest.join(" ")).replace(/^-/, "") };
-}
-
-// The holder: the pid given, or the nearest ancestor outside a shell, which may be the agent
-// itself or a wrapper that ends with the command, the page saying which needs --pid.
-function holderProcess(given: number | null): { pid: number; command: string } {
-  if (given !== null) {
-    if (!isLive(given)) usage(`--pid ${given} names no live process`);
-    return { pid: given, command: processRow(given)?.command ?? "unknown" };
-  }
-  let pid = process.ppid;
-  for (let walked = 0; walked < ANCESTORS_WALKED; walked += 1) {
-    const row = processRow(pid);
-    if (row === null) break;
-    if (!SHELLS.has(row.command)) return { pid, command: row.command };
-    if (row.ppid <= 1) break;
-    pid = row.ppid;
-  }
-  return broken(
-    "no process outside a shell stands above this command",
-    ["the lock would read stale the moment this command's shell ends"],
-    "pass --pid <pid> of the process that lives for the whole run",
-  );
-}
-
 function locksDir(dir: string): string {
   return join(dir, "locks");
 }
 
-// Where a record's directory goes when it leaves the lock's name, by take-over or by release:
-// one tombstone per record, named by the token minted for it, never removed, so a mover that read
-// the record late finds the tombstone standing and its rename fails instead of moving the
-// record's successor.
-function tombstoneOf(locks: string, name: string, token: string): string {
-  return join(locks, `.${name}.gone-${token}`);
+// The record's file, by its run's token, so a run unlinks its own record alone, never a
+// successor's, at a take-over or at its run's end.
+function recordFile(token: string): string {
+  return `holder.${token}.json`;
 }
 
 // The record, or why the text is none: a pid outside kill(2)'s range is never signalled, since 0
 // and a negative one name process groups.
-function parseHolder(text: string): Holder | string {
+function parseHolder(text: string, token: string): Holder | string {
   const record = JSON.parse(text) as Partial<Holder> | null;
-  if (record === null || typeof record !== "object") return `${HOLDER_FILE} is not a record`;
-  const { owner, pid, command, at, token } = record;
+  if (record === null || typeof record !== "object") return "the record is not an object";
+  const { owner, pid, command, at } = record;
   if (typeof owner !== "string" || typeof command !== "string" || typeof at !== "string")
-    return `${HOLDER_FILE} lacks owner, command, or at`;
-  if (owner === "" || command === "") return `${HOLDER_FILE} names no owner or no command`;
-  if (!Number.isFinite(Date.parse(at))) return `${HOLDER_FILE} carries no time in at`;
-  if (typeof token !== "string" || !TOKEN.test(token))
-    return `${HOLDER_FILE} lacks the record's token`;
+    return "the record lacks owner, command, or at";
+  if (owner === "" || command === "") return "the record names no owner or no command";
+  if (!Number.isFinite(Date.parse(at))) return "the record carries no time in at";
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0 || pid > PID_MAX)
-    return `${HOLDER_FILE} names pid ${String(pid)}, which is no process id`;
+    return `the record names pid ${String(pid)}, which is no process id`;
   return { owner, pid, command, at, token };
 }
 
-// No record at the name: free when nothing stands there, or an empty directory, which the take's
-// rename replaces; unreadable when a directory holds anything else, when a file stands there, or
-// when the path cannot be read (EACCES, ELOOP), none of which is an absence.
-function readRecordless(lockDir: string): Read {
+// Held, with the holder's liveness, when one record file stands in the lock's directory. Free when
+// nothing stands at the name, or an empty directory, which the take's rename replaces. Unreadable
+// when the directory holds anything else, when a file stands there, or when the path cannot be read
+// (EACCES, ELOOP), none of which is an absence.
+function readHolder(lockDir: string): Read {
+  let entries: string[];
   try {
-    const entries = readdirSync(lockDir);
-    if (entries.length === 0) return { kind: "free" };
-    return { kind: "unreadable", reason: `no ${HOLDER_FILE}` };
+    entries = readdirSync(lockDir);
   } catch (error) {
     if (errorCode(error) === "ENOENT") return { kind: "free" };
     return { kind: "unreadable", reason: reasonOf(error) };
   }
-}
-
-// Held, with the holder's liveness, when a record this command wrote stands at the name; else
-// what readRecordless makes of the path.
-function readHolder(lockDir: string): Read {
-  let text: string;
-  try {
-    text = readFileSync(join(lockDir, HOLDER_FILE), "utf8");
-  } catch (error) {
-    if (errorCode(error) !== "ENOENT") return { kind: "unreadable", reason: reasonOf(error) };
-    return readRecordless(lockDir);
-  }
+  if (entries.length === 0) return { kind: "free" };
+  const [only, ...more] = entries;
+  const token = more.length === 0 && only !== undefined ? RECORD.exec(only)?.[1] : undefined;
+  if (token === undefined)
+    return { kind: "unreadable", reason: `no record file alone, holds ${entries.join(" ")}` };
   let holder: Holder | string;
   try {
-    holder = parseHolder(text);
+    holder = parseHolder(readFileSync(join(lockDir, recordFile(token)), "utf8"), token);
   } catch (error) {
-    return { kind: "unreadable", reason: `${HOLDER_FILE} is not JSON, ${reasonOf(error)}` };
+    return { kind: "unreadable", reason: `the record cannot be read, ${reasonOf(error)}` };
   }
   if (typeof holder === "string") return { kind: "unreadable", reason: holder };
   return { kind: "held", holder, live: isLive(holder.pid) };
+}
+
+// The record read, and read once more after a pause when a directory stands with no record:
+// a name changing hands between the two reads looks like that for a moment.
+function readSettled(lockDir: string): Read {
+  const first = readHolder(lockDir);
+  if (first.kind !== "unreadable") return first;
+  sleep(RETRY_PAUSE_MS);
+  return readHolder(lockDir);
 }
 
 function heldFor(holder: Holder): string {
@@ -383,7 +307,7 @@ function heldFor(holder: Holder): string {
 function heldLine(name: string, holder: Holder, live: boolean): string {
   const { owner, pid, command } = holder;
   const state = live ? "live" : "dead";
-  return `${name} held by ${owner} ${heldFor(holder)}, pid ${pid} ${command} is ${state}`;
+  return `${name} held by ${owner} ${heldFor(holder)}, pid ${pid} is ${state}, running ${command}`;
 }
 
 // The staged record's directory, removed when this process ends unless it became the lock.
@@ -398,7 +322,8 @@ function stageHolder(locks: string, name: string, holder: Holder): string {
   try {
     mkdirSync(locks, { recursive: true });
     staged = mkdtempSync(join(locks, `.${name}.`));
-    writeFileSync(join(staged, HOLDER_FILE), `${JSON.stringify(holder, null, 2)}\n`);
+    const { token, ...record } = holder;
+    writeFileSync(join(staged, recordFile(token)), `${JSON.stringify(record, null, 2)}\n`);
     return staged;
   } catch (error) {
     return broken(`${locks} cannot be written`, [reasonOf(error)], FIX_NEXT);
@@ -406,9 +331,9 @@ function stageHolder(locks: string, name: string, holder: Holder): string {
 }
 
 // One rename onto the lock's name: taken, or what stands there, which the rename failed against.
-function tryTake(staged: string, lockDir: string): "taken" | Read {
+function tryTake(stagedDir: string, lockDir: string): "taken" | Read {
   try {
-    renameSync(staged, lockDir);
+    renameSync(stagedDir, lockDir);
     return "taken";
   } catch (error) {
     const code = errorCode(error);
@@ -417,149 +342,153 @@ function tryTake(staged: string, lockDir: string): "taken" | Read {
   }
 }
 
-// Moves the directory at the lock's name to the record's tombstone: true when this run moved it,
-// false when the record had left the name already, by another mover or a release.
-function retire(locks: string, name: string, lockDir: string, holder: Holder): boolean {
+// Unlinks the record file of the given token, the one file a run may remove: true, or false when
+// it had gone already, by another mover or at its run's end.
+function removeRecord(lockDir: string, token: string): boolean {
   try {
-    renameSync(lockDir, tombstoneOf(locks, name, holder.token));
+    unlinkSync(join(lockDir, recordFile(token)));
     return true;
   } catch (error) {
-    const code = errorCode(error);
-    if (code === "ENOENT" || code === "ENOTEMPTY" || code === "EEXIST") return false;
-    return broken(`${lockDir} cannot be moved aside`, [reasonOf(error)], FIX_NEXT);
+    if (errorCode(error) === "ENOENT") return false;
+    return broken(`the record at ${lockDir} cannot be removed`, [reasonOf(error)], FIX_NEXT);
   }
 }
 
-// What a failed take met: a live holder refuses the run, the acquirer's own with its way out, and
-// a dead one is retired to its tombstone, said at the rename, since the name may still go to
-// another taker before this run's.
-function contest(locks: string, name: string, lockDir: string, read: Read, owner: string): boolean {
-  if (read.kind !== "held") return false;
+// What a failed take met: a live holder refuses the run, and a dead one's record is removed, its
+// owner returned when this run's unlink was the one that removed it, for the take-over line of the
+// take that follows at once. Another taker may still get the name first.
+function contest(lockDir: string, name: string, read: Read, owner: string): string | null {
+  if (read.kind !== "held") return null;
   step(heldLine(name, read.holder, read.live));
   if (read.live && read.holder.owner === owner)
-    refuse(
-      `${name} is held by ${owner} already`,
-      "release it with its token once its suite stopped, then rerun",
-    );
+    refuse(`${name} is held by ${owner} already`, "wait for that run to end, then rerun");
   if (read.live) refuse(`${name} is held by ${read.holder.owner}`, "wait, then rerun");
-  testPause("rename");
-  if (!retire(locks, name, lockDir, read.holder)) return false;
-  step(`${name} taken over from ${read.holder.owner}`);
-  return true;
+  return removeRecord(lockDir, read.holder.token) ? read.holder.owner : null;
 }
 
-function acquire(dir: string, name: string, owner: string, given: number | null): void {
+// The lock, taken for this run: the record names this process, alive exactly as long as the run.
+function acquire(dir: string, name: string, owner: string, command: string): Holder {
   const locks = locksDir(dir);
   const lockDir = join(locks, name);
-  const process_ = holderProcess(given);
   const token = randomBytes(6).toString("hex");
-  const holder: Holder = { owner, ...process_, at: new Date().toISOString(), token };
+  const at = new Date().toISOString();
+  const holder: Holder = { owner, pid: process.pid, command, at, token };
   const stagedDir = stageHolder(locks, name, holder);
-  let retired = false;
+  let takenOverFrom: string | null = null;
   let unreadable: string | null = null;
+  let pause = RETRY_PAUSE_MS;
   for (let attempt = 0; attempt < TAKE_ATTEMPTS; attempt += 1) {
-    if (attempt > 0) pauseBefore(attempt);
     const result = tryTake(stagedDir, lockDir);
     if (result === "taken") {
       staged = null;
-      if (!retired) step(`${name} is free`);
-      const { pid, command } = holder;
-      const fact = `${name} acquired by ${owner}, pid ${pid} ${command} holds it, token ${token}`;
-      emit(1, closing("ok", fact, []));
-      return;
+      step(takenOverFrom === null ? `${name} is free` : `${name} taken over from ${takenOverFrom}`);
+      return holder;
     }
     unreadable = result.kind === "unreadable" ? result.reason : null;
-    retired = contest(locks, name, lockDir, result, owner) || retired;
+    const movedAside = contest(lockDir, name, result, owner);
+    if (movedAside !== null) takenOverFrom = movedAside;
+    if (result.kind !== "held" && attempt + 1 < TAKE_ATTEMPTS) {
+      sleep(pause);
+      pause *= 2;
+    }
   }
   if (unreadable !== null)
     broken(`${lockDir} stands with no readable holder`, [unreadable], BY_HAND_NEXT);
-  refuse(`${name} changed hands ${TAKE_ATTEMPTS} times while this run tried`, "rerun");
+  return refuse(`${name} changed hands ${TAKE_ATTEMPTS} times while this run tried`, "rerun");
 }
 
-// The record read, and read once more after a pause when a directory stands with no record:
-// a name changing hands between the two reads looks like that for a moment.
-function readSettled(lockDir: string): Read {
-  const first = readHolder(lockDir);
-  if (first.kind !== "unreadable") return first;
-  sleep(RETRY_PAUSE_MS);
-  return readHolder(lockDir);
+// The lock, released by the unlink of this run's record alone: true, or false for a record already
+// gone, by a take-over of a holder judged dead or a removal by hand.
+function release(dir: string, name: string, holder: Holder): boolean {
+  return removeRecord(join(locksDir(dir), name), holder.token);
 }
 
-// Whether the acquisition with this token has left the lock's name: its tombstone stands.
-function tombstoneStands(locks: string, name: string, token: string): boolean {
-  const tombstone = tombstoneOf(locks, name, token);
-  try {
-    lstatSync(tombstone);
-    return true;
-  } catch (error) {
-    const code = errorCode(error);
-    if (code === "ENOENT" || code === "ENOTDIR") return false;
-    return broken(`${tombstone} cannot be read`, [reasonOf(error)], FIX_NEXT);
-  }
-}
-
-function releasedAlready(name: string): never {
-  emit(1, closing("ok", `${name} was released already`, []));
-  return process.exit(0);
-}
-
-// The record a release read left the name before its rename: a take-over of a dead holder, or a
-// release that arrived twice. What holds the name now is said, and the record is gone either way.
-function reportGone(name: string, lockDir: string): never {
-  const now = readSettled(lockDir);
-  if (now.kind === "held") step(heldLine(name, now.holder, now.live));
-  return releasedAlready(name);
-}
-
-// A refusal of a token-bearing release, unless the acquisition it names went to its tombstone
-// since the last look: a take-over between two reads moves the record, and the token still says
-// which acquisition the release meant.
-function refuseUnlessGone(gone: () => boolean, name: string, fact: string, next: string): never {
-  if (gone()) return releasedAlready(name);
-  return refuse(fact, next);
-}
-
-function release(dir: string, name: string, owner: string, token: string | null): void {
-  const locks = locksDir(dir);
-  const lockDir = join(locks, name);
-  const gone = (): boolean => token !== null && tombstoneStands(locks, name, token);
-  const unknown = `${name} holds no acquisition with token ${token}`;
-  const unknownNext = "pass the token acquire printed, or none for the owner's current lock";
-  // The acquisition named by its token is gone once its tombstone stands, whoever holds the name
-  // now, so a release that arrives twice is ok after another owner acquired.
-  if (gone()) releasedAlready(name);
-  testPause("read");
-  const read = readSettled(lockDir);
-  if (read.kind === "free") {
-    if (token === null) {
-      emit(1, closing("ok", `${name} was not held`, []));
-      return;
-    }
-    refuseUnlessGone(gone, name, unknown, unknownNext);
-  }
-  if (read.kind === "unreadable") {
-    if (gone()) releasedAlready(name);
-    broken(`${lockDir} stands with no readable holder`, [read.reason], BY_HAND_NEXT);
-  }
-  step(heldLine(name, read.holder, read.live));
-  const { owner: holder } = read.holder;
-  if (holder !== owner)
-    refuseUnlessGone(
-      gone,
-      name,
-      `${name} is held by ${holder}, not ${owner}`,
-      `leave it to ${holder}, or acquire it once ${holder} is dead`,
-    );
-  if (token !== null && token !== read.holder.token)
-    refuseUnlessGone(gone, name, unknown, unknownNext);
-  testPause("rename");
-  // The rename moves the record read and nothing newer: one taken over since has its tombstone
-  // standing, and whatever holds the name now, the same owner's next lock included, stays.
-  if (retire(locks, name, lockDir, read.holder)) {
-    emit(1, closing("ok", `${name} released by ${owner}`, []));
+// The closing block of a run that held the lock to its end: released, or gone meanwhile, which is
+// broken whatever the command's exit, since the lock did not hold for the suite.
+function closeRun(dir: string, name: string, holder: Holder): void {
+  if (release(dir, name, holder)) {
+    emit(1, closing("ok", `${name} released by ${holder.owner}`, []));
     return;
   }
-  reportGone(name, lockDir);
+  const lockDir = join(locksDir(dir), name);
+  broken(
+    `${name} did not hold for ${holder.owner}'s run`,
+    [`the record this run wrote no longer stands at ${lockDir}, taken over or removed by hand`],
+    "rerun once status shows it free",
+  );
+}
+
+// This process ends by the command's signal: one listened for re-raised, now that the listening is
+// off, so the sender sees the signal it sent; any other by the shell's exit for a signal, 128 and
+// its number, since a re-raised SIGPIPE is ignored and a re-raised crash signal trips the runtime's
+// own crash report.
+function endBySignal(signal: NodeJS.Signals): never {
+  if ((SIGNALS as readonly string[]).includes(signal)) process.kill(process.pid, signal);
+  process.exit(128 + constants.signals[signal]);
+}
+
+// Whether this process has a controlling terminal: /dev/tty opens only then (ENXIO otherwise).
+function hasTerminal(): boolean {
+  try {
+    closeSync(openSync("/dev/tty", "r"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// The command runs on this process's streams, a signal to this process goes on to it, and this
+// process ends as the command did. A listener is on from before the take until the record is
+// released, since a signal arriving while this process listens for none ends it by the default
+// action, the lock held. The take and the runs line are one synchronous stretch, so a signal
+// during them is noted and served once the loop turns, before the command starts.
+async function runLocked(dir: string, run: Run): Promise<void> {
+  const { name, owner, program, args } = run;
+  // A terminal delivers Ctrl+C's SIGINT to the foreground group the command shares with this
+  // process, so a forwarded copy would reach it twice, which turns a test runner's graceful stop
+  // into a forced one. Without a terminal the signal reached this process alone. SIGHUP goes on
+  // all the same: a hangup reaches the session leader alone when this process is it.
+  const terminal = hasTerminal();
+  // The command as one line, for its record and the runs line. It runs as given.
+  const commandLine = oneLine([program, ...args].join(" "));
+  const noted: { signal: NodeJS.Signals | null } = { signal: null };
+  const note = (signal: NodeJS.Signals): void => {
+    noted.signal = signal;
+  };
+  for (const signal of SIGNALS) process.on(signal, note);
+  const holder = acquire(dir, name, owner, commandLine);
+  step(`${name} runs ${commandLine}`);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  if (noted.signal !== null) {
+    step(`the run ended by ${noted.signal} before the command started`);
+    closeRun(dir, name, holder);
+    for (const signal of SIGNALS) process.off(signal, note);
+    endBySignal(noted.signal);
+  }
+  const failedToStart = (error: unknown): never => {
+    if (release(dir, name, holder)) step(`${name} released`);
+    else emit(2, `warning: ${name}'s record was gone before this run released it`);
+    return broken(`${oneLine(program)} did not start`, [oneLine(reasonOf(error))], FIX_NEXT);
+  };
+  let child: ChildProcess;
+  try {
+    child = spawn(program, args, { stdio: "inherit" });
+  } catch (error) {
+    return failedToStart(error);
+  }
+  const forward = (signal: NodeJS.Signals): void => {
+    if (!terminal || signal !== TERMINAL_SIGNAL) child.kill(signal);
+  };
+  for (const signal of SIGNALS) process.on(signal, forward);
+  for (const signal of SIGNALS) process.off(signal, note);
+  child.on("error", failedToStart);
+  child.on("exit", (status, signal) => {
+    step(signal === null ? `the command exited ${status ?? 1}` : `the command ended by ${signal}`);
+    closeRun(dir, name, holder);
+    for (const each of SIGNALS) process.off(each, forward);
+    if (signal !== null) endBySignal(signal);
+    process.exit(status ?? 1);
+  });
 }
 
 function lockNames(locks: string): string[] {
@@ -587,11 +516,11 @@ function status(dir: string): void {
   emit(1, closing("ok", listed === 0 ? `no locks under ${locks}` : `${count} under ${locks}`, []));
 }
 
-function main(argv: string[]): void {
-  const { dir, command } = parseOptions(argv);
-  if (command.kind === "acquire") acquire(dir, command.name, command.owner, command.pid);
-  else if (command.kind === "release") release(dir, command.name, command.owner, command.token);
-  else status(dir);
+async function main(argv: string[]): Promise<void> {
+  const options = parseOptions(argv);
+  const { command } = options;
+  if (command.kind === "run") await runLocked(options.dir, command);
+  else status(options.dir);
 }
 
-main(process.argv.slice(2));
+await main(process.argv.slice(2));
