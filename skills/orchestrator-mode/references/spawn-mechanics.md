@@ -1,6 +1,6 @@
 # Spawn Mechanics
 
-This page owns the rules behind the checklist's items and a worked brief: the stop-and-wait ban and the harness traps, report-first for watchers and reviewers, test fixtures that touch git, territory binding children, the final signal's inbox reconciliation, idempotent directives and steps, the TODO ban, and the example brief. The template and the checklist are `references/spawn-briefs.md`'s.
+This page owns the rules behind the checklist's items and a worked brief: the stop-and-wait ban and the harness traps, report-first for watchers and reviewers, test fixtures that touch git, territory binding children, the final signal's inbox reconciliation, idempotent directives and steps, the TODO ban, the suite lock, and the example brief. The template and the checklist are `references/spawn-briefs.md`'s.
 
 ## The Stop-and-Wait Ban
 
@@ -93,6 +93,53 @@ Production shape: two stacked builders each bumped the same manifest version by 
 ## The TODO Ban
 
 Builders may never leave TODO or FIXME markers. The work either happens in the same change or is surfaced as an escalation in the completion signal, for the lead to queue or put before the user. A TODO found in a diff at review time is a review finding.
+
+## The Suite Lock
+
+Fleet builders on one machine shared a test suite that cannot run twice at once, a Workers runtime suite in a pre-commit hook. Their briefs improvised a lock, `mkdir <dir>/worker-tests.lock` with an `owner` file and an `rmdir` by the owner. A builder that died mid-run left it held until a person removed it, and a stale lock could not be told from a live one.
+
+`scripts/suite-lock.mts` owns the convention. The lock is a directory, `<fleet-dir>/locks/<name>`, whose record names the holder and the pid of a process that lives for the whole run.
+
+- **`acquire <name> --dir <fleet-dir> --owner <who>`:** takes a free lock.
+  - A lock whose holder's pid is live is refused with the holder named.
+  - One whose holder's pid is dead, as `kill -0` answers, is taken over, and the run says `taken over from <owner>`.
+  - A live lock of the acquirer's own name is `held by <owner> already`, with the way out: release it with its token once its suite stopped, then rerun.
+- **The holder's pid** defaults to the nearest ancestor of the command outside a shell.
+  - A harness runs each command in a shell of its own, which ends with the command, so a pid read from that shell would be dead by the next check.
+  - In Claude Code, where a command's shell is a child of the session process (as measured in this harness), that ancestor is the session itself, which in-process subagent builders share: their locks read live while the lead lives, and the lead releases one a dead builder left, in that builder's name.
+  - Under a per-command wrapper (a `timeout`, a sandbox helper) the walk stops at the wrapper, which ends with the command too, so the brief passes `--pid <pid>` of a process that lives for the whole run.
+- **`release <name> --dir <fleet-dir> --owner <who> --token <token>`:** frees the acquisition whose token `acquire` printed, and refuses another owner's lock.
+  - With the token, the acquisition is `was released already` once its tombstone stands, whoever holds the name now and however late the step arrives (Directives and Steps Are Idempotent, above); a token that names no acquisition of the lock is refused.
+  - Without `--token`, the owner's current lock goes, and a lock nobody holds is `was not held`: the lead's form for a lock a dead builder left, in that builder's name.
+  - A release frees the record it read and nothing newer: one whose record left the name meanwhile says `was released already`.
+- **`status --dir <fleet-dir>`:** every lock, its holder, for how long, and whether the pid is live.
+
+How two takers never both hold it:
+
+- **One rename takes the lock,** moving a staged directory with the record already inside onto the lock's name, which fails while another record's directory stands there.
+- **A record leaves the name by one rename too,** at a take-over or a release, to a tombstone named by the token minted for that record. The tombstone stays, so a mover that read the record late finds it standing, and its rename fails instead of moving the record's successor aside.
+- **One tombstone per lock cycle** therefore sits under `<fleet-dir>/locks/`, a hidden directory of a few bytes, and goes with the session's fleet directory.
+
+```text
+$ bun "<skill-dir>/scripts/suite-lock.mts" acquire worker-tests \
+    --dir /tmp/fleet-<sessionId> --owner builder-b
+lock      worker-tests held by builder-a for less than a minute, pid 432817 sleep is dead
+lock      worker-tests taken over from builder-a
+ok: worker-tests acquired by builder-b, pid 3960860 claude holds it, token 17d98dcafee6
+
+$ bun "<skill-dir>/scripts/suite-lock.mts" acquire worker-tests \
+    --dir /tmp/fleet-<sessionId> --owner builder-c
+lock      worker-tests held by builder-b for less than a minute, pid 3960860 claude is live
+refused: worker-tests is held by builder-b
+next: wait, then rerun
+
+$ bun "<skill-dir>/scripts/suite-lock.mts" release worker-tests \
+    --dir /tmp/fleet-<sessionId> --owner builder-b --token 17d98dcafee6
+lock      worker-tests held by builder-b for less than a minute, pid 3960860 claude is live
+ok: worker-tests released by builder-b
+```
+
+The fleet directory is the session's, `/tmp/fleet-<sessionId>`, beside the ledger and the needle file, so one fleet's builders meet at one place. Two leads whose fleets share a machine's suite pass the same directory, with owner names unique across both fleets. `bun "<skill-dir>/scripts/suite-lock.mts" --help` lists the commands and exit codes.
 
 ## Example Brief
 
