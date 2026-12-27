@@ -341,6 +341,8 @@ export const notContained = (label = "topic", subject = "<sha2>", reference = "<
   `${label} at ${subject} is not contained in the mainline tip ${reference}`;
 export const noSquash = (base = "<sha3>"): string =>
   `its patch matches no commit on origin/main since the merge base ${base}`;
+export const LANDED_VIA_HINT =
+  "a landed descendant that contains it proves it with --landed-via <ref>";
 
 /**
  * The placeholders of an unlanded refusal, each defaulting to the plain unlanded branch's.
@@ -354,7 +356,7 @@ export interface Unlanded {
   readonly base?: string;
 }
 
-const unlanded = (what: string, paths: string, at: Unlanded): string => {
+const unlanded = (what: string, paths: string, at: Unlanded, after: string[] = []): string => {
   const { label = "topic", subject = "<sha2>", reference = "<sha1>", next = UNLANDED_NEXT } = at;
   const list = paths.split(", ");
   return block(
@@ -364,6 +366,7 @@ const unlanded = (what: string, paths: string, at: Unlanded): string => {
       `merging it there ${what} ${count(list.length, "path")}`,
       ...list.map((p) => `  ${p}`),
       noSquash(at.base),
+      ...after,
     ],
     next,
   );
@@ -371,7 +374,7 @@ const unlanded = (what: string, paths: string, at: Unlanded): string => {
 export const differs = (paths: string, at: Unlanded = {}): string =>
   unlanded("would still change", paths, at);
 export const conflicts = (paths: string, at: Unlanded = {}): string =>
-  unlanded("conflicts on", paths, at);
+  unlanded("conflicts on", paths, at, [LANDED_VIA_HINT]);
 export const mergeCouldNotRun = `broken: ${notContained()}\n  the merge check could not run\n  git merge-tree --write-tree <sha1> <sha2>`;
 export const PRUNE_LINES = [
   "a missing worktree is pruned, not removed",

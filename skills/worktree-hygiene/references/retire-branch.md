@@ -12,7 +12,7 @@ Exit 3 (broken measurement) is kept apart from exit 1 (refused). A refusal for t
 
 A remote-tracking ref is a cache. After a non-fast-forward rewrite, `origin/main` can still contain the branch, and ancestry says "contained" about a history the mainline no longer holds. Whether a fetch updates it at all depends on the remote's refspec.
 
-`FETCH_HEAD` is one slot every fetch in a shared worktree rewrites.
+`FETCH_HEAD` is one slot every fetch in a shared worktree rewrites. The run's own fetch leaves it alone (`--no-write-fetch-head`): after `git fetch origin pull/573/head`, `--landed-via FETCH_HEAD` names what the operator fetched, and the run's fetch of the mainline must not replace it.
 
 The script fetches into `refs/retire-branch/<pid>/reference` and drops it on every exit path. It clears that name with `--no-deref` first: a fetch force-updating a symbolic ref writes its target (verified, main lost a commit).
 
@@ -73,6 +73,25 @@ What it reads, and what it cannot:
 - **A file compared by blob id,** binary by content or by a diff driver, matches only when the mainline left it alone between the merge base and the squash, since `patch-id` hashes the blob ids of such a file.
 - **A rebase merge of several commits** puts each commit's patch on the mainline and never the whole, so after a later rewrite of its lines the branch stays refused.
 - **A history with several merge bases** is read from the one `git merge-base` picks, while the merge proof reads a virtual one. A tip whose tree is that base's own has no patch and is refused.
+
+## A landed descendant settles a stack squashed as one
+
+Four pull requests on the poplin repository, each stacked on the one before, landed as one squash of the top: PR 573 with 577, 578, and 579 folded in. The top passed by squash. Each lower layer was refused on every gate: its tip is off the mainline, merging it back conflicts where a later layer rewrote its lines, and its patch is part of the squash's, never the whole.
+
+The three branches were retired by hand, after proving each tip an ancestor of the top and the top landed. A later mainline edit of the same files had produced the same refusal on another branch before. So a fourth proof, opt-in: `--landed-via <ref>` names a descendant, and the run proves two things in order.
+
+- **The descendant landed,** by the three gates alone, with the ref as given for its label: `landed    by squash, feature/top matches <sha> on <remote>/<mainline>`. A descendant the gates refuse ends the run there, `next: land <ref> first, or name another landed descendant with --landed-via`, and a chain of descendants is never followed.
+- **The tip is contained in it,** `git merge-base --is-ancestor <tip> <descendant>`, tried last, after the tip's own three gates: `landed    by descendant feature/top, feature/low is contained in <sha>`. A tip the descendant does not contain keeps the three gates' refusal and adds `it is not contained in <ref> at <sha> either`.
+- **The pre-rebase tip** of `--original-tip` gets the same fourth proof, so a layer rebased onto the mainline after the squash retires with its old tip proven through the descendant.
+- **The re-check before the destructive phase** re-proves the descendant against the moved mainline, then the tips through it.
+- **Without the flag,** a refusal whose merge conflicted adds `a landed descendant that contains it proves it with --landed-via <ref>`. The conflict is the verdict a squashed stack leaves on a lower layer, where a clean merge that would still change a path is work the mainline lacks.
+- **Not with `--pushed`,** a usage error: the descendant is proven landed on the mainline, which that proof never consults.
+
+What it reads, and what it cannot:
+
+- **Ancestry of the descendant,** not the tip's content on the mainline. A later layer that undid a lower layer's change passes the lower layer all the same.
+- **After a squash the mainline holds no commit with that undone work.** Once the lower ref and the descendant's are gone nothing guarantees its recovery, so keep a layer whose dropped work may be wanted again.
+- **A descendant named as a branch, a remote-tracking ref, `FETCH_HEAD`, or a sha,** and the step line repeats it as given.
 
 ## A shallow clone can never refuse
 

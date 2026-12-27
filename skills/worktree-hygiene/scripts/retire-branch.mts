@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // One gated removal in two forms. --branch retires a branch whose work is proven
-// preserved: landed on the mainline, or under --pushed held by <remote>/<name>, the
-// remote being where git push sends the branch. Fetch, prove it, judge the worktree,
+// preserved: landed on the mainline, on its own or through the descendant --landed-via
+// names, or under --pushed held by <remote>/<name>, the remote being where git push
+// sends the branch. Fetch, prove it, judge the worktree,
 // remove it, delete the ref pinned to the judged sha. --worktree removes one tree by
 // path, landed or not, and deletes no ref.
 // Every destructive call is unreachable from a failed gate.
@@ -12,6 +13,7 @@ import { REMOVE_SAFETY } from "./retire/capture.mts";
 import {
   cleanVerdict,
   containment,
+  descendantOf,
   type Gates,
   judgeWorktree,
   originalTipNext,
@@ -23,6 +25,8 @@ import {
   reverify,
   step,
   UNLANDED_NEXT,
+  type Via,
+  viaLanding,
 } from "./retire/judge.mts";
 import { isShallow } from "./retire/landing.mts";
 import {
@@ -81,6 +85,8 @@ const USAGE = [
   "  --mainline <name>     with --branch: the branch the work must have landed on (default: main)",
   "                        not with --pushed",
   "  --original-tip <sha>  with --branch: a pre-rebase tip to prove landed too, not with --pushed",
+  "  --landed-via <ref>    with --branch: a descendant the same gates prove landed, which then",
+  "                        proves a tip it contains, not with --pushed",
   "  --no-writer-check     skip the lsof live-writer probe",
   "  --execute             remove the worktree and, under --branch, delete the ref",
   "  --help, -h            this help, from any position on the line",
@@ -110,6 +116,7 @@ const OPTIONS = {
   remote: { type: "string" },
   mainline: { type: "string" },
   "original-tip": { type: "string" },
+  "landed-via": { type: "string" },
   pushed: { type: "boolean" },
   "no-writer-check": { type: "boolean" },
   execute: { type: "boolean" },
@@ -182,6 +189,10 @@ function parseProof(values: Values): Proof {
       usage("--original-tip and --pushed do not combine", {
         detail: ["a pre-rebase tip is proven against the mainline, which --pushed never consults"],
       });
+    if (values["landed-via"] !== undefined)
+      usage("--landed-via and --pushed do not combine", {
+        detail: ["a descendant is proven landed on the mainline, which --pushed never consults"],
+      });
     if (values.mainline !== undefined)
       usage("--mainline and --pushed do not combine", {
         detail: ["--pushed judges the branch against its remote ref, never the mainline"],
@@ -196,7 +207,12 @@ function parseProof(values: Values): Proof {
     usage(`--branch and --mainline are both ${values.branch}`, {
       detail: ["that would judge the mainline against itself, then delete it"],
     });
-  return { kind: "landed", mainline, originalTip: values["original-tip"] ?? null };
+  return {
+    kind: "landed",
+    mainline,
+    originalTip: values["original-tip"] ?? null,
+    landedVia: values["landed-via"] ?? null,
+  };
 }
 
 // The one place a form is chosen: exactly one of --branch and --worktree, and
@@ -209,6 +225,7 @@ function parseTarget(values: Values): Target {
       "--remote": values.remote,
       "--mainline": values.mainline,
       "--original-tip": values["original-tip"],
+      "--landed-via": values["landed-via"],
       "--pushed": values.pushed,
     };
     const stray = Object.entries(branchOnly).find(([, value]) => value !== undefined)?.[0];
@@ -403,13 +420,33 @@ function requireBranchTip(root: string, branchRef: string): string {
   return branchTip;
 }
 
-function landedOriginalTip(
+// The descendant --landed-via names, resolved here and proven landed by the three mainline
+// gates alone, so a tip it contains is proven through it and never through a chain.
+function landedVia(
   retiring: Retiring,
   proof: Proof & { kind: "landed" },
   reference: string,
-  branchTip: string,
+): Via | null {
+  const { root, shallow } = retiring;
+  const given = proof.landedVia;
+  if (given === null) return null;
+  const commit = resolveRevisionCommit(root, given);
+  if (commit === null)
+    broken(`--landed-via ${given} does not resolve to a commit`, {
+      next: "pass a commit this repository holds",
+    });
+  const via = { given, commit };
+  step("landed", requireLanded(viaLanding({ root, shallow, at: proof.mainline, reference }, via)));
+  return via;
+}
+
+function landedOriginalTip(
+  retiring: Retiring,
+  proof: Proof & { kind: "landed" },
+  judged: { reference: string; branchTip: string; via: Via | null },
 ): string | null {
   const { root, shallow } = retiring;
+  const { reference, branchTip, via } = judged;
   const given = proof.originalTip;
   if (given === null) return null;
   const originalTip = resolveRevisionCommit(root, given);
@@ -427,6 +464,7 @@ function landedOriginalTip(
       at: proof.mainline,
       reference,
       next: originalTipNext(root, originalTip, branchTip),
+      descendant: descendantOf(via),
     }),
   );
   return originalTip;
@@ -437,6 +475,7 @@ function proveLanded(retiring: Retiring, proof: Proof & { kind: "landed" }): Gat
   const { root, branch, shallow, branchRef } = retiring;
   const reference = fetchReference(root, proof.mainline, "landed");
   const branchTip = requireBranchTip(root, branchRef);
+  const via = landedVia(retiring, proof, reference);
   step(
     "landed",
     requireLanded({
@@ -447,15 +486,16 @@ function proveLanded(retiring: Retiring, proof: Proof & { kind: "landed" }): Gat
       at: proof.mainline,
       reference,
       next: UNLANDED_NEXT,
+      descendant: descendantOf(via),
     }),
   );
-  const originalTip = landedOriginalTip(retiring, proof, reference, branchTip);
+  const originalTip = landedOriginalTip(retiring, proof, { reference, branchTip, via });
   return {
     ...retiring,
     branchTip,
     at: proof.mainline,
     reference,
-    proven: { kind: "landed", originalTip },
+    proven: { kind: "landed", originalTip, via },
   };
 }
 

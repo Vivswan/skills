@@ -17,13 +17,15 @@ export interface RemoteBranch {
 }
 
 // How the branch's work is proven preserved before its ref is deleted: landed on the
-// mainline, or pushed to `<remote>/<name>`, which stays. The pushed remote is the one
-// named on the command line, else where `git push` sends the branch, else origin.
+// mainline, on its own or through the descendant `--landed-via` names, or pushed to
+// `<remote>/<name>`, which stays. The pushed remote is the one named on the command
+// line, else where `git push` sends the branch, else origin.
 export type Proof =
   | {
       readonly kind: "landed";
       readonly mainline: RemoteBranch;
       readonly originalTip: string | null;
+      readonly landedVia: string | null;
     }
   | { readonly kind: "pushed"; readonly remote: string | null };
 

@@ -30,6 +30,7 @@ import {
   HELD,
   holdsWork,
   LANDED,
+  LANDED_VIA_HINT,
   landedByMerge,
   landedBySquash,
   landTopic,
@@ -101,7 +102,7 @@ describe("retire-branch.mts landing gates", () => {
   );
 
   scenario(
-    "REFUSE: FETCH_HEAD, not the tracking ref - a fetch need not update origin/<mainline>",
+    "REFUSE: the fetched tip, not the tracking ref - a fetch need not update origin/<mainline>",
     async (ws) => {
       // Narrow the remote's refspec: the fetch still retrieves the true tip
       // while origin/main stays frozen at a tip that DOES contain the branch.
@@ -128,8 +129,7 @@ describe("retire-branch.mts landing gates", () => {
         "--execute",
       ]);
       // Control: the tracking ref is still stale AFTER the script's own fetch.
-      const trackingStillStale =
-        (await rev(repo, "refs/remotes/origin/main")) !== (await rev(repo, "FETCH_HEAD"));
+      const trackingStillStale = (await rev(repo, "refs/remotes/origin/main")) !== base;
       const staleAllows = await gitStatus(
         repo,
         "merge-base",
@@ -761,6 +761,7 @@ describe("retire-branch.mts landing gates", () => {
           [
             "merging it there conflicts without a file-level path, a directory rename split",
             noSquash(),
+            LANDED_VIA_HINT,
           ],
           UNLANDED_NEXT,
         ),
