@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
@@ -42,46 +43,122 @@ function run(fleet: string, ...args: string[]): Outcome {
 // The runs line, printed once the lock is held and before the command starts.
 const RUNS = /lock {6}\S+ runs /;
 
-/**
- * A run left to its command: `taken` resolves once stdout matches `until`, `kill` signals the
- * run itself, and `outcome` is the whole transcript once it ends.
- */
-function runAsync(
-  fleet: string,
-  until: RegExp,
-  ...args: string[]
-): {
-  pid: number;
-  taken: Promise<void>;
-  kill: (signal: NodeJS.Signals) => void;
-  outcome: Promise<Outcome>;
-} {
-  const child = Bun.spawn(["bun", SCRIPT, ...args], { stdout: "pipe", stderr: "pipe" });
+interface Running {
+  readonly pid: number;
+  readonly taken: Promise<void>;
+  readonly kill: (signal: NodeJS.Signals) => void;
+  readonly outcome: Promise<Outcome>;
+}
+
+// A run left to its command: `taken` resolves once stdout matches `until`, `kill` signals the
+// run itself, and `outcome` is the whole transcript once it ends. Detached, the run has no
+// controlling terminal whatever the test's own.
+function launch(fleet: string, until: RegExp, args: string[], detached: boolean): Running {
+  const child = spawn("bun", [SCRIPT, ...args], { stdio: ["ignore", "pipe", "pipe"], detached });
   let stdout = "";
+  let stderr = "";
   let sawTaken: () => void = () => {};
   const taken = new Promise<void>((resolve) => {
     sawTaken = resolve;
   });
   const drained = (async () => {
     for await (const chunk of child.stdout) {
-      stdout += new TextDecoder().decode(chunk);
+      stdout += String(chunk);
       if (until.test(stdout)) sawTaken();
     }
   })();
-  const outcome = Promise.all([child.exited, drained, new Response(child.stderr).text()]).then(
-    ([code, , stderr]) => {
-      sawTaken();
-      const raw = child.signalCode;
-      const signal = raw === null || raw === undefined ? null : String(raw);
-      return {
-        code: signal === null ? code : null,
-        signal,
-        stdout: scrub(fleet, stdout),
-        stderr: scrub(fleet, stderr),
-      };
+  const errored = (async () => {
+    for await (const chunk of child.stderr) stderr += String(chunk);
+  })();
+  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+    child.once("exit", (code, signal) => resolve({ code, signal }));
+  });
+  const outcome = Promise.all([exited, drained, errored]).then(([{ code, signal }]) => {
+    sawTaken();
+    return {
+      code: signal === null ? code : null,
+      signal,
+      stdout: scrub(fleet, stdout),
+      stderr: scrub(fleet, stderr),
+    };
+  });
+  return { pid: child.pid ?? -1, taken, kill: (signal) => child.kill(signal), outcome };
+}
+
+const runAsync = (fleet: string, until: RegExp, ...args: string[]): Running =>
+  launch(fleet, until, args, false);
+const runDetached = (fleet: string, until: RegExp, ...args: string[]): Running =>
+  launch(fleet, until, args, true);
+
+// A command that runs until the test lets it end: it waits for a file the test writes, so no
+// assertion races a sleep, and gives up with 97 after thirty seconds, so a test that died first
+// leaves no shell behind. `script` is the wait alone, for a command that does more; `line` is
+// the command as the run's transcript shows it.
+function barrier(
+  fleet: string,
+  name: string,
+): {
+  readonly command: string[];
+  readonly script: string;
+  readonly line: string;
+  readonly release: () => void;
+} {
+  const path = join(fleet, `${name}.go`);
+  const body = (dir: string): string =>
+    `n=600; while [ ! -e "${dir}/${name}.go" ]; do n=$((n-1)); [ $n -gt 0 ] || exit 97; sleep 0.05; done`;
+  return {
+    command: ["sh", "-c", body(fleet)],
+    script: body(fleet),
+    line: `sh -c ${body("<fleet>")}`,
+    release: () => writeFileSync(path, ""),
+  };
+}
+
+// A run under a pseudo-terminal of its own, its session leader, so it has a controlling terminal
+// whatever the test's own: `kill` signals the run alone, `killGroup` its whole foreground group,
+// as the terminal does on Ctrl+C. The transcript is the terminal's, both streams in one.
+function runInTerminal(
+  fleet: string,
+  until: RegExp,
+  ...args: string[]
+): Running & { readonly killGroup: (signal: NodeJS.Signals) => void } {
+  let out = "";
+  let sawTaken: () => void = () => {};
+  const taken = new Promise<void>((resolve) => {
+    sawTaken = resolve;
+  });
+  const proc = Bun.spawn(["bun", SCRIPT, ...args], {
+    terminal: {
+      cols: 120,
+      rows: 40,
+      data(_terminal, chunk) {
+        out += new TextDecoder().decode(chunk);
+        if (until.test(out.replace(/\r/g, ""))) sawTaken();
+      },
     },
-  );
-  return { pid: child.pid, taken, kill: (signal) => child.kill(signal), outcome };
+  });
+  const outcome = proc.exited.then(async (code) => {
+    sawTaken();
+    // The terminal's last bytes arrive after the exit; a closing block ends the transcript with
+    // its verdict line or its next line.
+    for (let i = 0; i < 40 && !/\n(ok|next): [^\n]*\r?\n$/.test(out); i += 1) await Bun.sleep(50);
+    proc.terminal?.close();
+    const raw = proc.signalCode;
+    const signal = raw === null || raw === undefined ? null : String(raw);
+    return {
+      code: signal === null ? code : null,
+      signal,
+      stdout: scrub(fleet, out.replace(/\r/g, "")),
+      stderr: "",
+    };
+  });
+  return {
+    pid: proc.pid,
+    taken,
+    kill: (signal) => proc.kill(signal),
+    killGroup: (signal) => process.kill(-proc.pid, signal),
+    outcome,
+  };
 }
 
 const lines = (...text: string[]): string => text.join("\n");
@@ -100,6 +177,7 @@ const usage = (fact: string, next = "rerun with --help"): Outcome => ({
 describe("suite-lock.mts", () => {
   test("run holds the lock for its command's life, refuses every other run meanwhile, its own owner's with the way out, and frees it after", async () => {
     const fleet = temp.dir("suite-lock-");
+    const gate = barrier(fleet, "first");
     const first = runAsync(
       fleet,
       RUNS,
@@ -110,25 +188,25 @@ describe("suite-lock.mts", () => {
       "--owner",
       "builder-a",
       "--",
-      "sleep",
-      "1",
+      ...gate.command,
     );
     await first.taken;
     const other = run(fleet, "run", "e2e", "--dir", fleet, "--owner", "builder-b", "--", "true");
     const own = run(fleet, "run", "e2e", "--dir", fleet, "--owner", "builder-a", "--", "true");
+    gate.release();
     const firstOutcome = await first.outcome;
     const after = run(fleet, "run", "e2e", "--dir", fleet, "--owner", "builder-b", "--", "true");
     expect({ other, own, first: firstOutcome, after }).toEqual({
       other: {
         code: 1,
         signal: null,
-        stdout: held("e2e", "builder-a", first.pid, "live", "sleep 1"),
+        stdout: held("e2e", "builder-a", first.pid, "live", gate.line),
         stderr: lines("refused: e2e is held by builder-a", "next: wait, then rerun"),
       },
       own: {
         code: 1,
         signal: null,
-        stdout: held("e2e", "builder-a", first.pid, "live", "sleep 1"),
+        stdout: held("e2e", "builder-a", first.pid, "live", gate.line),
         stderr: lines(
           "refused: e2e is held by builder-a already",
           "next: wait for that run to end, then rerun",
@@ -137,7 +215,7 @@ describe("suite-lock.mts", () => {
       first: {
         code: 0,
         signal: null,
-        stdout: lines("lock      e2e is free", runs("e2e", "sleep 1"), ran("e2e", "builder-a", 0)),
+        stdout: lines("lock      e2e is free", runs("e2e", gate.line), ran("e2e", "builder-a", 0)),
         stderr: "",
       },
       after: {
@@ -149,7 +227,7 @@ describe("suite-lock.mts", () => {
     });
   });
 
-  test("the command's exit is the run's exit, a signal to the run reaches the command and ends the run the same way, and a signal the runtime ignores ends it by the shell's number, the lock released each way", async () => {
+  test("the command's exit is the run's exit, SIGTERM and, with no terminal, SIGINT reach the command and end the run the same way, and a signal the runtime ignores ends it by the shell's number, the lock released each way", async () => {
     const fleet = temp.dir("suite-lock-");
     const piped = run(
       fleet,
@@ -194,8 +272,25 @@ describe("suite-lock.mts", () => {
     await long.taken;
     long.kill("SIGTERM");
     const longOutcome = await long.outcome;
+    const interrupted = runDetached(
+      fleet,
+      /^started$/m,
+      "run",
+      "e2e",
+      "--dir",
+      fleet,
+      "--owner",
+      "builder-a",
+      "--",
+      "sh",
+      "-c",
+      "echo started; exec sleep 30",
+    );
+    await interrupted.taken;
+    interrupted.kill("SIGINT");
+    const interruptedOutcome = await interrupted.outcome;
     const after = run(fleet, "status", "--dir", fleet);
-    expect({ piped, failing, long: longOutcome, after }).toEqual({
+    expect({ piped, failing, long: longOutcome, interrupted: interruptedOutcome, after }).toEqual({
       piped: {
         code: 141,
         signal: null,
@@ -229,6 +324,102 @@ describe("suite-lock.mts", () => {
         ),
         stderr: "",
       },
+      interrupted: {
+        code: null,
+        signal: "SIGINT",
+        stdout: lines(
+          "lock      e2e is free",
+          runs("e2e", "sh -c echo started; exec sleep 30"),
+          "started",
+          "lock      the command ended by SIGINT",
+          "ok: e2e released by builder-a",
+        ),
+        stderr: "",
+      },
+      after: { code: 0, signal: null, stdout: "ok: no locks under <fleet>/locks", stderr: "" },
+    });
+  });
+
+  test("with a controlling terminal, SIGINT to the run alone is not forwarded, SIGINT to its group, as Ctrl+C sends it, reaches the command once, and SIGHUP is forwarded", async () => {
+    // The command says so at each SIGINT and goes on waiting for the test, so a forwarded copy
+    // would count as a line of its own: none when the run alone was signalled, one for the group.
+    const fleet = temp.dir("suite-lock-");
+    const trapping = (gate: ReturnType<typeof barrier>): string[] => [
+      "sh",
+      "-c",
+      `trap "echo got INT" INT; echo started; ${gate.script}`,
+    ];
+    const gotLines = (outcome: Outcome): number =>
+      outcome.stdout.split("\n").filter((line) => line === "got INT").length;
+    const aloneGate = barrier(fleet, "alone");
+    const alone = runInTerminal(
+      fleet,
+      /^started$/m,
+      "run",
+      "alone",
+      "--dir",
+      fleet,
+      "--owner",
+      "builder-a",
+      "--",
+      ...trapping(aloneGate),
+    );
+    await alone.taken;
+    alone.kill("SIGINT");
+    await Bun.sleep(300);
+    aloneGate.release();
+    const aloneOutcome = await alone.outcome;
+    const groupGate = barrier(fleet, "group");
+    const group = runInTerminal(
+      fleet,
+      /^started$/m,
+      "run",
+      "group",
+      "--dir",
+      fleet,
+      "--owner",
+      "builder-a",
+      "--",
+      ...trapping(groupGate),
+    );
+    await group.taken;
+    group.killGroup("SIGINT");
+    await Bun.sleep(300);
+    groupGate.release();
+    const groupOutcome = await group.outcome;
+    const hung = runInTerminal(
+      fleet,
+      /^started$/m,
+      "run",
+      "hung",
+      "--dir",
+      fleet,
+      "--owner",
+      "builder-a",
+      "--",
+      "sh",
+      "-c",
+      "echo started; exec sleep 30",
+    );
+    await hung.taken;
+    hung.kill("SIGHUP");
+    const hungOutcome = await hung.outcome;
+    const after = run(fleet, "status", "--dir", fleet);
+    expect({
+      alone: { code: aloneOutcome.code, signal: aloneOutcome.signal, got: gotLines(aloneOutcome) },
+      aloneEnd: aloneOutcome.stdout.split("\n").slice(-2),
+      group: { code: groupOutcome.code, signal: groupOutcome.signal, got: gotLines(groupOutcome) },
+      groupEnd: groupOutcome.stdout.split("\n").slice(-2),
+      hung: { code: hungOutcome.code, signal: hungOutcome.signal },
+      hungEnd: hungOutcome.stdout.split("\n").slice(-2),
+      after,
+    }).toEqual({
+      alone: { code: 0, signal: null, got: 0 },
+      aloneEnd: ["lock      the command exited 0", "ok: alone released by builder-a"],
+      group: { code: 0, signal: null, got: 1 },
+      groupEnd: ["lock      the command exited 0", "ok: group released by builder-a"],
+      hung: { code: null, signal: "SIGHUP" },
+      hungEnd: ["lock      the command ended by SIGHUP", "ok: hung released by builder-a"],
       after: { code: 0, signal: null, stdout: "ok: no locks under <fleet>/locks", stderr: "" },
     });
   });
@@ -285,8 +476,7 @@ describe("suite-lock.mts", () => {
     // most one, the holder's. The holder's command waits for a barrier file, written once the
     // other seven have been refused, so a contender scheduled late still meets the lock held.
     const fleet = temp.dir("suite-lock-");
-    const barrier = join(fleet, "go");
-    const untilBarrier = ["sh", "-c", `while [ ! -e "${barrier}" ]; do sleep 0.05; done`];
+    const gate = barrier(fleet, "winner");
     const ghost = Bun.spawn(["true"]);
     await ghost.exited;
     const locks = join(fleet, "locks");
@@ -302,9 +492,9 @@ describe("suite-lock.mts", () => {
     );
     const owners = ["b", "c", "d", "e", "f", "g", "h", "i"].map((letter) => `builder-${letter}`);
     const contenders = owners.map((owner) =>
-      runAsync(fleet, RUNS, "run", "e2e", "--dir", fleet, "--owner", owner, "--", ...untilBarrier),
+      runAsync(fleet, RUNS, "run", "e2e", "--dir", fleet, "--owner", owner, "--", ...gate.command),
     );
-    // Seven refusals, or ten seconds if a second holder is waiting too, then the barrier.
+    // Seven refusals, or three seconds if a second holder is waiting too, then the barrier.
     let ended = 0;
     await Promise.race([
       new Promise<void>((resolve) => {
@@ -314,9 +504,9 @@ describe("suite-lock.mts", () => {
             if (ended === owners.length - 1) resolve();
           });
       }),
-      new Promise<void>((resolve) => setTimeout(resolve, 10_000)),
+      new Promise<void>((resolve) => setTimeout(resolve, 3_000)),
     ]);
-    writeFileSync(barrier, "");
+    gate.release();
     const outcomes = await Promise.all(contenders.map((each) => each.outcome));
     const winners = owners.filter((_, i) => outcomes[i]?.code === 0);
     const refusals = outcomes.filter(
@@ -411,6 +601,8 @@ describe("suite-lock.mts", () => {
       "no-such-program-here",
     );
     const afterMissing = run(fleet, "status", "--dir", fleet);
+    const first = barrier(fleet, "undercut");
+    const second = barrier(fleet, "successor");
     const undercut = runAsync(
       fleet,
       RUNS,
@@ -421,8 +613,7 @@ describe("suite-lock.mts", () => {
       "--owner",
       "builder-a",
       "--",
-      "sleep",
-      "1",
+      ...first.command,
     );
     await undercut.taken;
     rmSync(join(fleet, "locks", "e2e"), { recursive: true });
@@ -436,12 +627,13 @@ describe("suite-lock.mts", () => {
       "--owner",
       "builder-b",
       "--",
-      "sleep",
-      "3",
+      ...second.command,
     );
     await successor.taken;
+    first.release();
     const undercutOutcome = await undercut.outcome;
     const during = run(fleet, "status", "--dir", fleet);
+    second.release();
     const successorOutcome = await successor.outcome;
     expect({
       code: missing.code,
@@ -472,7 +664,7 @@ describe("suite-lock.mts", () => {
         signal: null,
         stdout: lines(
           "lock      e2e is free",
-          runs("e2e", "sleep 1"),
+          runs("e2e", first.line),
           "lock      the command exited 0",
         ),
         stderr: lines(
@@ -485,7 +677,7 @@ describe("suite-lock.mts", () => {
         code: 0,
         signal: null,
         stdout: lines(
-          held("e2e", "builder-b", successor.pid, "live", "sleep 3"),
+          held("e2e", "builder-b", successor.pid, "live", second.line),
           "ok: 1 lock under <fleet>/locks",
         ),
         stderr: "",
@@ -493,7 +685,11 @@ describe("suite-lock.mts", () => {
       successor: {
         code: 0,
         signal: null,
-        stdout: lines("lock      e2e is free", runs("e2e", "sleep 3"), ran("e2e", "builder-b", 0)),
+        stdout: lines(
+          "lock      e2e is free",
+          runs("e2e", second.line),
+          ran("e2e", "builder-b", 0),
+        ),
         stderr: "",
       },
     });
@@ -502,6 +698,7 @@ describe("suite-lock.mts", () => {
   test("status lists every lock with its holder's liveness and command, and reads an absent locks directory as none", async () => {
     const fleet = temp.dir("suite-lock-");
     const before = run(fleet, "status", "--dir", fleet);
+    const gate = barrier(fleet, "live");
     const live = runAsync(
       fleet,
       RUNS,
@@ -512,8 +709,7 @@ describe("suite-lock.mts", () => {
       "--owner",
       "builder-a",
       "--",
-      "sleep",
-      "4",
+      ...gate.command,
     );
     const dead = runAsync(
       fleet,
@@ -532,6 +728,7 @@ describe("suite-lock.mts", () => {
     dead.kill("SIGKILL");
     await dead.outcome;
     const two = run(fleet, "status", "--dir", fleet);
+    gate.release();
     await live.outcome;
     expect({ before, two }).toEqual({
       before: { code: 0, signal: null, stdout: "ok: no locks under <fleet>/locks", stderr: "" },
@@ -540,7 +737,7 @@ describe("suite-lock.mts", () => {
         signal: null,
         stdout: lines(
           held("e2e", "builder-b", dead.pid, "dead", "sleep 2"),
-          held("worker-tests", "builder-a", live.pid, "live", "sleep 4"),
+          held("worker-tests", "builder-a", live.pid, "live", gate.line),
           "ok: 2 locks under <fleet>/locks",
         ),
         stderr: "",

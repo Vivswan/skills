@@ -7,8 +7,10 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
+  closeSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -47,8 +49,11 @@ const TAKE_ATTEMPTS = 3;
 // The first pause, doubling, while a name is changing hands between two reads.
 const RETRY_PAUSE_MS = 20;
 
-// The signals a run forwards to its suite before it ends with the suite's own end.
-const FORWARDED = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+// The signals a run listens for, and ends by once the suite ended by one.
+const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+
+// The signal a terminal delivers to its whole foreground group on Ctrl+C, the suite included.
+const TERMINAL_SIGNAL = "SIGINT";
 
 // The next step after a read or a write that failed.
 const FIX_NEXT = "fix what is named, then rerun";
@@ -126,13 +131,14 @@ const errorCode = (error: unknown): string =>
 // Text as one transcript line: a whitespace run, line breaks included, becomes one space.
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
-// A line to a stream, lost when the stream's reader is gone (EPIPE): the run's work, the lock and
-// the command's exit, is not its transcript's.
+// A line to a stream, lost when the stream's reader is gone (EPIPE) or its terminal hung up (EIO):
+// the run's work, the lock and the command's exit, is not its transcript's.
 function emit(stream: 1 | 2, message: string): void {
   try {
     writeFileSync(stream, `${message}\n`);
   } catch (error) {
-    if (errorCode(error) !== "EPIPE") throw error;
+    const code = errorCode(error);
+    if (code !== "EPIPE" && code !== "EIO") throw error;
   }
 }
 
@@ -412,36 +418,51 @@ function closeRun(dir: string, name: string, holder: Holder): void {
   );
 }
 
-// This process ends by the command's signal: a forwarded one re-raised, now that the forwarding is
+// This process ends by the command's signal: one listened for re-raised, now that the listening is
 // off, so the sender sees the signal it sent; any other by the shell's exit for a signal, 128 and
 // its number, since a re-raised SIGPIPE is ignored and a re-raised crash signal trips the runtime's
 // own crash report.
 function endBySignal(signal: NodeJS.Signals): never {
-  if ((FORWARDED as readonly string[]).includes(signal)) process.kill(process.pid, signal);
+  if ((SIGNALS as readonly string[]).includes(signal)) process.kill(process.pid, signal);
   process.exit(128 + constants.signals[signal]);
 }
 
-// The command runs on this process's streams, every forwarded signal goes on to it, and this
+// Whether this process has a controlling terminal: /dev/tty opens only then (ENXIO otherwise).
+function hasTerminal(): boolean {
+  try {
+    closeSync(openSync("/dev/tty", "r"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// The command runs on this process's streams, a signal to this process goes on to it, and this
 // process ends as the command did. A listener is on from before the take until the record is
 // released, since a signal arriving while this process listens for none ends it by the default
 // action, the lock held. The take and the runs line are one synchronous stretch, so a signal
 // during them is noted and served once the loop turns, before the command starts.
 async function runLocked(dir: string, run: Run): Promise<void> {
   const { name, owner, program, args } = run;
+  // A terminal delivers Ctrl+C's SIGINT to the foreground group the command shares with this
+  // process, so a forwarded copy would reach it twice, which turns a test runner's graceful stop
+  // into a forced one. Without a terminal the signal reached this process alone. SIGHUP goes on
+  // all the same: a hangup reaches the session leader alone when this process is it.
+  const terminal = hasTerminal();
   // The command as one line, for its record and the runs line. It runs as given.
   const commandLine = oneLine([program, ...args].join(" "));
   const noted: { signal: NodeJS.Signals | null } = { signal: null };
   const note = (signal: NodeJS.Signals): void => {
     noted.signal = signal;
   };
-  for (const signal of FORWARDED) process.on(signal, note);
+  for (const signal of SIGNALS) process.on(signal, note);
   const holder = acquire(dir, name, owner, commandLine);
   step(`${name} runs ${commandLine}`);
   await new Promise<void>((resolve) => setImmediate(resolve));
   if (noted.signal !== null) {
     step(`the run ended by ${noted.signal} before the command started`);
     closeRun(dir, name, holder);
-    for (const signal of FORWARDED) process.off(signal, note);
+    for (const signal of SIGNALS) process.off(signal, note);
     endBySignal(noted.signal);
   }
   const failedToStart = (error: unknown): never => {
@@ -456,15 +477,15 @@ async function runLocked(dir: string, run: Run): Promise<void> {
     return failedToStart(error);
   }
   const forward = (signal: NodeJS.Signals): void => {
-    child.kill(signal);
+    if (!terminal || signal !== TERMINAL_SIGNAL) child.kill(signal);
   };
-  for (const signal of FORWARDED) process.on(signal, forward);
-  for (const signal of FORWARDED) process.off(signal, note);
+  for (const signal of SIGNALS) process.on(signal, forward);
+  for (const signal of SIGNALS) process.off(signal, note);
   child.on("error", failedToStart);
   child.on("exit", (status, signal) => {
     step(signal === null ? `the command exited ${status ?? 1}` : `the command ended by ${signal}`);
     closeRun(dir, name, holder);
-    for (const each of FORWARDED) process.off(each, forward);
+    for (const each of SIGNALS) process.off(each, forward);
     if (signal !== null) endBySignal(signal);
     process.exit(status ?? 1);
   });

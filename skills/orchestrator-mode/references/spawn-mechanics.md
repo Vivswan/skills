@@ -100,10 +100,11 @@ Fleet builders on one machine shared a test suite that cannot run twice at once,
 
 `scripts/suite-lock.mts run` owns the convention: it takes the lock, runs the suite's command on the terminal's streams, and releases the lock when the command ends. The lock is a directory, `<fleet-dir>/locks/<name>`, whose record names the holder and the pid of the run itself, alive exactly as long as the suite.
 
-- **`run <name> --dir <fleet-dir> --owner <who> -- <command>`:** the command's exit is the run's exit: its status, or the forwarded signal re-raised, or any other signal as the shell's number, 128 plus the signal's.
+- **`run <name> --dir <fleet-dir> --owner <who> -- <command>`:** the command's exit is the run's exit: its status, or SIGINT, SIGTERM, or SIGHUP re-raised, or any other signal as the shell's number, 128 plus the signal's.
   - A lock whose holder's pid is live is refused with the holder named, before the command runs.
   - One whose holder's pid is dead, as `kill -0` answers, is taken over: the run that removes its record and then takes the name says `taken over from <owner>`. Another run may take the emptied name first, and finds it free.
-  - A signal to the run (SIGINT, SIGTERM, SIGHUP) goes on to the command, and the run releases the lock once the command has ended by it. A run killed outright (SIGKILL) leaves its record with a dead pid, which the next run takes over while the first's command may still be ending: liveness is the run's pid, by design.
+  - SIGTERM and SIGHUP to the run go on to the command. SIGINT goes on only when the run has no controlling terminal, since a terminal delivers Ctrl+C to the foreground group the command shares with the run, and a second copy turns a test runner's graceful stop into a forced one. The run releases the lock once the command has ended by the signal.
+  - A run killed outright (SIGKILL) leaves its record with a dead pid, which the next run takes over while the first's command may still be ending: liveness is the run's pid, by design.
   - A run whose record is gone at the command's end, taken over as a holder judged dead or removed by hand, ends broken whatever the command's exit: the lock did not hold for that suite.
 - **`status --dir <fleet-dir>`:** every lock, its holder, for how long, whether the pid is live, and the command it runs.
 
