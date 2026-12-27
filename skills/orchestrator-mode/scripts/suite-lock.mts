@@ -35,7 +35,7 @@ const PID_MAX = 2_147_483_647;
 // A lock name is one path segment, so the lock lives at <fleet-dir>/locks/<name>.
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-// A record file in a lock directory, holder.<token>.json, the token minted for the run that wrote it.
+// A record file in a lock directory, holder.<token>.json, the token minted for its run.
 const RECORD = /^holder\.([0-9a-f]{12})\.json$/;
 
 // The unit the held-for line counts in.
