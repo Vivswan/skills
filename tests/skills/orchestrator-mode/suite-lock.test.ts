@@ -282,8 +282,11 @@ describe("suite-lock.mts", () => {
     // One rename takes the lock, and a record leaves the name only by the unlink of its own file,
     // so however the runs interleave no run moves the holder aside. The run that took the name may
     // have met the dead record or the emptied directory a loser left, so the take-over line is at
-    // most one, the holder's.
+    // most one, the holder's. The holder's command waits for a barrier file, written once the
+    // other seven have been refused, so a contender scheduled late still meets the lock held.
     const fleet = temp.dir("suite-lock-");
+    const barrier = join(fleet, "go");
+    const untilBarrier = ["sh", "-c", `while [ ! -e "${barrier}" ]; do sleep 0.05; done`];
     const ghost = Bun.spawn(["true"]);
     await ghost.exited;
     const locks = join(fleet, "locks");
@@ -299,8 +302,21 @@ describe("suite-lock.mts", () => {
     );
     const owners = ["b", "c", "d", "e", "f", "g", "h", "i"].map((letter) => `builder-${letter}`);
     const contenders = owners.map((owner) =>
-      runAsync(fleet, RUNS, "run", "e2e", "--dir", fleet, "--owner", owner, "--", "sleep", "0.5"),
+      runAsync(fleet, RUNS, "run", "e2e", "--dir", fleet, "--owner", owner, "--", ...untilBarrier),
     );
+    // Seven refusals, or ten seconds if a second holder is waiting too, then the barrier.
+    let ended = 0;
+    await Promise.race([
+      new Promise<void>((resolve) => {
+        for (const each of contenders)
+          each.outcome.then(() => {
+            ended += 1;
+            if (ended === owners.length - 1) resolve();
+          });
+      }),
+      new Promise<void>((resolve) => setTimeout(resolve, 10_000)),
+    ]);
+    writeFileSync(barrier, "");
     const outcomes = await Promise.all(contenders.map((each) => each.outcome));
     const winners = owners.filter((_, i) => outcomes[i]?.code === 0);
     const refusals = outcomes.filter(
