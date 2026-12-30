@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { formatPatch, parsePatch } from "diff";
 import { ROOT } from "../../../scripts/lib.mts";
+import { exitStatus } from "../../helpers/exit-status";
 import { cleanEnv } from "../../helpers/scratch-repo";
 import { type TempDirs, tempDirs } from "../../helpers/temp-dirs";
 
@@ -128,17 +129,19 @@ interface Run {
 }
 
 export function run(args: readonly string[], cwd: string, env: Record<string, string> = {}): Run {
-  const result = Bun.spawnSync(["bun", SCRIPT, ...args], {
+  const argv = ["bun", SCRIPT, ...args];
+  const result = Bun.spawnSync(argv, {
     cwd,
     env: { ...cleanEnv(), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", ...env },
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
   });
+  const stderr = result.stderr.toString();
   return {
-    code: result.exitCode,
+    code: exitStatus(result, argv, stderr),
     stdout: result.stdout.toString(),
-    stderr: result.stderr.toString(),
+    stderr,
   };
 }
 

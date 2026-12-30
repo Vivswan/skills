@@ -245,8 +245,7 @@ export interface AcpSession {
  * the adapter's stream closing under the turn, so the process died or exited mid-turn; without it the adapter
  * was alive and answered. */
 export type AcpEnd =
-  | { kind: "stop"; stopReason: string }
-  | { kind: "failed"; reason: string; adapterGone: boolean };
+  { kind: "stop"; stopReason: string } | { kind: "failed"; reason: string; adapterGone: boolean };
 
 export interface AcpRun {
   child: ChildProcess;

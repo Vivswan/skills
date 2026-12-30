@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { $ } from "bun";
 import { ROOT } from "../../scripts/lib.mts";
+import { exitStatus } from "./exit-status";
 import type { TempDirs } from "./temp-dirs";
 
 /** The launcher under test. */
@@ -258,7 +259,8 @@ export function runReviewHarness(temp: TempDirs, prefix: string): RunReviewHarne
 
     // process.execPath is absolute, so the script launches even when PATH is reduced to the stub dir (the
     // missing-binary scenario).
-    const result = Bun.spawnSync([process.execPath, script, ...args], {
+    const argv = [process.execPath, script, ...args];
+    const result = Bun.spawnSync(argv, {
       cwd,
       env: {
         ...inheritedEnv(),
@@ -291,7 +293,7 @@ export function runReviewHarness(temp: TempDirs, prefix: string): RunReviewHarne
     for (const dir of owned) sweepKept(dir);
 
     return {
-      code: result.exitCode,
+      code: exitStatus(result, argv, stderr),
       stdout,
       stderr,
       promptCopy,

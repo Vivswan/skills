@@ -399,7 +399,10 @@ function run(argv: readonly string[], env: Record<string, string> = {}): Run {
       argv.join(" "),
     ]);
   }
-  if (result.signalCode) broken(`${argv[0]} was killed by ${result.signalCode}`, [argv.join(" ")]);
+  if (result.exitCode === null) {
+    const signal = result.signalCode ?? "an unknown signal";
+    broken(`${argv[0]} was killed by ${signal}`, [argv.join(" ")]);
+  }
   return {
     status: result.exitCode,
     stdout: result.stdout ?? new Uint8Array(),

@@ -98,9 +98,7 @@ export const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 // "Not there" and "could not be asked" are different answers: ABSENT reads as a
 // lost lease at the deletion and as a confirmed deletion at the postcondition.
 type Resolved =
-  | { kind: "resolved"; sha: string }
-  | { kind: "absent" }
-  | { kind: "broken"; reason: string };
+  { kind: "resolved"; sha: string } | { kind: "absent" } | { kind: "broken"; reason: string };
 
 // A ref NAME (refs/heads/x, HEAD, the fetch ref), looked up by that exact name
 // first: rev-parse alone falls back to refs/heads/<name> for an absent refs/heads/x,

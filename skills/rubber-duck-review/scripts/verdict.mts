@@ -227,8 +227,7 @@ export interface Review {
 
 /** A failed extraction carries its reason lines and, where relaunching is not the step, its own `next`. */
 export type Extraction =
-  | { ok: true; review: Review }
-  | { ok: false; reason: string; next?: string };
+  { ok: true; review: Review } | { ok: false; reason: string; next?: string };
 
 /** A companion page the prompt told the reviewer to read: its skill's name, the page's real path, and its
  * `## Review Criteria` section's distinct non-blank lines, trimmed. */

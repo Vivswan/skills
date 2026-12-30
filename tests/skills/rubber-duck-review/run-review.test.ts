@@ -34,6 +34,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { permissionFacts } from "../../../skills/rubber-duck-review/scripts/acp.mts";
 import type { NamedPage } from "../../../skills/rubber-duck-review/scripts/verdict.mts";
+import { exitStatus } from "../../helpers/exit-status";
 import {
   ACP_STUB,
   acpAdapterScript,
@@ -1359,15 +1360,17 @@ describe("run-review.mts", () => {
     const scratch = JSON.stringify(join(dirname(SCRIPT), "scratch.mts"));
     const sweepCall = `(await import(${scratch})).purgeStaleScratch({ except: null });`;
     const script = `${sweepCall} process.stdout.write("swept\\n");`;
-    const result = Bun.spawnSync([process.execPath, "-e", script], {
+    const argv = [process.execPath, "-e", script];
+    const result = Bun.spawnSync(argv, {
       env: { ...inheritedEnv(), TMPDIR: tmp },
       stdout: "pipe",
       stderr: "pipe",
     });
+    const stderr = result.stderr.toString();
     return {
-      code: result.exitCode,
+      code: exitStatus(result, argv, stderr),
       stdout: result.stdout.toString(),
-      stderr: result.stderr.toString(),
+      stderr,
     };
   }
 
