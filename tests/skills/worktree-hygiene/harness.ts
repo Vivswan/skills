@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "n
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
+import { exitStatus } from "../../helpers/exit-status";
 import { tempDirs } from "../../helpers/temp-dirs";
 
 // Every verdict branch of retire-branch.mts is forced by a scratch repository
@@ -117,14 +118,7 @@ export async function spawnText(
     new Response(child.stderr).text(),
     child.exited,
   ]);
-  // A child killed by a signal produced NO verdict; folding that into a
-  // sentinel exit code would make it look like one.
-  if (child.exitCode === null) {
-    throw new Error(
-      `${argv.join(" ")} was killed by ${child.signalCode ?? "an unknown signal"} (stderr: ${stderr})`,
-    );
-  }
-  return { status: child.exitCode, stdout, stderr };
+  return { status: exitStatus(child, argv, stderr), stdout, stderr };
 }
 
 export async function git(cwd: string, ...args: string[]): Promise<string> {

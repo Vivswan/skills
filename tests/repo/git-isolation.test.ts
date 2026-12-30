@@ -3,6 +3,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 import { ROOT } from "../../scripts/lib.mts";
+import { exitStatus } from "../helpers/exit-status";
 import { tempDirs } from "../helpers/temp-dirs";
 
 const temp = tempDirs();
@@ -17,11 +18,13 @@ const temp = tempDirs();
 // process.env-only preload and rewrote the real shared .git/config.
 
 function run(cwd: string | undefined, ...args: string[]) {
-  const result = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  const argv = ["git", ...args];
+  const result = Bun.spawnSync(argv, { cwd, stdout: "pipe", stderr: "pipe" });
+  const stderr = result.stderr.toString();
   return {
-    code: result.exitCode,
+    code: exitStatus(result, argv, stderr),
     stdout: result.stdout.toString().trim(),
-    stderr: result.stderr.toString(),
+    stderr,
   };
 }
 

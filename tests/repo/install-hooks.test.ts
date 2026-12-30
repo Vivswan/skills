@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { ROOT } from "../../scripts/lib.mts";
+import { exitStatus } from "../helpers/exit-status";
 import { tempDirs } from "../helpers/temp-dirs";
 
 // scripts/install-hooks.mts (`bun run hooks`, once per clone) copies the
@@ -27,11 +28,12 @@ const DISPATCHER = readFileSync(join(ROOT, ".githooks", "pre-commit"), "utf-8");
 function sh(cwd: string, ...cmd: string[]) {
   const result = Bun.spawnSync(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
   const raw = result.stdout.toString();
+  const stderr = result.stderr.toString();
   return {
-    code: result.exitCode,
+    code: exitStatus(result, cmd, stderr),
     stdout: raw.trim(),
     raw,
-    stderr: result.stderr.toString(),
+    stderr,
   };
 }
 
@@ -53,16 +55,18 @@ function homeEnv(home: string): Record<string, string> {
 }
 
 function install(cwd: string, env: Record<string, string> = {}) {
-  const result = Bun.spawnSync([process.execPath, SCRIPT], {
+  const argv = [process.execPath, SCRIPT];
+  const result = Bun.spawnSync(argv, {
     cwd,
     env: { ...process.env, ...homeEnv(cleanHome), ...env },
     stdout: "pipe",
     stderr: "pipe",
   });
+  const stderr = result.stderr.toString();
   return {
-    code: result.exitCode,
+    code: exitStatus(result, argv, stderr),
     stdout: result.stdout.toString().trim(),
-    stderr: result.stderr.toString(),
+    stderr,
   };
 }
 

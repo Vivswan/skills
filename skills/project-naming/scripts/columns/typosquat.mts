@@ -270,8 +270,7 @@ function stringsOf(json: string, path: string[], pick: (item: unknown) => unknow
 }
 
 type Source =
-  | { registry: string; names: string[]; basis: string }
-  | { registry: string; error: string };
+  { registry: string; names: string[]; basis: string } | { registry: string; error: string };
 
 type PopularList = {
   registry: string;
