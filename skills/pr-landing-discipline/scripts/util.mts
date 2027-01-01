@@ -5,7 +5,11 @@
 
 import { readFileSync } from "node:fs";
 
-/** The variables that choose which repository or config file git reads: a hook exports them for its own repository, and GIT_CONFIG redirects git config to one file, so no child of either command inherits them. Every other variable stays, the user's config included. */
+/**
+ * The variables that choose which repository or config file git reads: a hook exports them for
+ * its own repository, and GIT_CONFIG redirects git config to one file, so no child of either
+ * command inherits them. Every other variable stays, the user's config included.
+ */
 export const GIT_ENV_CLEARED = [
   "GIT_DIR",
   "GIT_WORK_TREE",

@@ -36,8 +36,13 @@ export function utf16(kind: Kind, value: string, order: string): string {
   return `${tag(kind, value)} in UTF-16${order} bytes`;
 }
 
+/** The clause a hit on the ExampleCorp needle carries. */
 export const CORP = tag("name", "ExampleCorp");
+
+/** The clause a hit on the Real Name needle carries. */
 export const REAL_NAME = tag("name", "Real Name");
+
+/** The clause a hit on the email needle carries. */
 export const EMAIL = tag("email", "real.name@example.net");
 
 /** The closing block's declaration of the kinds read, every kind. */

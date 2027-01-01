@@ -161,6 +161,10 @@ function run(argv: readonly string[], overlay: Record<string, string> = {}): Run
       return { status: null, stdout: "", stderr: "", missing: true };
     broken(`${argv[0]} could not run`, [argv.join(" "), reason(error)]);
   }
+  if (result.exitCode === null) {
+    const signal = result.signalCode ?? "an unknown signal";
+    broken(`${argv[0]} was killed by ${signal}`, [argv.join(" ")]);
+  }
   return {
     status: result.exitCode,
     stdout: result.stdout?.toString() ?? "",
@@ -301,7 +305,11 @@ function gathered(sources: readonly Gathered[]): NeedleEntry[] {
   return [...once.values()].sort(compareEntries);
 }
 
-/** Every checkout of the repository the command runs in, the linked worktrees included, or none outside one, git's words read in C. A repository git refuses to read (dubious ownership) is a stop, since the guard below cannot be judged and the identity read would be short. */
+/**
+ * Every checkout of the repository the command runs in, the linked worktrees included, or none
+ * outside one, git's words read in C. A repository git refuses to read (dubious ownership) is a
+ * stop, since the guard below cannot be judged and the identity read would be short.
+ */
 function repositoryRoots(): string[] {
   const argv = ["git", "rev-parse", "--show-toplevel"];
   const result = run(argv, { LC_ALL: "C" });

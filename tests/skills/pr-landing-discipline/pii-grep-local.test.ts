@@ -37,12 +37,16 @@ import {
 
 // The local forms, --range and --staged, on a scratch repository, and the usage exits.
 
+/** The file's temp fixtures and the gh shim, one owner per file. */
 const { temp, shim } = piiGrepHarness();
 
 /** An added contact line met by the ExampleCorp needle, the hit the staged cases share. */
 const CONTACT = new RegExp(`^index:[0-9]+: ${CORP}: \\+contact: ExampleCorp$`);
 
+/** The clause a hit on the old fixture's count carries. */
 const FIGURE_12345 = tag("figure", "12345");
+
+/** The clause a whole read as UTF-16LE carries when it meets ExampleCorp. */
 const CORP_LE = utf16("name", "ExampleCorp", "LE");
 
 // --- the local forms, on a scratch repository ------------------------------------------------
@@ -1645,7 +1649,17 @@ describe("--staged", () => {
     const result = run(["--staged", "--needles", needles, "--message", message], repo);
     expect(result).toEqual({
       code: EXIT_HITS,
-      stdout: `message:1: ${tag("name", OMICRON_SIGMA)}: ${OMICRON_SIGMA_ALPHA}\nmessage:2: ${tag("name", "examplecorp")}: by EXAMPLECORP\nrefused: 2 hits\n  2 lines from 2 sources: 1 index, 1 message\n  2 needles\n${KIND_LINE}\n${shaLine(needles)}\n${NEXT}\n`,
+      stdout: [
+        `message:1: ${tag("name", OMICRON_SIGMA)}: ${OMICRON_SIGMA_ALPHA}`,
+        `message:2: ${tag("name", "examplecorp")}: by EXAMPLECORP`,
+        "refused: 2 hits",
+        "  2 lines from 2 sources: 1 index, 1 message",
+        "  2 needles",
+        KIND_LINE,
+        shaLine(needles),
+        NEXT,
+        "",
+      ].join("\n"),
       stderr: "",
     });
   });

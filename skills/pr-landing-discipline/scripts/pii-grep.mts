@@ -1278,7 +1278,11 @@ function readForm(form: Form): Reading {
   }
 }
 
-/** The typed needle file's entries of the kinds read, and the sha256 of its bytes, so the closing block names the file of record the verdict stands on. A file with no such entry asks no question, and is a usage error, unless a replaced fixture is about to add its figures. */
+/**
+ * The typed needle file's entries of the kinds read, and the sha256 of its bytes, so the closing
+ * block names the file of record the verdict stands on. A file with no such entry asks no
+ * question, and is a usage error, unless a replaced fixture is about to add its figures.
+ */
 function readNeedleFile(
   path: string,
   kinds: ReadonlySet<Kind>,

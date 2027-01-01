@@ -24,14 +24,19 @@ import { tempDirs } from "../../helpers/temp-dirs";
 // enters a fixture. Counts print and values never, and the file's bytes and digest are the same
 // twice over.
 
+/** The command under test. */
 const SCRIPT = join(ROOT, "skills", "pr-landing-discipline", "scripts", "needle-file.mts");
 
+/** Written. */
 const EXIT_OK = 0;
+
+/** A flag or a file argument was wrong. */
 const EXIT_USAGE = 2;
 
 /** The phrases the skill adds, as the file sorts them. */
 const PHRASES = ["Co-Authored-By:", "Generated with", "measured from", "real logs"];
 
+/** The file's temp fixtures, one owner per file. */
 const temp = tempDirs();
 
 /** What the shimmed machine answers: each command's output, or its absence from PATH. */
