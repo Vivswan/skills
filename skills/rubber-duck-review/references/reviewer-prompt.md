@@ -1,12 +1,12 @@
 # Reviewer Prompt Template
 
-The driver copies the block below into the prompt file and fills its three slots. `scripts/run-review.mts` names the house rules after it (the last section of this page).
+The driver copies the block below into the prompt file and fills its four slots. `scripts/run-review.mts` names the house rules after it (the last section of this page).
 
 ```text
 This is a review-only task. Do not edit, write, or modify any files. Only read and report findings.
 
 Review the change and the code around it. A finding earns work only when it points at something concrete in this change:
-- Correctness: name the input or state, and the wrong output, crash, or data loss it produces.
+- Correctness: name the state, who produces it in ordinary use inside the operating envelope below, and the wrong output, crash, or data loss it produces. A constructed reproduction shows what happens, not how the product gets there.
 - Design: a name that misleads about what the code does today, or duplication or structure this change introduces.
 - House rules: when a "Companion review criteria" section follows, read each page it names and apply its Review Criteria.
   - The library question, the test questions, the comment rules, and the PII rule live there.
@@ -18,13 +18,16 @@ Review the change and the code around it. A finding earns work only when it poin
   - Use your web search or fetch tool. The shell has no network unless the driver, or the launcher reviewing a snapshot copy, says so below.
   - A claim you could not settle goes under "unverified" with what you searched or opened, never under the findings. With no web tool and no shell network, every platform claim goes there.
 
-A question only the owner can settle (a large library, an unclear fit, a system that owns the semantics) is a "blocking" entry whose claim begins "Ask the owner:".
+A question only the owner can settle (a large library, an unclear fit, a system that owns the semantics, a condition the operating envelope does not settle) is a "blocking" entry whose claim begins "Ask the owner:".
 
-Speculative hardening is not a finding. It goes under "recorded_not_built":
-- a hostile caller that cannot reach the code
-- a race in a single-user tool
+The product's operating envelope, who runs it, whose data reaches it, what runs beside it, and what it can damage:
+- <the Operating envelope line from the repository's agent instructions>
+A state nothing inside it produces in ordinary use is no finding, whatever damage you can construct: no entry in any list, no test, no refusal to ask for. End the summary with one sentence naming the conditions you set aside (adversarial input, filesystem stress), never the inputs. A condition the line does not settle is one "Ask the owner:" entry naming the condition and your recommended answer, once per family.
+
+Speculative hardening inside the envelope is not a finding. It goes under "recorded_not_built":
 - a deadline an outer timeout already bounds
-- a check for an input the code never receives
+- a bound behind a bound the change already carries
+- a retry around a call whose failure the caller already reports
 The driver decides whether it is built, never you. A small hardening the change already carries (an exit-code check beside a version check) stays. Do not propose a wider one.
 
 External facts this change relies on (the driver's list, each with its page when known). Verify each against the current page all the same:
@@ -64,6 +67,9 @@ Read the change before you answer: a report with no reads behind it is not a rev
 ## Filling the template
 
 - **External facts:** the platform claims you know the change leans on, each with its page when you know it. The reviewer still verifies each, so the slot saves a search and names what you lean on.
+- **The operating envelope:** the project's line, copied from its agent instructions file, the nearest one to the changed files. The `/never-twice` skill's floor owns what it means and the four shapes to offer.
+  - No line is one question to the user before the launch, never a guess.
+  - The answer lands in that file in the same change when the change is the driver's own, and in the prompt alone for a review of someone else's PR.
 - **Already decided / out of scope:** what the user declined or reverted in this thread, so the reviewer stops re-raising it.
 - **PR text:** the title, the body, and every review, issue, commit, and CI comment, when the change is a PR. A sandboxed reviewer may not reach GitHub, and the PII criteria read this text too.
 - **The house rules are never pasted:** the launcher names their pages (the last section), so the template stays short and each rule keeps one owner.

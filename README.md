@@ -155,8 +155,10 @@ graph LR
   om --> pld
   om --> wh
   rrd --> wt
-  pld --> rdr
+  pld <--> rdr
   cs --> nt
+  pld --> nt
+  om --> nt
   cs --> nis
   tit --> nis
   tit --> wt

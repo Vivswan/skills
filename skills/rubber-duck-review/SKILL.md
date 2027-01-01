@@ -88,6 +88,10 @@ A result is keyed by the artifact's commit once committed, and for a staged draf
 - **The report is one JSON object:** `blocking`, `non_blocking`, and `unverified` arrays of `{where, claim, evidence}`, a `recorded_not_built` string array, and a `summary`.
   - Paste the report-format block from the template.
   - Every reviewer has only the prompt to go on, and the script's own reading of the final message holds each to the same contract.
+- **Paste the project's operating envelope line** into its slot, from the repository's agent instructions (the `/never-twice` skill's floor owns it).
+  - No line, or one that does not cover what the change touches, is one question to the user before the launch, with a recommendation.
+  - The answer goes into that file in the same change when the change is yours, and into the prompt alone for a review of someone else's PR (the `/reply-and-review-discipline` skill).
+  - A document judge (step 2b) gets no line: it judges an artifact, not a product.
 - If the user has already declined or reverted something in this thread, add a short `Already decided / out of scope` section so the reviewer does not keep re-raising it.
 - On a re-review, state which fixes were already applied so it focuses on what remains.
 
@@ -156,10 +160,10 @@ A verdict whose trajectory shows a single `git diff` and no reads of the changed
 - **Treat valid "non-blocking" feedback as real work** when it is a correctness or maintainability finding with a demonstrated effect in this change.
   - A small, obvious hardening that rides along in the same change is fine (an exit-code check beside a version check, a bound where a bound is one argument).
   - The stop sign is the cascade: when each review round finds one more hypothetical bypass of the last hardening, the target is widening. Keep the first round's minimal form and record the rest under `Recorded, not built`.
-  - A demonstrable defect found in a later round is still work under the first bullet.
-  - Items under `Recorded, not built` are not work: leave them in the report and open no task or PR for them, unless the user asks. The other exception is a repository with outside users or a hostile-input surface (a published package, a public service): surface those items to the user with the concrete risk, and build only the ones they confirm.
+  - A defect found in a later round is still work under the first bullet when ordinary use inside the operating envelope produces it; a construction nothing inside it produces is not, whatever the round.
+  - Items under `Recorded, not built` are not work: leave them in the report and open no task or PR for them, unless the user asks. Whether strangers' input or a hostile caller is inside the envelope was settled once, when the project's line was written (the `/never-twice` skill's floor), never per item.
 - **Fix valid non-blocking findings as well as the blocking ones,** including fixes that improve maintainability (clearer naming, removed duplication, simpler structure).
-  - A `blocking` entry whose claim begins `Ask the owner:` is a question, not a finding: put it to the user with the library or the system that owns the semantics named, and build nothing on it until they answer. It holds the change like any blocking finding.
+  - A `blocking` entry whose claim begins `Ask the owner:` is a question, not a finding: put it to the user with the library, the system that owns the semantics, or the envelope condition named, and build nothing on it until they answer. It holds the change like any blocking finding.
   - Skip a valid finding only when the fix would conflict with the design, reach outside the change under review, or go against an explicit user decision. Record why.
   - A confirmed library finding on code the change depends on is never skipped as outside the change: it becomes a follow-up task, an issue or the session's task list (the `/code-standards` skill's rule). A large library or an unclear fit waits on the owner's answer first.
   - A finding you judge incorrect or inapplicable is not skipped but rejected, per the next bullet.
@@ -181,7 +185,9 @@ A verdict whose trajectory shows a single `git diff` and no reads of the changed
   - That convergence IS the gate: nothing commits or lands until the review has converged on the exact final content of the change being landed.
   - At commit time that is the staged diff, since Git commits the index, not the tree. At merge time it is the branch or PR diff.
   - This is the single definition of review convergence. Skills that gate on it (e.g. `/pr-landing-discipline`'s Converged) point here rather than restating it.
-- **A converged report names the rubric it ran against:** the prompt file's path, or a one-line digest of its criteria (the report's `criteria` list plus the prompt's own) and its `Already decided` list.
+- **A round whose only rows are states outside the operating envelope is converged.** Drop the rows; nothing is relaunched for them.
+  - Every such row is one finding class for the toil budget (the `/pr-landing-discipline` skill's `references/bot-comments.md`, Recurring finding classes). A second round of them sends the driver to the prompt as sent, the launcher's kept snapshot (`references/report.md`, The scratch dir) or the prompt given to a dedicated tool, to check its line before any third round.
+- **A converged report names the rubric it ran against:** the prompt file's path, or a one-line digest of its criteria (the report's `criteria` list plus the prompt's own), the operating envelope line it ran under, and its `Already decided` list.
   - Instructions move mid-run, and a lead reading "converged" needs to see which version it converged on.
   - Specimen: three builders reported "converged" against a rubric the owner had superseded while their rounds ran; nothing in their reports showed it. One line per report would have.
 - **A gate is judged by its yield.**

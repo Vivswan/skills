@@ -103,7 +103,7 @@ Confirm what the repo itself answers instead of asking open-ended: branch protec
 
   The user's merge never blocks building or starting a dependent track or whatever the graph unblocks next. Dependent work takes its base from section 6, and only a fork-only chain waits for the merge before opening the next PR.
 - **Never drop incidental findings silently** (failing tooling, drifted docs, an unrelated bug, a defective skill or memory). Board them immediately and triage the in-scope ones, or report them to the user when out of session scope.
-  - **First, the `/never-twice` skill's floor.** A failure that passes its judgment is sized next.
+  - **First, the operating envelope, then the `/never-twice` skill's floor.** A state nothing inside the project's line produces in ordinary use is no finding and gets no row; a failure that passes the floor's judgment is sized next.
 
     One that does not is repaired, tracked on the board, and recorded in the report or PR body, with no guard. An unclear call, or a fix that still seems right below the floor, is a question to the user, not a track.
   - **Then, if so, its size.** Small (a bounded fix with an obvious shape) becomes its own track and lands by the session's gate and cadence, with no extra ask about the finding itself.

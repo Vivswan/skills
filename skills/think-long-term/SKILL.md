@@ -80,7 +80,7 @@ Which layer or scope owns it is part of the answer: per user or per machine, acc
 
 **Fix:** a structural cost paid on every edit. Editing a simple thing is becoming too complex; one exception per surprise, each a review round.
 
-**Do not fix:** an imagined incident. A one-off, an outage, a case normal operation rarely produces.
+**Do not fix:** an imagined incident. A one-off, an outage, a case normal operation rarely produces, where normal operation is what the project's operating envelope line declares (the `/never-twice` skill's floor).
 
 - **The `/never-twice` skill's floor** owns the judgment of what earns a guard.
 - **The speculative-hardening rule** (the `/rubber-duck-review` skill's step 6) owns what a reviewer may raise.

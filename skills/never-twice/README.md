@@ -17,7 +17,9 @@ The test for whatever ships: if a new member of the failure class appears tomorr
 
 A runtime guard that fails loudly but late, after shipping, is an instance fix, not a rung.
 
-The ladder stands on a floor: whether a failure earns a guard is a judgment weighed per scenario (reproduction, cause, how often normal operation produces the trigger, the guard's cost and home), with two constraints: a fixture reproduces an observed failure and the guard lives where the condition lives, never a local stand-in for a condition elsewhere; an unreproduced incident with unknown cause is recorded, never guarded.
+The ladder stands on a floor: whether a failure earns a guard is a judgment weighed per scenario (reproduction, cause, how often normal operation produces the trigger, the guard's cost and home). Normal operation is what the project's operating envelope line declares.
+
+Two constraints hold: a fixture reproduces an observed failure, and the guard lives where the condition lives, never a local stand-in for a condition elsewhere. An unreproduced incident with unknown cause is recorded, never guarded.
 
 ## Install
 
@@ -39,6 +41,7 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/never-twice -g
   - A failure that passes it climbs the ladder, with the guard where the condition lives and no local stand-in for a condition elsewhere
   - One that does not is repaired and recorded (where seen, what observed)
   - An unclear call goes to the user, never built quietly or dropped silently
+  - A state nothing inside the project's operating envelope produces in ordinary use gets no guard, test, or row, and a missing line is the user's question, never a guess
 - Names the failure class in one sentence. If it cannot be named, it is not a class yet
 - Finds the substrate that admits new members: convention-synced artifacts, strings where closed sets belong, state kept in prose, hand-typed rituals
 - Climbs as close to rung 1 as the task allows and ships it, proposing a test or structure of a kind the task did not ask for and building it only on the owner's word. A lower-rung fallback ships only with the more durable rung's gap named and tracked, and a rule of absence at rung 3 has none

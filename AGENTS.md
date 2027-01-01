@@ -37,6 +37,8 @@ Skills: Installable, plugin-ready skills that give coding agents disciplined wor
 
 Installable skills for coding agents. Consumers run `npx skills add Vivswan/skills`. There is no release pipeline: main is what ships.
 
+Operating envelope: a skills collection strangers install and run on their own machines; its scripts read the installer's own files and repositories, call GitHub and the review backends, and remove the worktrees and local branches the installer names; several agent sessions share one repository through worktrees; the watch daemon reads GitHub activity and relays who wrote where with a link, never the posted text.
+
 ### Principles
 
 - A skill is example-led: worked commands and copy-paste blocks a cold agent can follow, never abstract prose.

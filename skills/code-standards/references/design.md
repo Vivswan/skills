@@ -137,6 +137,10 @@ How to apply:
 
 Malformed input or state with one unambiguous repair is repaired at the boundary, reported where a user would want to know, and the program continues. Input with no repair, or with several candidate repairs, is refused at that same boundary. Nothing malformed passes through to fail later.
 
+The malformed input to handle is what ordinary use inside the project's operating envelope can produce (the `/never-twice` skill's floor owns the line). A construction nothing inside it produces earns no branch.
+
+What the owning system refuses loudly at the call site needs no pre-check, and our code surfaces its error with the path. What it accepts or transforms silently (a decoder replacing invalid bytes, a parser keeping the last duplicate key) is the boundary's to settle when the envelope says that input arrives.
+
 Ownership follows the direction of data:
 
 | The data                                                                                                                | Ownership             | At the boundary                      |
