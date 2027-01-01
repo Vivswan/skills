@@ -379,8 +379,9 @@ function commandLines(probe: string, spellings: readonly Buffer[]): CommandLine[
 // Whether the byte after a spelling ends the path: the line's end, or an ASCII byte outside a
 // name (a slash, a shell or list delimiter, a quote). A name byte is a sibling's name going on
 // (/wt-2 beside /wt), and a non-ASCII byte is taken as a name's.
-const endsPath = (after: number | undefined): boolean =>
-  after === undefined || (after < 0x80 && !NAME_BYTES.has(after));
+function endsPath(after: number | undefined): boolean {
+  return after === undefined || (after < 0x80 && !NAME_BYTES.has(after));
+}
 
 // Where a command line references the tree under one of its spellings: the spelling at any
 // offset, ended there (`--project=/wt`, `/wt/bin/python`, `PATH=/wt/bin:`). Null when it does not.

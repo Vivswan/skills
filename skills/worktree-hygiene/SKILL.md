@@ -54,7 +54,10 @@ Why the placement is a rule and not a taste:
 
 `scripts/retire-branch.mts --worktree` removes one worktree and deletes no branch. It refuses a dirty tree (untracked files included, whatever `status.showUntrackedFiles` says, and edits hidden by `assume-unchanged` or `skip-worktree`), a locked tree, an operation in progress, a live process with its cwd inside the tree or naming the tree on its command line (`uv run --project <tree>`, `git -C <tree>`, `<tree>/.venv/bin/python`), and a HEAD or per-worktree ref holding a commit that no branch, tag, or remote-tracking ref reaches.
 
-One limit: an unflagged tracked edit that a clean filter strips, or that `core.checkStat=minimal` hides behind an unchanged size and mtime, can escape every status read, and then neither the script nor git's own check refuses it.
+Two limits:
+
+- **A hidden tracked edit:** an unflagged tracked edit that a clean filter strips, or that `core.checkStat=minimal` hides behind an unchanged size and mtime, can escape every status read, and then neither the script nor git's own check refuses it.
+- **A writer by another spelling:** the command-line scan matches the tree's physical, listed, and registered spellings as written, so a process naming the tree by a relative path or by a symlink other than its registered one can be missed. Look for such a writer yourself before `--execute`.
 
 Rehearse, then remove:
 
