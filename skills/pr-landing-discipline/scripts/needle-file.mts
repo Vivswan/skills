@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // The session's typed needle file, written from the machine's own sources, so nobody types an
 // identifier into a file and every machine gets its own list. A value never prints: the step
-// lines carry counts by kind, the closing block the path and the file's sha256.
+// lines carry counts by kind, the closing block the count and the file's sha256.
 
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -70,7 +70,7 @@ const USAGE = [
   "  --extras <file>   entries the machine cannot know, one JSON object per line: kind and value",
   "  --help, -h        this help, from any position on the line",
   "prints: one line per source with its counts by kind, never a value",
-  "        a closing block: ok with the count, the path, and the file's sha256",
+  "        a closing block: ok with the count and the file's sha256",
   "exits:  0  written",
   "        2  usage: a flag, no output path, one inside the repository, or a bad extras line",
   "        3  a source could not be read, nothing was written",
@@ -184,9 +184,9 @@ function spoken(bytes: Uint8Array | undefined, argv: readonly string[]): string 
   }
 }
 
-/** The values of environment variables that are set and not empty. */
+/** The values of environment variables that are set and not blank, trimmed as git trims its own. */
 function envValues(...keys: readonly string[]): string[] {
-  return keys.map((key) => process.env[key] ?? "").filter((value) => value !== "");
+  return keys.map((key) => (process.env[key] ?? "").trim()).filter((value) => value !== "");
 }
 
 /** The first line a command printed when it is a handle, else null. */
@@ -213,14 +213,17 @@ function gitValues(key: string): string[] {
 
 /** git's identity: every configured user.name and user.email, and the author and committer identities the environment sets, which git uses ahead of the config. */
 function gitSource(): Gathered {
-  const names = [...gitValues("user.name"), ...envValues("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME")];
-  const emails = [
+  const names = new Set([
+    ...gitValues("user.name"),
+    ...envValues("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"),
+  ]);
+  const emails = new Set([
     ...gitValues("user.email"),
     ...envValues("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"),
-  ];
+  ]);
   const entries = [
-    ...names.map((value) => entryOf("name", value)),
-    ...emails.map((value) => entryOf("email", value)),
+    ...[...names].map((value) => entryOf("name", value)),
+    ...[...emails].map((value) => entryOf("email", value)),
   ];
   if (entries.length === 0) return { label: "git", entries, none: "no identity set" };
   return { label: "git", entries };
@@ -338,18 +341,22 @@ function gathered(sources: readonly Gathered[]): NeedleEntry[] {
   return [...once.values()].sort(compareEntries);
 }
 
-/**
- * Every checkout of the repository the command runs in, the linked worktrees included, or none
- * outside one, git's words read in C. A repository git refuses to read (dubious ownership) is a
- * stop, since the guard below cannot be judged and the identity read would be short.
- */
-/** Whether the directory `dir`, which exists, sits in a git repository, wherever the command runs. One git refuses to read (dubious ownership) is a stop. */
+/** Whether the directory `dir`, which exists, sits in a git repository, wherever the command runs: a work tree, a `.git` directory, or a bare repository, which `--git-dir` answers for alike. One git refuses to read (dubious ownership) is a stop. */
 function insideRepository(dir: string, what: string): boolean {
-  const argv = ["git", "-C", dir, "rev-parse", "--show-toplevel"];
+  const argv = ["git", "-C", dir, "rev-parse", "--git-dir"];
   const result = gitRun(argv, { LC_ALL: "C" });
   if (result.status === 0) return true;
   if (/not a git repository/.test(result.stderr)) return false;
   unanswered(argv, result.status, what);
+}
+
+/** Whether `path` is a directory; a path that cannot be read is a stop. */
+function isDirectory(path: string): boolean {
+  try {
+    return lstatSync(path).isDirectory();
+  } catch (error) {
+    broken(`${quoted(path)} could not be read`, [reason(error)]);
+  }
 }
 
 /** The real path of `path`, or null when nothing is there; a path that cannot be read is a stop. */
@@ -398,6 +405,7 @@ function isLink(path: string): boolean {
  */
 function outsideRepository(out: string, extras: string | null): string {
   const { anchor, below } = existingAncestor(dirname(out));
+  if (!isDirectory(anchor)) usage(`--out ${quoted(out)} sits under a file, not a directory`);
   const real = join(anchor, ...below, basename(out));
   if (isLink(real)) usage(`--out ${quoted(out)} is a symbolic link, so name the file itself`);
   if (extras !== null && realpathOrNull(extras) === real)

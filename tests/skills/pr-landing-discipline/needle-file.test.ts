@@ -314,6 +314,18 @@ describe("needle-file.mts", () => {
     );
     expect(existsSync(join(repo, "needles.jsonl"))).toBe(false);
 
+    const intoGitDir = run(c, ["--out", join(repo, ".git", "needles.jsonl")]);
+    expect([intoGitDir.code, intoGitDir.stdout]).toEqual([EXIT_USAGE, ""]);
+    expect(intoGitDir.stderr).toStartWith(
+      `usage: --out ${join(repo, ".git", "needles.jsonl")} is inside a git repository\n`,
+    );
+    writeFileSync(join(c.dir, "plain.txt"), "a file\n");
+    const underFile = run(c, ["--out", join(c.dir, "plain.txt", "needles.jsonl")]);
+    expect([underFile.code, underFile.stdout]).toEqual([EXIT_USAGE, ""]);
+    expect(underFile.stderr).toStartWith(
+      `usage: --out ${join(c.dir, "plain.txt", "needles.jsonl")} sits under a file, not a directory\n`,
+    );
+
     const fromElsewhere = run(c, ["--out", join(repo, "made", "needles.jsonl")]);
     expect([fromElsewhere.code, fromElsewhere.stdout]).toEqual([EXIT_USAGE, ""]);
     expect(fromElsewhere.stderr).toStartWith(
@@ -381,13 +393,17 @@ describe("needle-file.mts", () => {
     const flagged = run(c, ["--out", other], c.dir, { NEEDLE_FILE: c.out });
     expect(flagged.code).toBe(EXIT_OK);
     expect(flagged.stdout).toContain("ok: 12 needles written\n");
+    expect(existsSync(other)).toBe(true);
+    expect(flagged.stdout).toContain(`  sha256 ${sha256(readFileSync(other, "utf8"))}\n`);
   });
 
-  test("the identities the environment sets join git's, the filesystem root is no home path, and a source printing bytes that are not UTF-8 stops the run", () => {
+  test("the identities the environment sets join git's, once each and never blank, the filesystem root is no home path, and a source printing bytes that are not UTF-8 stops the run", () => {
     const c = setUp();
     const withEnv = run(c, ["--out", c.out], c.dir, {
       GIT_AUTHOR_EMAIL: "ada@ci.example",
       GIT_COMMITTER_NAME: "Ada Committer",
+      GIT_AUTHOR_NAME: "   ",
+      GIT_COMMITTER_EMAIL: "ada@example.net",
     });
     expect(withEnv.code).toBe(EXIT_OK);
     expect(withEnv.stdout).toContain("git          2 names, 3 emails\n");

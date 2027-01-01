@@ -281,6 +281,16 @@ interface FixtureFile {
 /** A needle with its own pattern, for naming each needle a line or a whole meets. */
 interface Needle extends NeedleEntry {
   readonly alone: RegExp;
+
+  /** The needle's place in the file, so a hit names its needles in the file's order whatever batch met them. */
+  readonly order: number;
+}
+
+/** An entry with its escaped alternative and its place in the file, the cap already checked. */
+interface Escaped {
+  readonly entry: NeedleEntry;
+  readonly escaped: string;
+  readonly order: number;
 }
 
 /** A batch of needles under one pattern: the pattern says whether any is met, and only then are the batch's needles tested one by one. */
@@ -1319,30 +1329,44 @@ function alternative(entry: NeedleEntry): string {
   return `${before}${escaped}${after}`;
 }
 
-/** The needles as batches of escaped alternations under the Unicode case-insensitive flags (a lowercased line and needle would fold a final sigma apart), each pattern bounded in size, a needle past the bound by itself a usage error. */
-function batchesOf(entries: readonly NeedleEntry[], flags: string): Batch[] {
-  const groups: { escaped: string; entry: NeedleEntry }[][] = [];
-  let batch: { escaped: string; entry: NeedleEntry }[] = [];
-  let size = 0;
-  for (const entry of entries) {
+/**
+ * Every entry's escaped alternative, under the Unicode case-insensitive flags (a lowercased line
+ * and needle would fold a final sigma apart), each held to the pattern cap before any pattern is
+ * built, so a needle too large for the engine is this usage error and never the engine's.
+ */
+function escapedOf(entries: readonly NeedleEntry[]): Escaped[] {
+  return entries.map((entry, order) => {
     const escaped = alternative(entry);
     if (escaped.length > PATTERN_CHARS)
       usage(
         `a needle of ${escaped.length} characters escaped is past the pattern cap of ${PATTERN_CHARS}`,
       );
-    if (batch.length > 0 && size + escaped.length > PATTERN_CHARS) {
+    return { entry, escaped, order };
+  });
+}
+
+/** The items as batches of at most the cap's characters each, every pattern and every needle's own pattern built only now, after the cap held for every needle. */
+function batchesOf(items: readonly Escaped[], flags: string): Batch[] {
+  const groups: Escaped[][] = [];
+  let batch: Escaped[] = [];
+  let size = 0;
+  for (const item of items) {
+    if (batch.length > 0 && size + item.escaped.length > PATTERN_CHARS) {
       groups.push(batch);
       batch = [];
       size = 0;
     }
-    batch.push({ escaped, entry });
-    size += escaped.length + 1;
+    batch.push(item);
+    size += item.escaped.length + 1;
   }
   if (batch.length > 0) groups.push(batch);
-  // The cap above is checked for every needle before any pattern is built, so a needle too large for the engine is that usage error and never the engine's.
   return groups.map((group) => ({
     pattern: new RegExp(group.map((item) => item.escaped).join("|"), flags),
-    needles: group.map((item) => ({ ...item.entry, alone: new RegExp(item.escaped, flags) })),
+    needles: group.map((item) => ({
+      ...item.entry,
+      alone: new RegExp(item.escaped, flags),
+      order: item.order,
+    })),
   }));
 }
 
@@ -1381,13 +1405,9 @@ function wholeHits(source: Source, whole: Whole, matcher: Matcher): Hit[] {
         if (batch.pattern.test(text)) meet(text, UTF16_FORM[label], batch.needles, met);
     }
   }
-  return [...met].map(([needle, form]) => ({
-    where: source.where,
-    n: 0,
-    text: whole.label,
-    needle,
-    form,
-  }));
+  return inFileOrder([...met].map(([needle, form]) => ({ needle, form, order: needle.order }))).map(
+    ({ needle, form }) => ({ where: source.where, n: 0, text: whole.label, needle, form }),
+  );
 }
 
 /** A NUL byte in a line of a source read as text, a title, body, comment, or message: no text to grep (UTF-16 without a BOM reads as UTF-8 with a NUL between every character, and a needle never meets it), so a clean verdict would be a guess. */
@@ -1403,15 +1423,21 @@ function requireText(sources: readonly Source[]): void {
 
 /** Every needle with its own pattern, once, and the two matchers over them: every needle for content, the same less the provenance phrases for the PR-side text. */
 function matchersOf(entries: readonly NeedleEntry[]): Matchers {
+  const items = escapedOf(entries);
   const plain = batchesOf(
-    entries.filter((entry) => entry.kind !== "provenance"),
+    items.filter((item) => item.entry.kind !== "provenance"),
     "iu",
   );
   const provenance = batchesOf(
-    entries.filter((entry) => entry.kind === "provenance"),
+    items.filter((item) => item.entry.kind === "provenance"),
     "iu",
   );
   return { all: { batches: [...plain, ...provenance] }, plain: { batches: plain } };
+}
+
+/** Needles in the file's order, whatever batch met them. */
+function inFileOrder<T extends { readonly order: number }>(needles: T[]): T[] {
+  return needles.sort((a, b) => a.order - b.order);
 }
 
 /**
@@ -1427,9 +1453,11 @@ function scan(sources: readonly Source[], entries: readonly NeedleEntry[]): Hit[
   for (const source of sources) {
     const matcher = source.content ? matchers.all : matchers.plain;
     for (const line of source.lines) {
-      const met = matcher.batches
-        .filter((batch) => batch.pattern.test(line.text))
-        .flatMap((batch) => batch.needles.filter((needle) => needle.alone.test(line.text)));
+      const met = inFileOrder(
+        matcher.batches
+          .filter((batch) => batch.pattern.test(line.text))
+          .flatMap((batch) => batch.needles.filter((needle) => needle.alone.test(line.text))),
+      );
       if (met.length > 0) hits.push({ where: source.where, ...line, met, form: "UTF-8" });
     }
     for (const whole of source.wholes) hits.push(...wholeHits(source, whole, matcher));
