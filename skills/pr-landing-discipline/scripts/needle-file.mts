@@ -93,13 +93,15 @@ interface Gathered {
   readonly none?: string;
 }
 
-/** A command's answer: its status, stdout, and stderr, or `missing` for a program not on PATH. */
-interface Run {
-  readonly status: number | null;
+/** What a command that ran answered: its status, stdout, and stderr. */
+interface Answer {
+  readonly status: number;
   readonly stdout: string;
   readonly stderr: string;
-  readonly missing: boolean;
 }
+
+/** A command's outcome: `missing` for a program not on PATH, else its answer. A child a signal killed is a stop inside `run`, never an outcome. */
+type Run = { readonly missing: true } | ({ readonly missing: false } & Answer);
 
 function closing(
   word: "ok" | "broken" | "usage",
@@ -125,7 +127,7 @@ function broken(fact: string, detail: readonly string[] = [], next?: string): ne
 }
 
 /** The stop for a tool that failed on a read it had to answer: its words are never echoed, since they can name the account or the checkout. */
-function unanswered(argv: readonly string[], status: number | null, what: string): never {
+function unanswered(argv: readonly string[], status: number, what: string): never {
   broken(
     `${argv[0]} exited ${status}, so ${what} could not be read`,
     [argv.join(" ")],
@@ -157,8 +159,7 @@ function run(argv: readonly string[], overlay: Record<string, string> = {}): Run
   try {
     result = Bun.spawnSync([...argv], { stdin: "ignore", stdout: "pipe", stderr: "pipe", env });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT")
-      return { status: null, stdout: "", stderr: "", missing: true };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { missing: true };
     broken(`${argv[0]} could not run`, [argv.join(" "), reason(error)]);
   }
   if (result.exitCode === null) {
@@ -166,24 +167,30 @@ function run(argv: readonly string[], overlay: Record<string, string> = {}): Run
     broken(`${argv[0]} was killed by ${signal}`, [argv.join(" ")]);
   }
   return {
+    missing: false,
     status: result.exitCode,
     stdout: result.stdout?.toString() ?? "",
     stderr: result.stderr?.toString() ?? "",
-    missing: false,
   };
 }
 
 /** The first line a command printed when it is a handle, else null. */
-function handleOf(result: Run): string | null {
+function handleOf(result: Answer): string | null {
   const [first] = linesOf(result.stdout);
   return first !== undefined && HANDLE.test(first) ? first : null;
 }
 
 /** git config's values for a key, once each, across every config git reads here: the system, the global and what it includes, the repository's. Exit 1 is the key unset. */
+/** git's answer, git being the one program the command cannot do without. */
+function gitRun(argv: readonly string[], overlay: Record<string, string> = {}): Answer {
+  const result = run(argv, overlay);
+  if (result.missing) broken("git is not on PATH", [argv.join(" ")]);
+  return result;
+}
+
 function gitValues(key: string): string[] {
   const argv = ["git", "config", "--get-all", key];
-  const result = run(argv);
-  if (result.missing) broken("git is not on PATH", [argv.join(" ")]);
+  const result = gitRun(argv);
   if (result.status === 1) return [];
   if (result.status !== 0) broken(`git exited ${result.status}`, [argv.join(" ")]);
   return [...new Set(linesOf(result.stdout))];
@@ -226,7 +233,7 @@ function githubSource(): Gathered {
 }
 
 /** The user the Hugging Face CLI names: its user line in either form, else the bare first line of the older form and of huggingface-cli. */
-function huggingFaceUser(result: Run): string | null {
+function huggingFaceUser(result: Answer): string | null {
   const lines = linesOf(result.stdout);
   const named = lines.map((line) => HF_USER.exec(line)?.[1]).find((user) => user !== undefined);
   if (named !== undefined) return HANDLE.test(named) ? named : null;
@@ -312,13 +319,12 @@ function gathered(sources: readonly Gathered[]): NeedleEntry[] {
  */
 function repositoryRoots(): string[] {
   const argv = ["git", "rev-parse", "--show-toplevel"];
-  const result = run(argv, { LC_ALL: "C" });
-  if (result.missing) broken("git is not on PATH", [argv.join(" ")]);
+  const result = gitRun(argv, { LC_ALL: "C" });
   if (result.status !== 0 && /not a git repository/.test(result.stderr)) return [];
   if (result.status !== 0) unanswered(argv, result.status, "the repository");
 
   const listing = ["git", "worktree", "list", "--porcelain", "-z"];
-  const listed = run(listing, { LC_ALL: "C" });
+  const listed = gitRun(listing, { LC_ALL: "C" });
   if (listed.status !== 0) unanswered(listing, listed.status, "the repository's checkouts");
   const roots = listed.stdout
     .split("\0")
