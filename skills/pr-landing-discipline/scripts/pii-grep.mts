@@ -1,11 +1,33 @@
 #!/usr/bin/env bun
-// The READY PII grep of /pr-landing-discipline: what a change publishes, read whole, against a
-// needle file, one hit per line. Three forms read, one reading judges: a PR through gh (--pr), the
-// local commits since a base (--range), the index (--staged). A hit is never dismissed here. The
-// page keeps that reading (a year, a sha fragment, a port).
+// The READY PII grep of /pr-landing-discipline: what a change publishes, read whole, against the
+// typed needle file, one hit per line naming the needle's kind and id. Three forms read, one
+// reading judges: a PR through gh (--pr), the local commits since a base (--range), the index
+// (--staged). A hit is never dismissed here. The page keeps that reading (a year, a sha fragment,
+// a port, a login that is an ordinary word).
 
-import { readFileSync } from "node:fs";
-import { parseArgs } from "node:util";
+import { createHash } from "node:crypto";
+import { readFlags, type Values } from "./flags.mts";
+import {
+  entryKey,
+  entryOf,
+  IDENTIFIER_KINDS,
+  isKind,
+  KINDS,
+  type Kind,
+  type NeedleEntry,
+  parseEntries,
+} from "./needle-entries.mts";
+import {
+  ESCAPES,
+  GIT_ENV_CLEARED,
+  isControl,
+  quoted,
+  readInput,
+  shown,
+  textOf,
+  UTF8,
+  UTF8_ENCODER,
+} from "./util.mts";
 
 /** No hit. */
 const EXIT_CLEAN = 0;
@@ -27,27 +49,6 @@ const LINE_BREAK = /\r\n|\r|\n/;
 
 /** The patch headers that publish a path: the new side's file line, a rename's or copy's destination. */
 const HEADERS = ["+++ ", "rename to ", "copy to "] as const;
-
-/** The encoder for a quoted path's literal characters: git keeps them literal when core.quotePath is false. */
-const UTF8_ENCODER = new TextEncoder();
-
-/** The escapes git's C-style path quoting uses besides three-digit octal bytes. */
-const ESCAPES: Readonly<Record<string, number>> = {
-  a: 7,
-  b: 8,
-  f: 12,
-  n: 10,
-  r: 13,
-  t: 9,
-  v: 11,
-  '"': 34,
-  "\\": 92,
-};
-
-/** The same escapes the other way, for printing a path as git quotes it: the character to its escape. */
-const QUOTED: Readonly<Record<string, string>> = Object.fromEntries(
-  Object.entries(ESCAPES).map(([letter, byte]) => [String.fromCharCode(byte), `\\${letter}`]),
-);
 
 /** How far into a blob git looks for a NUL before calling the file binary. */
 const TEXT_PROBE = 8000;
@@ -102,8 +103,49 @@ const PATCH_FLAGS = [
   "--find-renames",
 ];
 
-/** The one decoder for command output and file arguments: a byte no UTF-8 text holds is a stop, never a replacement character that matches no needle, and a byte order mark stays, so the bytes read as UTF-16 are the bytes read. */
-const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+/** The pointer every holder reaches the needle file through when --needles is not given. */
+const NEEDLE_FILE = "NEEDLE_FILE";
+
+/** A Latin letter or a digit at an identifier's edge bounds it as a whole token; a CJK edge has no word boundary to hold it to. */
+const LATIN_WORD = /^[\p{Script=Latin}\p{N}]$/u;
+
+/** A combining mark belongs to the letter before it: no edge of its own, so a decomposed accent is read through to that letter. */
+const MARK = /^\p{M}$/u;
+
+/** The m ending an ANSI colour code behind its ESC, the raw byte or gh's `^[`, parameters split by `;` or `:`; a source's spelling of ESC arrives here through the decoded reading. A bare `[m` is none. Case-exact. */
+const ANSI_BEFORE = "(?<=(?-i:(?:\\x1b|\\^\\[)\\[[0-9;:]*m))";
+
+/** Before an identifier's Latin edge: no Latin letter or digit, marks on it or not, where a CJK neighbour is no glue, unless the letter is the m ending an ANSI colour code. */
+const BEFORE = `(?:(?<![\\p{Script=Latin}\\p{N}]\\p{M}*)|${ANSI_BEFORE})`;
+
+/** A run of percent-encoded bytes in a URL. */
+const PERCENT_RUN = /(?:%[0-9A-Fa-f]{2})+/g;
+
+/** The reader of a percent run's bytes: a byte no UTF-8 holds becomes the replacement character, and a byte order mark at the run's start stays, since it is a character there, not a file's preamble. */
+const PERCENT_DECODER = new TextDecoder("utf-8", { ignoreBOM: true });
+
+/** A source or JSON escape, each consumed from its own backslash, so an escaped backslash is one escape and the letter after it none: `\u{X}`, `\uXXXX`, `\xXX`, an octal `\NNN` up to `\377`, or a one-letter escape. */
+const ESCAPE =
+  /\\(?:u\{([0-9A-Fa-f]{1,6})\}|u([0-9A-Fa-f]{4})|x([0-9A-Fa-f]{2})|([0-3][0-7]{2}|[0-7]{1,2})|([nrtfbvae\\"'/]))/g;
+
+/** The character each one-letter escape spells. */
+const LETTER_ESCAPES: Readonly<Record<string, string>> = {
+  n: "\n",
+  r: "\r",
+  t: "\t",
+  f: "\f",
+  b: "\b",
+  v: "\v",
+  a: "\x07",
+  e: "\x1b",
+  "\\": "\\",
+  '"': '"',
+  "'": "'",
+  "/": "/",
+};
+
+/** After an identifier's Latin edge: no Latin letter or digit, and no combining mark, which would change the needle's last letter. */
+const AFTER = "(?![\\p{Script=Latin}\\p{N}\\p{M}])";
 
 /** The flags parseArgs reads. Which go together is checked once the values are in. */
 const FLAGS = {
@@ -112,6 +154,7 @@ const FLAGS = {
   range: { type: "string" },
   staged: { type: "boolean" },
   needles: { type: "string" },
+  kinds: { type: "string" },
   fixture: { type: "string", multiple: true },
   message: { type: "string" },
 } as const;
@@ -121,9 +164,10 @@ const FORMS = ["pr", "range", "staged"] as const;
 
 /** The three forms, as the help and every usage block print them. */
 const SYNOPSIS = [
-  "pii-grep.mts --pr <n> [--repo <owner/repo>] --needles <file> [--fixture <path>]...",
-  "pii-grep.mts --range <base>...<head> --needles <file> [--fixture <path>]...",
-  "pii-grep.mts --staged --needles <file> [--message <file>] [--fixture <path>]...",
+  "pii-grep.mts --pr <n> [--repo <owner/repo>] [--needles <file>] [--fixture <path>]...",
+  "pii-grep.mts --range <base>...<head> [--needles <file>] [--fixture <path>]...",
+  "pii-grep.mts --staged [--message <file>] [--needles <file>] [--fixture <path>]...",
+  "every form also takes --kinds <list>",
 ];
 
 /** What --help prints; what each form reads and every stop are on the skill's pii-grep page. */
@@ -131,19 +175,21 @@ const USAGE = [
   `usage: ${SYNOPSIS[0]}`,
   `       ${SYNOPSIS[1]}`,
   `       ${SYNOPSIS[2]}`,
+  `       ${SYNOPSIS[3]}`,
   "  --pr <n>           a pull request through gh: title, body, commits, diffs, reviews, comments",
   "  --repo <o/r>       the repository of --pr (default: what gh resolves)",
   "  --range <b>...<h>  the local commits of <base>..<head>: each message and its added lines",
   "  --staged           the index: the added lines of git diff --cached",
   "  --message <file>   with --staged, the proposed commit message, read whole",
-  "  --needles <file>   one fixed string per line, blank lines skipped",
+  `  --needles <file>   the typed needle file, one JSON entry per line (default: $${NEEDLE_FILE})`,
+  "  --kinds <list>     the kinds read, comma-separated (default: every kind)",
   "  --fixture <path>   a replaced real-data fixture, a path from the repository root, one flag each",
   "  --help, -h         this help, from any position on the line",
-  "prints: one line per hit, <where>:<line>: <text>",
+  "prints: one line per hit, <where>:<line>: <kind> <id>: <text>",
   "        a closing block: ok, or refused on hits, with what was read under it",
   "exits:  0  no hit",
   "        1  hits",
-  "        2  usage: a flag, a needle or message file missing, no needle, or one past the pattern cap",
+  "        2  usage: a flag, a needle or message file missing or malformed, a needle past the cap",
   "        3  a read failed, nothing was judged",
 ].join("\n");
 
@@ -166,7 +212,7 @@ type Form =
       readonly fixtures: readonly string[];
     };
 
-type Flags = ReturnType<typeof parseArgs<{ options: typeof FLAGS }>>["values"];
+type Flags = Values<typeof FLAGS>;
 
 /** What the API's schema says of an object's `body`: required (a review, a review comment, a commit comment), nullable (the pull request), or optional (an issue comment). */
 type BodyRule = "required" | "nullable" | "optional";
@@ -177,6 +223,16 @@ interface Options {
 
   /** The needle file's path. */
   readonly needles: string;
+
+  /** The kinds this run reads, the holder's declaration. */
+  readonly kinds: ReadonlySet<Kind>;
+}
+
+/** The needle file as a run read it: how many needles it took, the kinds it read, and the file's digest. */
+interface NeedlesRead {
+  readonly needles: number;
+  readonly kinds: ReadonlySet<Kind>;
+  readonly sha256: string;
 }
 
 /** One line of a source as read: its number within that source's text, and the text. */
@@ -192,11 +248,19 @@ interface Whole {
   readonly label: string;
 }
 
-/** One thing a change publishes, as a hit names it: title, body, commit <sha>, diff <sha>, review <id>, comment <id>, fixture <path>, index, message. Its lines are matched as text, its wholes as UTF-16. */
+/** One thing a change publishes. */
 interface Source {
+  /** How a hit names it: title, body, commit <sha>, diff <sha>, review <id>, comment <id>, fixture <path>, index, message. */
   readonly where: string;
+
+  /** Its lines, matched as text. */
   readonly lines: readonly Line[];
+
+  /** Its wholes, read as UTF-16. */
   readonly wholes: readonly Whole[];
+
+  /** Content (a diff, a fixture, the index) or a commit message, where a provenance phrase is the finding itself; false for the PR-side text that quotes the rule. */
+  readonly content: boolean;
 }
 
 /** A binary file not read as text: its path at the commit that published it, the index when the sha is empty, so a later commit's replacement hides no earlier revision from the read by eye. */
@@ -246,18 +310,46 @@ interface FixtureFile {
   readonly newText: string;
 }
 
-/** A needle with its own pattern, for the whole reading that names each needle met. */
-interface Needle {
-  readonly text: string;
+/** A needle with its own pattern, for naming each needle a line or a whole meets. */
+interface Needle extends NeedleEntry {
+  /** The needle's own pattern, for naming it once its batch's pattern met a line or a whole. */
   readonly alone: RegExp;
+
+  /** The needle's place in the file, so a hit names its needles in the file's order whatever batch met them. */
+  readonly order: number;
 }
 
-/** A matched line of a source read as text: its number, its text, and for a file read whole the file's path. */
+/** An entry with its escaped alternative and its place in the file, the cap already checked. */
+interface Escaped {
+  readonly entry: NeedleEntry;
+  readonly escaped: string;
+  readonly order: number;
+}
+
+/** A batch of needles under one pattern: the pattern says whether any is met, and only then are the batch's needles tested one by one. */
+interface Batch {
+  readonly pattern: RegExp;
+  readonly needles: readonly Needle[];
+}
+
+/** The needles a source is read against, in batches. */
+interface Matcher {
+  readonly batches: readonly Batch[];
+}
+
+/** The two matchers a run holds: every needle, and the same less the provenance phrases, for the sources those are never read in. */
+interface Matchers {
+  readonly all: Matcher;
+  readonly plain: Matcher;
+}
+
+/** A matched line of a source read as text: its number, its text, the needles it meets in the file's order, and for a file read whole the file's path. */
 interface TextHit {
   readonly where: string;
   readonly n: number;
   readonly text: string;
   readonly at?: string;
+  readonly met: readonly Needle[];
   readonly form: "UTF-8";
 }
 
@@ -266,7 +358,7 @@ interface WholeHit {
   readonly where: string;
   readonly n: 0;
   readonly text: string;
-  readonly needle: string;
+  readonly needle: Needle;
   readonly form: "UTF-16LE" | "UTF-16BE";
 }
 
@@ -339,40 +431,10 @@ function brief(text: string): string {
   return text.replace(/\b[0-9a-f]{40}\b/g, (sha) => sha.slice(0, 7));
 }
 
-/**
- * What parseArgs said without the explanation its error code appends: that text is fixed, so
- * cutting by it keeps a token holding any punctuation whole. Positionals are refused here, so an
- * unknown option carries no advice to cut.
- */
-function firstSentence(error: unknown): string {
-  const message = reason(error);
-  const code = typeof error === "object" && error !== null && "code" in error ? error.code : "";
-  if (code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") {
-    return (message.split("\n")[0] ?? message).replace(/\.$/, "");
-  }
-  if (code === "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL") {
-    return message.replace(/\. This command does not take positional arguments$/, "");
-  }
-  return message;
-}
-
-/** The variables that choose which repository git reads: a hook exports them for its own repository, which would redirect the scan, so no child inherits them. Every other variable stays, the user's config included. */
-const REPOSITORY_LOCATORS = [
-  "GIT_DIR",
-  "GIT_WORK_TREE",
-  "GIT_INDEX_FILE",
-  "GIT_COMMON_DIR",
-  "GIT_OBJECT_DIRECTORY",
-  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-  "GIT_NAMESPACE",
-  "GIT_CEILING_DIRECTORIES",
-  "GIT_DISCOVERY_ACROSS_FILESYSTEM",
-];
-
 /** A child process, git or gh: the inherited environment less the repository locators, no optional locks, replacement refs and grafts off, colors off (gh colors a piped reply under forced colors, and colored JSON parses as nothing), then `env`. */
 function run(argv: readonly string[], env: Record<string, string> = {}): Run {
   const child: Record<string, string | undefined> = { ...process.env };
-  for (const key of [...REPOSITORY_LOCATORS, "GH_FORCE_TTY"]) delete child[key];
+  for (const key of [...GIT_ENV_CLEARED, "GH_FORCE_TTY"]) delete child[key];
   Object.assign(child, {
     GIT_OPTIONAL_LOCKS: "0",
     GIT_NO_REPLACE_OBJECTS: "1",
@@ -416,21 +478,6 @@ function decoded(bytes: Uint8Array, what: string): string {
   } catch {
     broken(`${what} is not valid UTF-8`);
   }
-}
-
-/**
- * An input that must be UTF-8 text through and through, a needle, message, or fixture file: a byte
- * no UTF-8 holds, or a NUL (UTF-16 without a BOM reads as UTF-8 with one between every character),
- * is a stop naming the input, never a needle or a figure that matches nothing.
- */
-function textOf(bytes: Uint8Array, what: string): string {
-  const text = decoded(bytes, what);
-  if (text.includes("\0")) {
-    broken(`${what} holds a NUL byte, so it is not UTF-8 text`, [
-      "UTF-16 without a byte order mark reads this way",
-    ]);
-  }
-  return text;
 }
 
 function utf8OrNull(bytes: Uint8Array): string | null {
@@ -488,19 +535,6 @@ function sections(bytes: Uint8Array, what: string): Section[] {
 
 function readPatch(argv: readonly string[]): Section[] {
   return sections(readBytes(argv), argv.join(" "));
-}
-
-/** A file argument's text. One that does not exist is a usage error. One that exists and cannot be read (a directory, no permission, bytes that are not UTF-8) is a failed read. */
-function readText(flag: string, path: string): string {
-  let bytes: Uint8Array;
-  try {
-    bytes = readFileSync(path);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") usage(`${flag} ${quoted(path)} does not exist`);
-    broken(`${flag} ${quoted(path)} could not be read`, [reason(error)]);
-  }
-  return textOf(bytes, `${flag} ${quoted(path)}`);
 }
 
 function parseJson(text: string, what: string): unknown {
@@ -593,11 +627,12 @@ function allLines(text: string): Line[] {
 }
 
 /** A source read whole as text: its lines for the text reading, its bytes for the UTF-16 one. */
-function textSource(where: string, text: string): Source {
+function textSource(where: string, text: string, content: boolean): Source {
   return {
     where,
     lines: allLines(text),
     wholes: [{ bytes: Buffer.from(text, "utf8"), label: "read whole as UTF-16" }],
+    content,
   };
 }
 
@@ -656,43 +691,6 @@ function pushPieces(lines: Line[], n: number, text: string): void {
   const pieces = text.split(LINE_BREAK);
   if (pieces.at(-1) === "") pieces.pop();
   for (const piece of pieces) lines.push({ n, text: piece });
-}
-
-/** Whether a character steers a line or a terminal: a C0 control, DEL, or a C1 control. The tab alone is content. */
-function isControl(char: string, code: number): boolean {
-  return (code < 0x20 && char !== "\t") || code === 0x7f || (code >= 0x80 && code <= 0x9f);
-}
-
-/** A control character as git's C-style escape: its letter (`\a`, `\033` as octal), a C1 character as its UTF-8 bytes in octal. */
-function escaped(char: string, code: number): string {
-  if (code < 0x80) return QUOTED[char] ?? `\\${code.toString(8).padStart(3, "0")}`;
-  return [...UTF8_ENCODER.encode(char)].map((byte) => `\\${byte.toString(8)}`).join("");
-}
-
-/** A path as git prints it under core.quotePath=false: quoted only when a character would break the line, the quoting, or the terminal (a control character, a newline or a tab included, a double quote, a backslash), so a label stays one line. */
-function quoted(path: string): string {
-  if (path === "") return '""';
-  let out = "";
-  let quote = false;
-  for (const char of path) {
-    const code = char.codePointAt(0) ?? 0;
-    const named = QUOTED[char];
-    if (named !== undefined || isControl(char, code)) {
-      out += named ?? escaped(char, code);
-      quote = true;
-    } else out += char;
-  }
-  return quote ? `"${out}"` : path;
-}
-
-/** A hit's text or a diagnostic as printed: a control character as git's escape, so no published line steers the terminal and a diagnostic stays one line, the tab kept. */
-function shown(text: string): string {
-  let out = "";
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    out += isControl(char, code) ? escaped(char, code) : char;
-  }
-  return out;
 }
 
 /** Whether gh may respell a name in a JSON reply: gh turns a C0 or C1 control character, or the six-character JSON escape of one, into caret notation (the tab, newline, vertical tab, return, and DEL kept), and nothing turns that off. */
@@ -878,7 +876,7 @@ function figuresOf(text: string): string[] {
 function bodySource(kind: "review" | "comment", entry: unknown, rule: BodyRule): Source {
   const id = numberAt(entry, ["id"], kind);
   const where = `${kind} ${id}`;
-  return textSource(where, bodyOf(entry, rule, where));
+  return textSource(where, bodyOf(entry, rule, where), false);
 }
 
 /** Each commit's message and own published lines, the patch and the post-image blobs read by the form's readers. */
@@ -890,9 +888,14 @@ function commitSources(
   const sources: Source[] = [];
   const unread: Unread[] = [];
   for (const commit of commits) {
-    sources.push(textSource(`commit ${commit.sha}`, commit.message));
+    sources.push(textSource(`commit ${commit.sha}`, commit.message, true));
     const published = addedLines(patchOf(commit), `diff ${commit.sha}`, postImage(commit));
-    sources.push({ where: `diff ${commit.sha}`, lines: published.lines, wholes: published.wholes });
+    sources.push({
+      where: `diff ${commit.sha}`,
+      lines: published.lines,
+      wholes: published.wholes,
+      content: true,
+    });
     unread.push(...published.unread.map((path) => ({ sha: commit.sha, path })));
   }
   return { sources, unread };
@@ -904,7 +907,7 @@ function withFixtures(collected: Collected, files: readonly FixtureFile[]): Read
   return {
     sources: [
       ...collected.sources,
-      ...files.map((file) => textSource(`fixture ${quoted(file.path)}`, file.newText)),
+      ...files.map((file) => textSource(`fixture ${quoted(file.path)}`, file.newText, true)),
     ],
     unread: collected.unread,
     figures: [...new Set(figures.flat())],
@@ -1046,7 +1049,7 @@ function prBytes(api: Api, path: string, ref: string): Uint8Array {
 }
 
 function prFile(api: Api, path: string, ref: string): string {
-  return textOf(prBytes(api, path, ref), `--fixture ${quoted(path)} at ${brief(ref)}`);
+  return textOf(prBytes(api, path, ref), `--fixture ${quoted(path)} at ${brief(ref)}`, broken);
 }
 
 /** A file of the patch at `path` under the commit `ref`, from the API, its post-image whole: a regular file or a symlink, null for a submodule moved alone (the tree names it, and it has no blob), a stop for a tree, which the patch never names. */
@@ -1091,8 +1094,8 @@ function readPr(form: Extract<Form, { kind: "pr" }>): Reading {
     (commit) => (path) => prPostImage(api, path, commit.sha),
   );
   const sources: Source[] = [
-    textSource("title", stringAt(pr, ["title"], what)),
-    textSource("body", bodyOf(pr, "nullable", what)),
+    textSource("title", stringAt(pr, ["title"], what), false),
+    textSource("body", bodyOf(pr, "nullable", what), false),
     ...diffs.sources,
     ...prConversation(
       api,
@@ -1217,6 +1220,7 @@ function localFile(ref: string, path: string): string {
   return textOf(
     readBytes(["git", "cat-file", "blob", entry.sha]),
     `--fixture ${quoted(path)} at ${brief(where)}`,
+    broken,
   );
 }
 
@@ -1292,15 +1296,18 @@ function readRange(form: Extract<Form, { kind: "range" }>): Reading {
 }
 
 function readStaged(form: Extract<Form, { kind: "staged" }>): Reading {
-  const message = form.message === null ? null : readText("--message", form.message);
+  const message =
+    form.message === null ? null : readInput("--message", form.message, usage, broken);
   requireMerged();
   const index = addedLines(
     readPatch(["git", "-c", "core.quotePath=true", "diff", "--cached", ...PATCH_FLAGS]),
     "index",
     localBlobs(""),
   );
-  const sources: Source[] = [{ where: "index", lines: index.lines, wholes: index.wholes }];
-  if (message !== null) sources.push(textSource("message", message));
+  const sources: Source[] = [
+    { where: "index", lines: index.lines, wholes: index.wholes, content: true },
+  ];
+  if (message !== null) sources.push(textSource("message", message, true));
 
   return withFixtures(
     { sources, unread: index.unread.map((path) => ({ sha: "", path })) },
@@ -1319,37 +1326,84 @@ function readForm(form: Form): Reading {
   }
 }
 
-/** The needle file's lines, an editor's UTF-8 signature at its start dropped: a needle is a string to find in text, and the signature is no part of the first one. */
-function readNeedles(path: string): string[] {
-  const needles = readText("--needles", path)
-    .replace(/^\uFEFF/, "")
-    .split(LINE_BREAK)
-    .filter((line) => line.trim() !== "");
-  if (needles.length === 0) usage(`--needles ${quoted(path)} holds no needle`);
-  return needles;
+/**
+ * The typed needle file's entries of the kinds read, and the sha256 of its bytes, so the closing
+ * block names the file of record the verdict stands on. A file with no such entry asks no
+ * question, and is a usage error, unless a replaced fixture is about to add its figures.
+ */
+function readNeedleFile(
+  path: string,
+  kinds: ReadonlySet<Kind>,
+  fixtures: number,
+): NeedlesRead & { entries: NeedleEntry[] } {
+  const text = readInput("--needles", path, usage, broken);
+  const parsed = parseEntries(text, true);
+  if ("fault" in parsed) usage(`--needles ${quoted(path)} ${parsed.fault}`);
+  if (parsed.entries.length === 0) usage(`--needles ${quoted(path)} holds no entry`);
+
+  const entries = parsed.entries.filter((entry) => kinds.has(entry.kind));
+  if (entries.length === 0 && fixtures === 0)
+    usage(`--needles ${quoted(path)} holds no entry of the kinds read, ${[...kinds].join(", ")}`);
+  return {
+    entries,
+    needles: entries.length,
+    kinds,
+    sha256: createHash("sha256").update(text).digest("hex"),
+  };
 }
 
-/** The needles as escaped alternations under the Unicode case-insensitive flags (a lowercased line and needle would fold a final sigma apart), each pattern bounded in size, a needle past the bound by itself a usage error. */
-function patternsOf(needles: readonly string[], flags: string): RegExp[] {
-  const patterns: RegExp[] = [];
-  let batch: string[] = [];
-  let size = 0;
-  for (const needle of needles) {
-    const escaped = RegExp.escape(needle);
+/** An entry as a pattern alternative: its value in NFC, as every text is read, escaped, and for an identifier kind bounded at each Latin edge past any combining mark, so a login is never met inside a longer word and a name meets both its spellings. */
+function alternative(entry: NeedleEntry): string {
+  const value = entry.value.normalize("NFC");
+  const escaped = RegExp.escape(value);
+  if (!IDENTIFIER_KINDS.has(entry.kind)) return escaped;
+  const chars = [...value];
+  const first = chars.find((char) => !MARK.test(char)) ?? "";
+  const last = chars.findLast((char) => !MARK.test(char)) ?? "";
+  const before = LATIN_WORD.test(first) ? BEFORE : "";
+  const after = LATIN_WORD.test(last) ? AFTER : "";
+  return `${before}${escaped}${after}`;
+}
+
+/**
+ * Every entry's escaped alternative, under the Unicode case-insensitive flags (a lowercased line
+ * and needle would fold a final sigma apart), each held to the pattern cap before any pattern is
+ * built, so a needle too large for the engine is this usage error and never the engine's.
+ */
+function escapedOf(entries: readonly NeedleEntry[]): Escaped[] {
+  return entries.map((entry, order) => {
+    const escaped = alternative(entry);
     if (escaped.length > PATTERN_CHARS)
       usage(
         `a needle of ${escaped.length} characters escaped is past the pattern cap of ${PATTERN_CHARS}`,
       );
-    if (batch.length > 0 && size + escaped.length > PATTERN_CHARS) {
-      patterns.push(new RegExp(batch.join("|"), flags));
+    return { entry, escaped, order };
+  });
+}
+
+/** The items as batches of at most the cap's characters each, every pattern and every needle's own pattern built only now, after the cap held for every needle. */
+function batchesOf(items: readonly Escaped[], flags: string): Batch[] {
+  const groups: Escaped[][] = [];
+  let batch: Escaped[] = [];
+  let size = 0;
+  for (const item of items) {
+    if (batch.length > 0 && size + item.escaped.length > PATTERN_CHARS) {
+      groups.push(batch);
       batch = [];
       size = 0;
     }
-    batch.push(escaped);
-    size += escaped.length + 1;
+    batch.push(item);
+    size += item.escaped.length + 1;
   }
-  if (batch.length > 0) patterns.push(new RegExp(batch.join("|"), flags));
-  return patterns;
+  if (batch.length > 0) groups.push(batch);
+  return groups.map((group) => ({
+    pattern: new RegExp(group.map((item) => item.escaped).join("|"), flags),
+    needles: group.map((item) => ({
+      ...item.entry,
+      alone: new RegExp(item.escaped, flags),
+      order: item.order,
+    })),
+  }));
 }
 
 /** The text some bytes make read as UTF-16 one way round from one alignment, replacement characters for what is not UTF-16. */
@@ -1362,43 +1416,77 @@ function meet(
   text: string,
   form: "UTF-16LE" | "UTF-16BE",
   needles: readonly Needle[],
-  met: Map<string, "UTF-16LE" | "UTF-16BE">,
+  met: Map<Needle, "UTF-16LE" | "UTF-16BE">,
 ): void {
   for (const needle of needles) {
-    if (!met.has(needle.text) && needle.alone.test(text)) met.set(needle.text, form);
+    if (!met.has(needle) && needle.alone.test(text)) met.set(needle, form);
   }
+}
+
+/** The needles of every batch whose pattern meets `text`, each tested on its own, added to `met` under `form` unless an earlier reading met it first. */
+function meetBatches(
+  text: string,
+  form: "UTF-16LE" | "UTF-16BE",
+  batches: readonly Batch[],
+  met: Map<Needle, "UTF-16LE" | "UTF-16BE">,
+): void {
+  for (const batch of batches) if (batch.pattern.test(text)) meet(text, form, batch.needles, met);
+}
+
+/** The text with its percent-encoded runs decoded as UTF-8, a byte no UTF-8 holds becoming the replacement character, no letter, so a separator beside a stray byte is still read. */
+function percentDecoded(text: string): string {
+  return text.replace(PERCENT_RUN, (run) => {
+    const hexes = run.match(/[0-9A-Fa-f]{2}/g) ?? [];
+    return PERCENT_DECODER.decode(Uint8Array.from(hexes, (hex) => Number.parseInt(hex, 16)));
+  });
+}
+
+/** The text with its source and JSON escapes decoded, an escape no rule names left as written. */
+function escapeDecoded(text: string): string {
+  return text.replace(ESCAPE, (whole, braced, four, hex, octal, letter) => {
+    const point = braced ?? four ?? hex;
+    if (point !== undefined) {
+      const code = Number.parseInt(point, 16);
+      return code > 0x10ffff ? whole : String.fromCodePoint(code);
+    }
+    if (octal !== undefined) return String.fromCharCode(Number.parseInt(octal, 8));
+    return LETTER_ESCAPES[letter] ?? whole;
+  });
+}
+
+/** A text as written and, when it holds percent-encoding or escapes, as decoded, each in NFC: a separator, a CJK letter, or an identifier spelled that way is read as the character it spells, and an encoded Latin letter is glue as a plain one is. */
+function readings(text: string): string[] {
+  const texts = [text];
+  if (text.includes("%")) texts.push(percentDecoded(text));
+  if (text.includes("\\")) texts.push(escapeDecoded(text));
+  return [...new Set(texts.map((reading) => reading.normalize("NFC")))];
+}
+
+/** Needles in the file's order, whatever batch met them. */
+function inFileOrder<T extends { readonly order: number }>(needles: T[]): T[] {
+  return needles.sort((a, b) => a.order - b.order);
 }
 
 /**
  * The hits of one whole read as UTF-16: both byte orders from both alignments, the batched
  * patterns saying whether any needle is met at all and each needle then tested on its own, one
- * hit per needle met, at line 0 with the whole's label and the needle as the needle file spells
- * it, so dismissing one coincidence never clears another. The order named is the first reading
- * that met the needle, a fact about the match and not about the bytes' own encoding: ASCII in
- * one order reads the same in the other, shifted.
+ * hit per needle met, at line 0 with the whole's label and the needle by kind and id, so
+ * dismissing one coincidence never clears another. The order named is the first reading that
+ * met the needle, a fact about the match and not about the bytes' own encoding: ASCII in one
+ * order reads the same in the other, shifted.
  */
-function wholeHits(
-  source: Source,
-  whole: Whole,
-  needles: readonly Needle[],
-  patterns: readonly RegExp[],
-): Hit[] {
-  const met = new Map<string, "UTF-16LE" | "UTF-16BE">();
+function wholeHits(source: Source, whole: Whole, matcher: Matcher): Hit[] {
+  const met = new Map<Needle, "UTF-16LE" | "UTF-16BE">();
   for (const align of [0, 1]) {
     for (const label of UTF16) {
       if (whole.bytes.length <= align) continue;
-      const text = asUtf16(whole.bytes, label, align);
-      if (patterns.some((pattern) => pattern.test(text)))
-        meet(text, UTF16_FORM[label], needles, met);
+      for (const text of readings(asUtf16(whole.bytes, label, align)))
+        meetBatches(text, UTF16_FORM[label], matcher.batches, met);
     }
   }
-  return [...met].map(([needle, form]) => ({
-    where: source.where,
-    n: 0,
-    text: whole.label,
-    needle,
-    form,
-  }));
+  return inFileOrder([...met].map(([needle, form]) => ({ needle, form, order: needle.order }))).map(
+    ({ needle, form }) => ({ where: source.where, n: 0, text: whole.label, needle, form }),
+  );
 }
 
 /** A NUL byte in a line of a source read as text, a title, body, comment, or message: no text to grep (UTF-16 without a BOM reads as UTF-8 with a NUL between every character, and a needle never meets it), so a clean verdict would be a guess. */
@@ -1412,6 +1500,20 @@ function requireText(sources: readonly Source[]): void {
   }
 }
 
+/** Every needle with its own pattern, once, and the two matchers over them: every needle for content, the same less the provenance phrases for the PR-side text. */
+function matchersOf(entries: readonly NeedleEntry[]): Matchers {
+  const items = escapedOf(entries);
+  const plain = batchesOf(
+    items.filter((item) => item.entry.kind !== "provenance"),
+    "iu",
+  );
+  const provenance = batchesOf(
+    items.filter((item) => item.entry.kind === "provenance"),
+    "iu",
+  );
+  return { all: { batches: [...plain, ...provenance] }, plain: { batches: plain } };
+}
+
 /**
  * Every line against every needle by its text, then every whole read as UTF-16: BOM-less UTF-16
  * reads as a binary file, or as UTF-8 text when no byte is a NUL, and only a reading of the whole
@@ -1419,16 +1521,24 @@ function requireText(sources: readonly Source[]): void {
  * Every piece of a line and every whole is its own hit, so a permitted coincidence on one never
  * hides another.
  */
-function scan(sources: readonly Source[], needles: readonly string[]): Hit[] {
-  const patterns = patternsOf(needles, "iu");
-  const alone = needles.map((text) => ({ text, alone: new RegExp(RegExp.escape(text), "iu") }));
+function scan(sources: readonly Source[], entries: readonly NeedleEntry[]): Hit[] {
+  const matchers = matchersOf(entries);
   const hits: Hit[] = [];
   for (const source of sources) {
+    const matcher = source.content ? matchers.all : matchers.plain;
     for (const line of source.lines) {
-      if (patterns.some((pattern) => pattern.test(line.text)))
-        hits.push({ where: source.where, ...line, form: "UTF-8" });
+      // Every reading of the line is searched; the hit still prints the line as it was.
+      const texts = readings(line.text);
+      const met = inFileOrder(
+        matcher.batches
+          .filter((batch) => texts.some((text) => batch.pattern.test(text)))
+          .flatMap((batch) =>
+            batch.needles.filter((needle) => texts.some((text) => needle.alone.test(text))),
+          ),
+      );
+      if (met.length > 0) hits.push({ where: source.where, ...line, met, form: "UTF-8" });
     }
-    for (const whole of source.wholes) hits.push(...wholeHits(source, whole, alone, patterns));
+    for (const whole of source.wholes) hits.push(...wholeHits(source, whole, matcher));
   }
   return hits;
 }
@@ -1465,11 +1575,11 @@ function revision(file: Unread): string {
   return file.sha === "" ? quoted(file.path) : `${file.sha}:${quoted(file.path)}`;
 }
 
-/** The block a run ends on: ok with no hit, refused with hits, and under either what was read, so the reader knows what the verdict covers. */
+/** The block a run ends on: ok with no hit, refused with hits, and under either what was read, so the reader knows what the verdict covers and which file of record it stands on. */
 function verdict(
   reading: Reading,
   hits: readonly Hit[],
-  needles: number,
+  needles: NeedlesRead,
   fixtures: number,
 ): string {
   const lines = reading.sources.reduce((sum, source) => sum + source.lines.length, 0);
@@ -1478,14 +1588,16 @@ function verdict(
     reading.sources.length === 0 ? [read] : wrapped(`${read}:`, census(reading.sources));
   const figures =
     fixtures === 0 ? "" : `, ${reading.figures.length} from ${plural(fixtures, "old fixture")}`;
-  detail.push(`${plural(needles, "needle")}${figures}`);
+  detail.push(`${plural(needles.needles, "needle")}${figures}`);
+  detail.push(`kinds read: ${KINDS.filter((kind) => needles.kinds.has(kind)).join(", ")}`);
+  detail.push(`needle file sha256 ${needles.sha256}`);
   for (const path of reading.figureless) detail.push(`no figure in ${path}`);
   for (const file of reading.unread) detail.push(`binary file not read: ${revision(file)}`);
   if (hits.length === 0) return closing("ok", { fact: "no hits", detail });
   return closing("refused", {
     fact: plural(hits.length, "hit"),
     detail,
-    next: "judge each hit by the page's two dismissals",
+    next: "judge each hit by the page's dismissals",
   });
 }
 
@@ -1519,28 +1631,6 @@ function fixturePaths(texts: readonly string[] | undefined): readonly string[] {
   return paths;
 }
 
-/** argv as parseArgs reads it, each flag once but --fixture: a second occurrence is a usage error, not a silent override. */
-function readFlags(argv: readonly string[]): Flags {
-  try {
-    const { values, tokens } = parseArgs({
-      args: [...argv],
-      options: FLAGS,
-      strict: true,
-      allowPositionals: false,
-      tokens: true,
-    });
-    const seen = new Set<string>();
-    for (const token of tokens) {
-      if (token.kind !== "option" || token.name === "fixture") continue;
-      if (seen.has(token.name)) usage(`--${token.name} given twice`);
-      seen.add(token.name);
-    }
-    return values;
-  } catch (error) {
-    usage(firstSentence(error));
-  }
-}
-
 function parseForm(flags: Flags): Form {
   const given = FORMS.filter((flag) => flags[flag] !== undefined);
   const form = given[0];
@@ -1561,6 +1651,17 @@ function parseForm(flags: Flags): Form {
   }
 }
 
+/** The kinds --kinds names, every kind when it is not given; a name that is no kind is a usage error, the seven being the needle-file page's. */
+function kindsOf(text: string | undefined): ReadonlySet<Kind> {
+  if (text === undefined) return new Set(KINDS);
+  const kinds = new Set<Kind>();
+  for (const name of text.split(",").map((part) => part.trim())) {
+    if (!isKind(name)) usage(`--kinds names ${quoted(name)}, which is none of the seven kinds`);
+    kinds.add(name);
+  }
+  return kinds;
+}
+
 function parseOptions(argv: readonly string[]): Options {
   // Help wins over whatever else is on the line, a bad flag included.
   if (argv.includes("--help") || argv.includes("-h")) {
@@ -1568,25 +1669,43 @@ function parseOptions(argv: readonly string[]): Options {
     process.exit(EXIT_CLEAN);
   }
 
-  const flags = readFlags(argv);
-  if (flags.needles === undefined) usage("--needles is required");
-  return { form: parseForm(flags), needles: flags.needles };
+  const flags: Flags = readFlags(argv, FLAGS, ["fixture"], usage);
+  const needles = flags.needles ?? process.env[NEEDLE_FILE];
+  if (needles === undefined || needles === "")
+    usage(`--needles is required when ${NEEDLE_FILE} is not set`);
+  const kinds = kindsOf(flags.kinds);
+  const form = parseForm(flags);
+  if (form.fixtures.length > 0 && !kinds.has("figure"))
+    usage("--fixture adds figures, so --kinds must include figure");
+  return { form, needles, kinds };
+}
+
+/** A hit's needles as its line names them: kind and id, never the value, and the byte order for a whole met as UTF-16. */
+function named(hit: Hit): string {
+  if (hit.form !== "UTF-8") return `${hit.needle.kind} ${hit.needle.id} in ${hit.form} bytes`;
+  return hit.met.map((needle) => `${needle.kind} ${needle.id}`).join(", ");
 }
 
 function main(argv: readonly string[]): number {
   const options = parseOptions(argv);
-  const literal = readNeedles(options.needles);
+  const file = readNeedleFile(options.needles, options.kinds, options.form.fixtures.length);
   const reading = readForm(options.form);
   requireText(reading.sources);
-  const needles = [...new Set([...literal, ...reading.figures])];
+  const figures = reading.figures.map((figure) => entryOf("figure", figure));
+  const once = new Map([...file.entries, ...figures].map((entry) => [entryKey(entry), entry]));
+  const needles = [...once.values()];
+  if (needles.length === 0)
+    usage(
+      `--needles ${quoted(options.needles)} holds no entry of the kinds read, and the replaced fixture adds no figure`,
+    );
   const hits = scan(reading.sources, needles);
 
   for (const hit of hits) {
-    const form = hit.form === "UTF-8" ? "" : `, ${shown(hit.needle)} in ${hit.form} bytes`;
     const at = hit.form === "UTF-8" && hit.at !== undefined ? `:${quoted(hit.at)}` : "";
-    console.log(`${hit.where}${at}:${hit.n}: ${shown(hit.text)}${form}`);
+    console.log(`${hit.where}${at}:${hit.n}: ${named(hit)}: ${shown(hit.text)}`);
   }
-  console.log(verdict(reading, hits, needles.length, options.form.fixtures.length));
+  const read = { ...file, needles: needles.length };
+  console.log(verdict(reading, hits, read, options.form.fixtures.length));
   return hits.length === 0 ? EXIT_CLEAN : EXIT_HITS;
 }
 

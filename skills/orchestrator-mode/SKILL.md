@@ -68,9 +68,9 @@ Confirm what the repo itself answers instead of asking open-ended: branch protec
      Follow it exactly. `scripts/sweep.mts` runs the same worktree reader as a one-shot (`references/reading-the-fleet.md`, The Sweep, names the two differences).
    - The lead's instruments, never hand-rolled: `scripts/probe.mts` for content claims, `scripts/ledger.mts` for standing states and grants, `scripts/baseline.mts` at landings.
    - Standing state (a parked worker, a grant, a flag with its retraction) goes into the ledger the lead creates at session start, never only into a message, and every event from either instrument is read against it. The rule lives in `references/reading-the-fleet.md`, Reporting Discipline.
-   - The lead writes the session's PII needle file at session start (`/tmp/fleet-<sessionId>/pii-needles.txt`, outside the repository). `<sessionId>` is the harness's session id, or one the lead mints.
+   - The lead builds the session's needle file at session start with the `/pr-landing-discipline` skill's `scripts/needle-file.mts`, outside the repository and derived from the machine, never typed (`NEEDLE_FILE=/tmp/fleet-<sessionId>/needles.jsonl`), and names that path in every brief. `<sessionId>` is the harness's session id, or one the lead mints.
 
-     What the file holds, the grep at each builder report and landing gate, and its exits are `references/under-either-gate.md`, PII at Every Report and Landing.
+     How the file is built and read, the grep at each builder report and landing gate, and its exits are `references/under-either-gate.md`, PII at Every Report and Landing.
 4. **In the PR gate, read `references/landing.md` BEFORE fanning out.**
    - Dependency-based (stacked) tracks initialize their chain before builders spawn: each dependent branch is created off its dependency's branch, with the dependency tip it branched from recorded, per landing.md's stacked subsection.
    - Every brief must name who pushes and opens each draft PR.

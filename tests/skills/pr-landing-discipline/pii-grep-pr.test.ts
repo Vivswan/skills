@@ -6,9 +6,11 @@ import {
   BINARY,
   blobOf,
   CLEAN_COMMITS,
+  CORP,
   type Commit,
   closingBlock,
   DIFF,
+  EMAIL,
   EXIT_BROKEN,
   EXIT_CLEAN,
   EXIT_HITS,
@@ -18,6 +20,7 @@ import {
   HEAD,
   hitLines,
   json,
+  KIND_LINE,
   lines,
   MERGE_BASE,
   NEXT,
@@ -32,6 +35,7 @@ import {
   piiGrepHarness,
   prRoutes,
   RAW,
+  REAL_NAME,
   REPO,
   type Route,
   run,
@@ -40,6 +44,9 @@ import {
   SHA_C,
   SHA_M,
   served,
+  shaLine,
+  tag,
+  utf16,
   ZOE,
 } from "./harness";
 
@@ -64,11 +71,11 @@ describe("--pr", () => {
       commitComments: { [SHA_B]: [{ id: 11, body: "noted" }] },
     });
     gh.route(routes);
-    const result = run([...PR_FLAGS, "--needles", needleFile(gh.dir)], gh.dir, gh.env);
+    const needles = needleFile(gh.dir);
+    const result = run([...PR_FLAGS, "--needles", needles], gh.dir, gh.env);
     expect(result).toEqual({
       code: EXIT_CLEAN,
-      stdout:
-        "ok: no hits\n  14 lines from 11 sources: 1 title, 1 body, 2 commits, 2 diffs, 1 review, 4 comments\n  3 needles\n",
+      stdout: `ok: no hits\n  14 lines from 11 sources: 1 title, 1 body, 2 commits, 2 diffs, 1 review, 4 comments\n  3 needles\n${KIND_LINE}\n${shaLine(needles)}\n`,
       stderr: "",
     });
     expect(served(gh).sort()).toEqual(Object.keys(routes).sort());
@@ -130,15 +137,18 @@ describe("--pr", () => {
         commitComments: { [SHA_B]: [{ id: 11, body: "noted" }] },
       }),
     );
-    const result = run([...PR_FLAGS, "--needles", needleFile(gh.dir)], gh.dir, gh.env);
+    const needles = needleFile(gh.dir);
+    const result = run([...PR_FLAGS, "--needles", needles], gh.dir, gh.env);
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toEqual([
-      `diff ${SHA_A}:5: +contact: Real Name`,
-      `diff ${SHA_C}:4: rename to docs/${ZOE} real.name@example.net.md`,
-      "comment 7:1: this figure came from ExampleCorp",
+      `diff ${SHA_A}:5: ${REAL_NAME}: +contact: Real Name`,
+      `diff ${SHA_C}:4: ${EMAIL}: rename to docs/${ZOE} real.name@example.net.md`,
+      `comment 7:1: ${CORP}: this figure came from ExampleCorp`,
       "refused: 3 hits",
       "  13 lines from 12 sources: 1 title, 1 body, 3 commits, 3 diffs, 1 review, 3 comments",
       "  3 needles",
+      KIND_LINE,
+      shaLine(needles),
       NEXT,
     ]);
   });
@@ -158,7 +168,9 @@ describe("--pr", () => {
     gh.route(prRoutes({ commits: [{ sha: SHA_A, message: "rename\n", patch, moved: [name] }] }));
     const result = run([...PR_FLAGS, "--needles", needleFile(gh.dir, ["\u4e2d"])], gh.dir, gh.env);
     expect(result.code).toBe(EXIT_HITS);
-    expect(lines(result.stdout)[0]).toBe(`diff ${SHA_A}:4: rename to ${name}`);
+    expect(lines(result.stdout)[0]).toBe(
+      `diff ${SHA_A}:4: ${tag("name", "\u4e2d")}: rename to ${name}`,
+    );
   });
 
   test("the API's binary marker on a path that ends in ' and /dev/null' is no deletion: the deleted file mode header decides, and the post-image is read whole", () => {
@@ -190,7 +202,7 @@ describe("--pr", () => {
     const result = run([...PR_FLAGS, "--needles", needleFile(gh.dir)], gh.dir, gh.env);
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toContain(
-      `diff ${SHA_A}:0: ${path}, a binary file not read as text, ExampleCorp in UTF-16LE bytes`,
+      `diff ${SHA_A}:0: ${utf16("name", "ExampleCorp", "LE")}: ${path}, a binary file not read as text`,
     );
   });
 
@@ -220,13 +232,15 @@ describe("--pr", () => {
       [`${api("git/blobs/blob-b")} ${RAW}`]: { stdout: "contact: ExampleCorp\n" },
     });
     const result = run(
-      [...PR_FLAGS, "--needles", needleFile(gh.dir, ["8080", "ExampleCorp"])],
+      [...PR_FLAGS, "--needles", needleFile(gh.dir, [["figure", "8080"], "ExampleCorp"])],
       gh.dir,
       gh.env,
     );
     expect(result.code).toBe(EXIT_HITS);
-    expect(lines(result.stdout)).toContain(`diff ${SHA_A}:a.txt:1: port 8080`);
-    expect(lines(result.stdout)).toContain(`diff ${SHA_A}:b.txt:1: contact: ExampleCorp`);
+    expect(lines(result.stdout)).toContain(
+      `diff ${SHA_A}:a.txt:1: ${tag("figure", "8080")}: port 8080`,
+    );
+    expect(lines(result.stdout)).toContain(`diff ${SHA_A}:b.txt:1: ${CORP}: contact: ExampleCorp`);
   });
 
   test("a review comment is read as UTF-16 too: ASCII whose byte pairs spell the needle is a hit at line 0 naming the comment", () => {
@@ -237,7 +251,7 @@ describe("--pr", () => {
     const result = run([...PR_FLAGS, "--needles", needleFile(gh.dir, ["\u614e"])], gh.dir, gh.env);
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toContain(
-      "comment 7:0: read whole as UTF-16, \u614e in UTF-16LE bytes",
+      `comment 7:0: ${utf16("name", "\u614e", "LE")}: read whole as UTF-16`,
     );
   });
 
@@ -264,7 +278,9 @@ describe("--pr", () => {
       gh.env,
     );
     expect(result.code).toBe(EXIT_HITS);
-    expect(lines(result.stdout)).toContain(`diff ${SHA_A}:4: rename to ExampleCorp-module`);
+    expect(lines(result.stdout)).toContain(
+      `diff ${SHA_A}:4: ${CORP}: rename to ExampleCorp-module`,
+    );
     expect(result.stdout).not.toContain("not read");
   });
 
@@ -293,7 +309,7 @@ describe("--pr", () => {
       );
       expect({ verb, code: result.code }).toEqual({ verb, code: EXIT_HITS });
       expect(lines(result.stdout)).toContain(
-        `diff ${SHA_A}:0: public.txt, a binary file not read as text, ExampleCorp in UTF-16LE bytes`,
+        `diff ${SHA_A}:0: ${utf16("name", "ExampleCorp", "LE")}: public.txt, a binary file not read as text`,
       );
       expect(closingBlock(result.stdout)).toContain(
         `\n  binary file not read: ${SHA_A}:public.txt\n`,
@@ -325,7 +341,9 @@ describe("--pr", () => {
       gh.env,
     );
     expect(result.code).toBe(EXIT_HITS);
-    expect(lines(result.stdout)).toContain(`diff ${SHA_A}:4: rename to ISO-2022-JP.txt`);
+    expect(lines(result.stdout)).toContain(
+      `diff ${SHA_A}:4: ${tag("name", "ISO-2022-JP")}: rename to ISO-2022-JP.txt`,
+    );
     const raw = gh.calls().filter((call) => call.includes("-H"));
     for (const end of [MERGE_BASE, HEAD])
       expect(
@@ -352,18 +370,18 @@ describe("--pr", () => {
 
   test("each conversation source carries its text to the matcher: the title, the body, a review, an issue comment, and a commit comment, each alone holding the needle, is the one hit, named", () => {
     const cases: [string, Partial<PrSpec>][] = [
-      ["title:1: a title for ExampleCorp", { title: "a title for ExampleCorp" }],
-      ["body:1: a body for ExampleCorp", { body: "a body for ExampleCorp" }],
+      [`title:1: ${CORP}: a title for ExampleCorp`, { title: "a title for ExampleCorp" }],
+      [`body:1: ${CORP}: a body for ExampleCorp`, { body: "a body for ExampleCorp" }],
       [
-        "review 5:1: a review for ExampleCorp",
+        `review 5:1: ${CORP}: a review for ExampleCorp`,
         { reviews: [{ id: 5, body: "a review for ExampleCorp" }] },
       ],
       [
-        "comment 9:1: an issue comment for ExampleCorp",
+        `comment 9:1: ${CORP}: an issue comment for ExampleCorp`,
         { issueComments: [{ id: 9, body: "an issue comment for ExampleCorp" }] },
       ],
       [
-        "comment 11:1: a commit comment for ExampleCorp",
+        `comment 11:1: ${CORP}: a commit comment for ExampleCorp`,
         { commitComments: { [SHA_A]: [{ id: 11, body: "a commit comment for ExampleCorp" }] } },
       ],
     ];
@@ -424,7 +442,7 @@ describe("--pr", () => {
       if (stop === "") {
         expect({ destination, code: result.code }).toEqual({ destination, code: EXIT_HITS });
         expect(lines(result.stdout)).toContain(
-          `diff ${SHA_A}:0: ${label}, a binary file not read as text, ExampleCorp in UTF-16LE bytes`,
+          `diff ${SHA_A}:0: ${utf16("name", "ExampleCorp", "LE")}: ${label}, a binary file not read as text`,
         );
       } else {
         expect({ destination, code: result.code }).toEqual({ destination, code: EXIT_BROKEN });
@@ -477,13 +495,16 @@ describe("--pr", () => {
         ],
       }),
     );
-    const result = run([...PR_FLAGS, "--needles", needleFile(gh.dir)], gh.dir, gh.env);
+    const needles = needleFile(gh.dir);
+    const result = run([...PR_FLAGS, "--needles", needles], gh.dir, gh.env);
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toEqual([
-      `diff ${SHA_M}:5: +contact: Real Name`,
+      `diff ${SHA_M}:5: ${REAL_NAME}: +contact: Real Name`,
       "refused: 1 hit",
       "  8 lines from 6 sources: 1 title, 1 body, 2 commits, 2 diffs",
       "  3 needles",
+      KIND_LINE,
+      shaLine(needles),
       NEXT,
     ]);
     const endpoints = served(gh);
@@ -495,18 +516,17 @@ describe("--pr", () => {
   test("a figure of the old fixture at the merge base riding on an unchanged line of the new fixture is a hit, both files read by tree entry and blob", () => {
     const gh = shim();
     gh.route(prRoutes({ commits: CLEAN_COMMITS, fixtures: [PROFILE_FIXTURE] }));
-    const result = run(
-      [...PR_FLAGS, "--needles", needleFile(gh.dir), ...FIXTURE_FLAGS],
-      gh.dir,
-      gh.env,
-    );
+    const needles = needleFile(gh.dir);
+    const result = run([...PR_FLAGS, "--needles", needles, ...FIXTURE_FLAGS], gh.dir, gh.env);
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toEqual([
-      `fixture ${FIXTURE_PATH}:3:   "count": 12345,`,
-      `fixture ${FIXTURE_PATH}:4:   "year": 2026`,
+      `fixture ${FIXTURE_PATH}:3: ${tag("figure", "12345")}:   "count": 12345,`,
+      `fixture ${FIXTURE_PATH}:4: ${tag("figure", "2026")}:   "year": 2026`,
       "refused: 2 hits",
       "  15 lines from 7 sources: 1 title, 1 body, 2 commits, 2 diffs, 1 fixture",
       "  6 needles, 3 from 1 old fixture",
+      KIND_LINE,
+      shaLine(needles),
       NEXT,
     ]);
     const endpoints = served(gh);
@@ -519,19 +539,22 @@ describe("--pr", () => {
   test("two --fixture flags: each old file adds its figures and each new file is read whole", () => {
     const gh = shim();
     gh.route(prRoutes({ commits: CLEAN_COMMITS, fixtures: [PROFILE_FIXTURE, OTHER_FIXTURE] }));
+    const needles = needleFile(gh.dir);
     const result = run(
-      [...PR_FLAGS, "--needles", needleFile(gh.dir), ...FIXTURE_FLAGS, "--fixture", OTHER_PATH],
+      [...PR_FLAGS, "--needles", needles, ...FIXTURE_FLAGS, "--fixture", OTHER_PATH],
       gh.dir,
       gh.env,
     );
     expect(result.code).toBe(EXIT_HITS);
     expect(lines(result.stdout)).toEqual([
-      `fixture ${FIXTURE_PATH}:3:   "count": 12345,`,
-      `fixture ${FIXTURE_PATH}:4:   "year": 2026`,
-      `fixture ${OTHER_PATH}:2:   "id": 55555,`,
+      `fixture ${FIXTURE_PATH}:3: ${tag("figure", "12345")}:   "count": 12345,`,
+      `fixture ${FIXTURE_PATH}:4: ${tag("figure", "2026")}:   "year": 2026`,
+      `fixture ${OTHER_PATH}:2: ${tag("figure", "55555")}:   "id": 55555,`,
       "refused: 3 hits",
       "  19 lines from 8 sources: 1 title, 1 body, 2 commits, 2 diffs, 2 fixtures",
       "  7 needles, 4 from 2 old fixtures",
+      KIND_LINE,
+      shaLine(needles),
       NEXT,
     ]);
   });
@@ -579,11 +602,12 @@ describe("--pr", () => {
       new: '{\n  "note": "kept"\n}\n',
     };
     gh.route(prRoutes({ commits: CLEAN_COMMITS, fixtures: [PROFILE_FIXTURE, plain] }));
+    const needles = needleFile(gh.dir);
     const result = run(
       [
         ...PR_FLAGS,
         "--needles",
-        needleFile(gh.dir),
+        needles,
         ...FIXTURE_FLAGS,
         "--fixture",
         "tests/fixtures/plain.json",
@@ -597,6 +621,8 @@ describe("--pr", () => {
         "refused: 2 hits",
         "  18 lines from 8 sources: 1 title, 1 body, 2 commits, 2 diffs, 2 fixtures",
         "  6 needles, 3 from 2 old fixtures",
+        KIND_LINE,
+        shaLine(needles),
         "  no figure in tests/fixtures/plain.json",
         NEXT,
         "",
@@ -728,10 +754,11 @@ describe("--pr", () => {
       [`repos/${REPO}/git/blobs/blob-notes ${RAW}`]: blob,
     });
     gh.route(routes({ base64: BINARY.toString("base64") }));
-    const counted = run([...PR_FLAGS, "--needles", needleFile(gh.dir)], gh.dir, gh.env);
+    const needles = needleFile(gh.dir);
+    const counted = run([...PR_FLAGS, "--needles", needles], gh.dir, gh.env);
     expect(counted.code).toBe(EXIT_CLEAN);
     expect(counted.stdout).toBe(
-      `ok: no hits\n  4 lines from 4 sources: 1 title, 1 body, 1 commit, 1 diff\n  3 needles\n  binary file not read: ${SHA_A}:notes.txt\n`,
+      `ok: no hits\n  4 lines from 4 sources: 1 title, 1 body, 1 commit, 1 diff\n  3 needles\n${KIND_LINE}\n${shaLine(needles)}\n  binary file not read: ${SHA_A}:notes.txt\n`,
     );
 
     const named = run(
@@ -740,29 +767,35 @@ describe("--pr", () => {
       gh.env,
     );
     expect(named.code).toBe(EXIT_HITS);
-    expect(lines(named.stdout)[0]).toBe(`diff ${SHA_A}:1: new file notes.txt`);
+    expect(lines(named.stdout)[0]).toBe(
+      `diff ${SHA_A}:1: ${tag("name", "notes.txt")}: new file notes.txt`,
+    );
 
     gh.route(
       routes({ stdout: Buffer.from("contact: ExampleCorp\n", "utf16le").toString("latin1") }),
     );
-    const utf16 = run([...PR_FLAGS, "--needles", needleFile(gh.dir)], gh.dir, gh.env);
-    expect(utf16.code).toBe(EXIT_HITS);
-    expect(lines(utf16.stdout)).toContain(
-      `diff ${SHA_A}:0: notes.txt, a binary file not read as text, ExampleCorp in UTF-16LE bytes`,
+    // The named run above rewrote the file at this path, so the default needles go back first.
+    needleFile(gh.dir);
+    const asUtf16 = run([...PR_FLAGS, "--needles", needles], gh.dir, gh.env);
+    expect(asUtf16.code).toBe(EXIT_HITS);
+    expect(lines(asUtf16.stdout)).toContain(
+      `diff ${SHA_A}:0: ${utf16("name", "ExampleCorp", "LE")}: notes.txt, a binary file not read as text`,
     );
-    expect(closingBlock(utf16.stdout)).toContain(`\n  binary file not read: ${SHA_A}:notes.txt\n`);
+    expect(closingBlock(asUtf16.stdout)).toContain(
+      `\n  binary file not read: ${SHA_A}:notes.txt\n`,
+    );
 
     gh.route(routes({ stdout: "contact: ExampleCorp\n" }, marked("a/notes.txt and b/notes.txt")));
-    const whole = run([...PR_FLAGS, "--needles", needleFile(gh.dir)], gh.dir, gh.env);
+    const whole = run([...PR_FLAGS, "--needles", needles], gh.dir, gh.env);
     expect(whole.code).toBe(EXIT_HITS);
-    expect(lines(whole.stdout)[0]).toBe(`diff ${SHA_A}:notes.txt:1: contact: ExampleCorp`);
+    expect(lines(whole.stdout)[0]).toBe(`diff ${SHA_A}:notes.txt:1: ${CORP}: contact: ExampleCorp`);
 
     const deleted = marked("a/notes.txt and /dev/null", "deleted file mode 100644");
     gh.route(prRoutes({ commits: [{ sha: SHA_A, message: "drop notes\n", patch: deleted }] }));
-    const clean = run([...PR_FLAGS, "--needles", needleFile(gh.dir)], gh.dir, gh.env);
+    const clean = run([...PR_FLAGS, "--needles", needles], gh.dir, gh.env);
     expect(clean.code).toBe(EXIT_CLEAN);
     expect(clean.stdout).toBe(
-      "ok: no hits\n  3 lines from 4 sources: 1 title, 1 body, 1 commit, 1 diff\n  3 needles\n",
+      `ok: no hits\n  3 lines from 4 sources: 1 title, 1 body, 1 commit, 1 diff\n  3 needles\n${KIND_LINE}\n${shaLine(needles)}\n`,
     );
   });
 });

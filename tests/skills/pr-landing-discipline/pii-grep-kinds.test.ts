@@ -1,0 +1,407 @@
+import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  entryLine,
+  entryOf,
+  type Kind,
+  needleId,
+} from "../../../skills/pr-landing-discipline/scripts/needle-entries.mts";
+import { git } from "../../helpers/scratch-repo";
+import {
+  closingBlock,
+  EXIT_CLEAN,
+  EXIT_HITS,
+  EXIT_USAGE,
+  hitLines,
+  lines,
+  NEW_FIXTURE,
+  NEXT,
+  needleFile,
+  OLD_FIXTURE,
+  PR_FLAGS,
+  patch,
+  piiGrepHarness,
+  prRoutes,
+  run,
+  SHA_A,
+  shaLine,
+  tag,
+  utf16,
+} from "./harness";
+
+// The typed needle file and the reading by kind: an identifier as a whole token, a provenance
+// phrase in content and commit messages alone, a figure as a substring everywhere, the kinds a run
+// declares, the pointer, and the file's shape.
+
+const { temp, shim } = piiGrepHarness();
+
+const JDOE = tag("handle", "jdoe");
+
+/** A scratch repository with one file staged, holding `text`. */
+function staged(text: string): string {
+  const repo = temp.dir("pii-grep-kinds-");
+  git(repo, "init", "-b", "main");
+  writeFileSync(join(repo, "note.txt"), text);
+  git(repo, "add", "note.txt");
+  return repo;
+}
+
+describe("the reading by kind", () => {
+  test("a whole token, read as written and decoded: punctuation, a CJK letter, an ANSI m behind its ESC, and a separator spelled as an escape or encoded bound it; a letter or digit however spelled, a label's [m, and an escaped backslash do not", () => {
+    const repo = staged(
+      [
+        "mail: jdoe@example.net",
+        "login jdoe, handle user-jdoe, path /home/jdoe/src",
+        "not jdoes, not ajdoe, not jdoe2",
+        "\u6f22\u5b57jdoe",
+        "\u001b[31mjdoe\u001b[0m",
+        "\u001b[38:5:10mjdoe\u001b[0m",
+        "\u001b[38;2;255;0;0mjdoe",
+        "^[[31mjdoe^[[0m",
+        "\\x1b[31mjdoe",
+        "\\x1B[31mjdoe",
+        "\\e[1;31mjdoe",
+        "\\033[0mjdoe",
+        "[mjdoe](https://example.com)",
+        "\\x1b[31Mjdoe",
+        "\\\\x1b[31mjdoe",
+        '{"log":"login:\\njdoe"}',
+        '{"path":"C:\\\\njdoe"}',
+        '{"x":"\\\\\\njdoe"}',
+        '{"log":"login:\\Njdoe"}',
+        "q=author%3Ajdoe",
+        "q=author%3ajdoe",
+        "q=author%0Ajdoe",
+        "q=user%41jdoe",
+        "q=user%5Ajdoe",
+        "q=user%7ajdoe",
+        "q=%E2%80%94jdoe",
+        "q=%C3%A9jdoe",
+        '{"user":"\\u4e2djdoe"}',
+        '{"mail":"\\u003cjdoe\\u003e"}',
+        '{"x":"\\u0041jdoe"}',
+        "%6Adoe",
+        "q=x%E9%20jdoe",
+        "q=%E9%E2%80%94jdoe",
+        "q=author%EF%BB%BFjdoe",
+        "jdoe%41",
+        "",
+      ].join("\n"),
+    );
+    const result = run(["--staged", "--needles", needleFile(repo, [["handle", "jdoe"]])], repo);
+    expect(result.code).toBe(EXIT_HITS);
+    expect(hitLines(result.stdout).map((line) => line.replace(/^index:\d+: /, ""))).toEqual([
+      `${JDOE}: +mail: jdoe@example.net`,
+      `${JDOE}: +login jdoe, handle user-jdoe, path /home/jdoe/src`,
+      `${JDOE}: +\u6f22\u5b57jdoe`,
+      `${JDOE}: +\\033[31mjdoe\\033[0m`,
+      `${JDOE}: +\\033[38:5:10mjdoe\\033[0m`,
+      `${JDOE}: +\\033[38;2;255;0;0mjdoe`,
+      `${JDOE}: +^[[31mjdoe^[[0m`,
+      `${JDOE}: +\\x1b[31mjdoe`,
+      `${JDOE}: +\\x1B[31mjdoe`,
+      `${JDOE}: +\\e[1;31mjdoe`,
+      `${JDOE}: +\\033[0mjdoe`,
+      `${JDOE}: +{"log":"login:\\njdoe"}`,
+      `${JDOE}: +{"x":"\\\\\\njdoe"}`,
+      `${JDOE}: +q=author%3Ajdoe`,
+      `${JDOE}: +q=author%3ajdoe`,
+      `${JDOE}: +q=author%0Ajdoe`,
+      `${JDOE}: +q=%E2%80%94jdoe`,
+      `${JDOE}: +{"user":"\\u4e2djdoe"}`,
+      `${JDOE}: +{"mail":"\\u003cjdoe\\u003e"}`,
+      `${JDOE}: +%6Adoe`,
+      `${JDOE}: +q=x%E9%20jdoe`,
+      `${JDOE}: +q=%E9%E2%80%94jdoe`,
+      `${JDOE}: +q=author%EF%BB%BFjdoe`,
+      `${JDOE}: +jdoe%41`,
+    ]);
+  });
+
+  test("each identifier kind's token rule, a hit and a miss each: a Latin edge bounds, accented included, and a CJK edge does not; an octal escape ends at \\377, so \\400 is a space and a digit", () => {
+    const cases: readonly [Kind, string, string, boolean][] = [
+      ["name", "Ada Example", "by Ada Example.", true],
+      ["name", "Ada Example", "by Ada Examples", false],
+      ["email", "ada@example.net", "mailto:ada@example.net", true],
+      ["email", "ada@example.net", "nada@example.net", false],
+      ["handle", "ada", "user_ada_2", true],
+      ["handle", "ada", "adapter", false],
+      ["path", "/home/ada", "cd /home/ada/src", true],
+      ["path", "/home/ada", "cd /home/adam", false],
+      ["host", "box.example.net", "ssh box.example.net", true],
+      ["host", "box.example.net", "ssh mybox.example.net", false],
+      ["name", "\u4e2d\u6587", "\u4e2d\u6587\u540d", true],
+      ["name", "Zo\u00eb", "Zo\u00eblle", false],
+      ["handle", "0jdoe", "\\400jdoe", true],
+    ];
+    for (const [kind, value, text, hit] of cases) {
+      const repo = staged(`${text}\n`);
+      const result = run(["--staged", "--needles", needleFile(repo, [[kind, value]])], repo);
+      expect({ kind, value, text, code: result.code }).toEqual({
+        kind,
+        value,
+        text,
+        code: hit ? EXIT_HITS : EXIT_CLEAN,
+      });
+    }
+  });
+
+  test("a provenance phrase is read in a diff and a commit message, never in the title, body, a review, or a comment, while a figure is read everywhere, the title included", () => {
+    const gh = shim();
+    gh.route(
+      prRoutes({
+        title: "fix: build 12345, measured from the rule's own words",
+        body: "The rule quotes measured from and real logs.",
+        commits: [
+          {
+            sha: SHA_A,
+            message: "add the profile\n\nCo-Authored-By: bot <bot@example.com>\n",
+            patch: patch("docs/profile.md", [
+              "# values measured from a scratch corpus",
+              "real logs: none",
+            ]),
+          },
+        ],
+        reviews: [{ id: 5, body: "is this measured from real logs?" }],
+        issueComments: [{ id: 9, body: "real logs?" }],
+      }),
+    );
+    const needles = needleFile(gh.dir, [
+      ["provenance", "measured from"],
+      ["provenance", "real logs"],
+      ["provenance", "Co-Authored-By:"],
+      ["figure", "12345"],
+    ]);
+    const result = run([...PR_FLAGS, "--needles", needles], gh.dir, gh.env);
+    expect(result.code).toBe(EXIT_HITS);
+    expect(hitLines(result.stdout)).toEqual([
+      `title:1: ${tag("figure", "12345")}: fix: build 12345, measured from the rule's own words`,
+      `commit ${SHA_A}:3: ${tag("provenance", "Co-Authored-By:")}: Co-Authored-By: bot <bot@example.com>`,
+      `diff ${SHA_A}:5: ${tag("provenance", "measured from")}: +# values measured from a scratch corpus`,
+      `diff ${SHA_A}:6: ${tag("provenance", "real logs")}: +real logs: none`,
+    ]);
+  });
+
+  test("both spellings of one name are one needle, in a line and a UTF-16 whole; a mark belongs to the letter before it: a decomposed name is not met inside a longer name or under a mark, a marked CJK letter is no glue, a marked Latin one is", () => {
+    const lines = [
+      "by Zoe\u0308lle",
+      "by Zoe\u0308 today",
+      "by Zoe\u0308",
+      "\u304b\u3099jdoe",
+      "e\u0308jdoe",
+      "by Zo\u00eb now",
+    ];
+    const repo = staged(`${lines.join("\n")}\n`);
+    const needles = needleFile(repo, ["Zoe\u0308", "Zoe", ["handle", "jdoe"]]);
+    const result = run(["--staged", "--needles", needles], repo);
+    expect(result.code).toBe(EXIT_HITS);
+    expect(hitLines(result.stdout)).toEqual([
+      `index:8: ${tag("name", "Zoe\u0308")}: +by Zoe\u0308 today`,
+      `index:9: ${tag("name", "Zoe\u0308")}: +by Zoe\u0308`,
+      `index:10: ${JDOE}: +\u304b\u3099jdoe`,
+      `index:12: ${tag("name", "Zoe\u0308")}: +by Zo\u00eb now`,
+    ]);
+
+    git(repo, "rm", "-q", "--cached", "note.txt");
+    writeFileSync(join(repo, "bytes.txt"), Buffer.from("by Zoe\u0308 now\n", "utf16le"));
+    git(repo, "add", "bytes.txt");
+    const whole = run(["--staged", "--needles", needleFile(repo, ["Zo\u00eb"])], repo);
+    expect(whole.code).toBe(EXIT_HITS);
+    expect(hitLines(whole.stdout)).toEqual([
+      `index:0: ${utf16("name", "Zo\u00eb", "LE")}: bytes.txt, a binary file not read as text`,
+    ]);
+  });
+
+  test("a provenance phrase is read in the index, the staged message, and the whole replacement fixture", () => {
+    const repo = temp.dir("pii-grep-kinds-");
+    git(repo, "init", "-b", "main");
+    writeFileSync(join(repo, "profile.json"), '{\n  "note": "measured from a session"\n}\n');
+    git(repo, "add", "profile.json");
+    git(repo, "commit", "-q", "-m", "a profile");
+    writeFileSync(
+      join(repo, "profile.json"),
+      '{\n  "note": "measured from a session",\n  "v": 2\n}\n',
+    );
+    writeFileSync(join(repo, "note.txt"), "real logs were not used\n");
+    git(repo, "add", "profile.json", "note.txt");
+    const message = join(repo, "message.txt");
+    writeFileSync(message, "feat: a profile\n\nGenerated with a scratch corpus\n");
+    const needles = needleFile(repo, [
+      ["provenance", "measured from"],
+      ["provenance", "real logs"],
+      ["provenance", "Generated with"],
+    ]);
+    const result = run(
+      ["--staged", "--needles", needles, "--message", message, "--fixture", "profile.json"],
+      repo,
+    );
+    expect(result.code).toBe(EXIT_HITS);
+    const hits = hitLines(result.stdout);
+    expect(hits).toContain(
+      `message:3: ${tag("provenance", "Generated with")}: Generated with a scratch corpus`,
+    );
+    expect(hits).toContain(
+      `fixture profile.json:2: ${tag("provenance", "measured from")}:   "note": "measured from a session",`,
+    );
+    expect(
+      hits.some((line) =>
+        new RegExp(
+          `^index:\\d+: ${tag("provenance", "real logs")}: \\+real logs were not used$`,
+        ).test(line),
+      ),
+    ).toBe(true);
+    expect(closingBlock(result.stdout)).toContain("\n  no figure in profile.json\n");
+  });
+
+  test("a hit names its needles in the file's order, whatever batch met them: a provenance phrase first in the file leads the line, and leads a whole's UTF-16 hits", () => {
+    const repo = staged("jdoe 12345 measured from\n");
+    const needles = needleFile(repo, [
+      ["provenance", "measured from"],
+      ["figure", "12345"],
+      ["handle", "jdoe"],
+    ]);
+    const line = run(["--staged", "--needles", needles], repo);
+    expect(line.code).toBe(EXIT_HITS);
+    expect(hitLines(line.stdout)).toEqual([
+      `index:7: ${tag("provenance", "measured from")}, ${tag("figure", "12345")}, ${JDOE}: +jdoe 12345 measured from`,
+    ]);
+
+    git(repo, "rm", "-q", "--cached", "note.txt");
+    writeFileSync(join(repo, "bytes.txt"), Buffer.from("jdoe 12345 measured from\n", "utf16le"));
+    git(repo, "add", "bytes.txt");
+    const whole = run(["--staged", "--needles", needles], repo);
+    expect(whole.code).toBe(EXIT_HITS);
+    const label = "bytes.txt, a binary file not read as text";
+    expect(hitLines(whole.stdout)).toEqual([
+      `index:0: ${utf16("provenance", "measured from", "LE")}: ${label}`,
+      `index:0: ${utf16("figure", "12345", "LE")}: ${label}`,
+      `index:0: ${utf16("handle", "jdoe", "LE")}: ${label}`,
+    ]);
+  });
+
+  test("--kinds declares what the run reads: identifiers alone leave a figure and a phrase unread and the closing block says so, and a file with none of the kinds is usage", () => {
+    const repo = staged("jdoe 12345 measured from\n");
+    const needles = needleFile(repo, [
+      ["handle", "jdoe"],
+      ["figure", "12345"],
+      ["provenance", "measured from"],
+    ]);
+    const all = run(["--staged", "--needles", needles], repo);
+    expect(all.code).toBe(EXIT_HITS);
+    expect(hitLines(all.stdout)).toEqual([
+      `index:7: ${JDOE}, ${tag("figure", "12345")}, ${tag("provenance", "measured from")}: +jdoe 12345 measured from`,
+    ]);
+
+    const identifiers = run(
+      ["--staged", "--needles", needles, "--kinds", "name,email,handle,path,host"],
+      repo,
+    );
+    expect(identifiers.code).toBe(EXIT_HITS);
+    expect(lines(identifiers.stdout)).toEqual([
+      `index:7: ${JDOE}: +jdoe 12345 measured from`,
+      "refused: 1 hit",
+      "  3 lines from 1 source: 1 index",
+      "  1 needle",
+      "  kinds read: name, email, handle, path, host",
+      shaLine(needles),
+      NEXT,
+    ]);
+
+    const none = run(["--staged", "--needles", needles, "--kinds", "email"], repo);
+    expect([none.code, none.stdout]).toEqual([EXIT_USAGE, ""]);
+    expect(none.stderr).toContain(`--needles ${needles} holds no entry of the kinds read, email`);
+  });
+
+  test("--kinds figure with --fixture reads the old fixture's figures from a file that holds no figure entry, and an old fixture with no figure leaves nothing to read", () => {
+    const repo = temp.dir("pii-grep-kinds-");
+    git(repo, "init", "-b", "main");
+    writeFileSync(join(repo, "fixture.json"), OLD_FIXTURE);
+    writeFileSync(join(repo, "plain.json"), '{\n  "note": "none"\n}\n');
+    git(repo, "add", "fixture.json", "plain.json");
+    git(repo, "commit", "-q", "-m", "fixtures");
+    writeFileSync(join(repo, "fixture.json"), NEW_FIXTURE);
+    writeFileSync(join(repo, "plain.json"), '{\n  "note": "kept"\n}\n');
+    git(repo, "add", "fixture.json", "plain.json");
+    const needles = needleFile(repo, ["ExampleCorp"]);
+
+    const figures = run(
+      ["--staged", "--needles", needles, "--kinds", "figure", "--fixture", "fixture.json"],
+      repo,
+    );
+    expect(figures.code).toBe(EXIT_HITS);
+    expect(hitLines(figures.stdout)).toEqual([
+      `fixture fixture.json:3: ${tag("figure", "12345")}:   "count": 12345,`,
+      `fixture fixture.json:4: ${tag("figure", "2026")}:   "year": 2026`,
+    ]);
+    expect(closingBlock(figures.stdout)).toContain(
+      "\n  3 needles, 3 from 1 old fixture\n  kinds read: figure\n",
+    );
+
+    const none = run(
+      ["--staged", "--needles", needles, "--kinds", "figure", "--fixture", "plain.json"],
+      repo,
+    );
+    expect([none.code, none.stdout]).toEqual([EXIT_USAGE, ""]);
+    expect(none.stderr).toStartWith(
+      `usage: --needles ${needles} holds no entry of the kinds read, and the replaced fixture adds no figure\n`,
+    );
+  });
+
+  test("NEEDLE_FILE is the needle file when --needles is not given, and --needles wins over it", () => {
+    const repo = staged("contact: ExampleCorp\n");
+    const needles = needleFile(repo, ["ExampleCorp"]);
+    const byPointer = run(["--staged"], repo, { NEEDLE_FILE: needles });
+    expect(byPointer.code).toBe(EXIT_HITS);
+    expect(closingBlock(byPointer.stdout)).toContain(`\n${shaLine(needles)}\n`);
+
+    const other = needleFile(temp.dir("pii-grep-kinds-other-"), ["nobody"]);
+    const byFlag = run(["--staged", "--needles", other], repo, { NEEDLE_FILE: needles });
+    expect(byFlag.code).toBe(EXIT_CLEAN);
+    expect(closingBlock(byFlag.stdout)).toContain(`\n${shaLine(other)}\n`);
+  });
+
+  test("the file's shape: a plain line, a list, an unknown kind, a wrong id, a stray field, a missing field, a repeat, an empty value, and a value with a line break are each usage naming the line", () => {
+    const repo = staged("x\n");
+    const good = entryLine(entryOf("handle", "jdoe"));
+    const cases: readonly [string, string][] = [
+      ["jdoe\n", "line 1 is not a JSON object"],
+      [`${good}\n["handle","jdoe"]\n`, "line 2 is not a JSON object"],
+      [
+        '{"id":"00000000","kind":"person","value":"jdoe"}\n',
+        'line 1 names the kind "person", which is none of the seven kinds',
+      ],
+      [
+        '{"id":"00000000","kind":"handle","value":"jdoe"}\n',
+        "line 1 carries an id that is not its kind and value's",
+      ],
+      [
+        `{"id":"${needleId("handle", "jdoe")}","kind":"handle","value":"jdoe","note":"x"}\n`,
+        'line 1 carries a field no entry has, "note"',
+      ],
+      ['{"kind":"handle","value":"jdoe"}\n', "line 1 has no id"],
+      [`${good}\n\n${good}\n`, "line 3 repeats line 1"],
+      ['{"id":"00000000","kind":"handle","value":""}\n', "line 1 has no value"],
+      [
+        '{"id":"00000000","kind":"handle","value":"a\\nb"}\n',
+        "line 1 holds a line break in its value",
+      ],
+    ];
+    for (const [text, fault] of cases) {
+      const path = join(repo, "shape.jsonl");
+      writeFileSync(path, text);
+      const result = run(["--staged", "--needles", path], repo);
+      expect({ text, code: result.code, stdout: result.stdout }).toEqual({
+        text,
+        code: EXIT_USAGE,
+        stdout: "",
+      });
+      expect(result.stderr.split("\n")[0]).toBe(`usage: --needles ${path} ${fault}`);
+    }
+  });
+
+  test("the id is the first 12 hex digits of the sha256 over the kind, a newline, and the value: the contract every holder names a hit by", () => {
+    expect(needleId("handle", "octocat")).toBe("3c1e14fb489b");
+    expect(needleId("name", "octocat")).not.toBe(needleId("handle", "octocat"));
+  });
+});

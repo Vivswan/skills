@@ -1,19 +1,57 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { formatPatch, parsePatch } from "diff";
 import { ROOT } from "../../../scripts/lib.mts";
+import {
+  entryLine,
+  entryOf,
+  KINDS,
+  type Kind,
+  needleId,
+} from "../../../skills/pr-landing-discipline/scripts/needle-entries.mts";
 import { exitStatus } from "../../helpers/exit-status";
 import { cleanEnv } from "../../helpers/scratch-repo";
 import { type TempDirs, tempDirs } from "../../helpers/temp-dirs";
 
-// The script is the one reader of what a change publishes. The two test files beside this one pin
-// the reads the page promises against the shortcuts that would lose one and the stops that must
-// never print a clean verdict, and this file holds what both share: the gh shim first on PATH (no
+// The script is the one reader of what a change publishes. The test files beside this one pin the
+// reads the page promises against the shortcuts that would lose one and the stops that must never
+// print a clean verdict, and this file holds what they share: the gh shim first on PATH (no
 // network, every call recorded), the PR routes, the runner. Every identifier is an example.
 
 const SCRIPT = join(ROOT, "skills", "pr-landing-discipline", "scripts", "pii-grep.mts");
 
-const NEEDLES = ["Real Name", "ExampleCorp", "real.name@example.net"];
+/** A needle as a test writes it: a kind and a value, or a bare value of the name kind. */
+export type Spec = string | readonly [Kind, string];
+
+const NEEDLES: readonly Spec[] = ["Real Name", "ExampleCorp", ["email", "real.name@example.net"]];
+
+/** The needle clause a hit line carries for a kind and value: the kind and the id, never the value. */
+export function tag(kind: Kind, value: string): string {
+  return `${kind} ${needleId(kind, value)}`;
+}
+
+/** The clause for a whole met as UTF-16 in one byte order. */
+export function utf16(kind: Kind, value: string, order: string): string {
+  return `${tag(kind, value)} in UTF-16${order} bytes`;
+}
+
+/** The clause a hit on the ExampleCorp needle carries. */
+export const CORP = tag("name", "ExampleCorp");
+
+/** The clause a hit on the Real Name needle carries. */
+export const REAL_NAME = tag("name", "Real Name");
+
+/** The clause a hit on the email needle carries. */
+export const EMAIL = tag("email", "real.name@example.net");
+
+/** The closing block's declaration of the kinds read, every kind. */
+export const KIND_LINE = `  kinds read: ${KINDS.join(", ")}`;
+
+/** The closing block's line naming the needle file read, by its digest. */
+export function shaLine(path: string): string {
+  return `  needle file sha256 ${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
+}
 export const REPO = "octo/example";
 export const SHA_A = "a".repeat(40);
 export const SHA_B = "b".repeat(40);
@@ -112,13 +150,18 @@ export function piiGrepHarness(): { temp: TempDirs; shim: () => Shim } {
   return { temp, shim };
 }
 
+/** The typed needle file a case reads, one JSON entry per line; `prefix` goes before the first line (an editor's signature). */
 export function needleFile(
   dir: string,
-  needles: readonly string[] = NEEDLES,
+  needles: readonly Spec[] = NEEDLES,
   lineBreak = "\n",
+  prefix = "",
 ): string {
-  const path = join(dir, "needles.txt");
-  writeFileSync(path, needles.map((needle) => `${needle}${lineBreak}`).join(""));
+  const path = join(dir, "needles.jsonl");
+  const entries = needles.map((spec) =>
+    typeof spec === "string" ? entryOf("name", spec) : entryOf(spec[0], spec[1]),
+  );
+  writeFileSync(path, prefix + entries.map((entry) => `${entryLine(entry)}${lineBreak}`).join(""));
   return path;
 }
 
@@ -130,9 +173,11 @@ interface Run {
 
 export function run(args: readonly string[], cwd: string, env: Record<string, string> = {}): Run {
   const argv = ["bun", SCRIPT, ...args];
+  // The pointer a developer's shell may export must not reach a case that pins its absence.
+  const { NEEDLE_FILE: _pointer, ...inherited } = cleanEnv();
   const result = Bun.spawnSync(argv, {
     cwd,
-    env: { ...cleanEnv(), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", ...env },
+    env: { ...inherited, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", ...env },
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
@@ -164,7 +209,7 @@ export function hitLines(stdout: string): string[] {
 }
 
 /** The next step a refusal ends on. */
-export const NEXT = "next: judge each hit by the page's two dismissals";
+export const NEXT = "next: judge each hit by the page's dismissals";
 
 /** The endpoints the shim served, with the Accept header each call carried. */
 export function served(gh: Shim): string[] {
