@@ -161,14 +161,14 @@ Where an owner map exists and the pages are Markdown, run `scripts/link-audit.mt
 ## 7. Correctness
 
 - **Look for:** every number, formula, unit, citation; text, table, figure, and alt text side by side; a verdict and the answer it should follow from; every path and symbol a page names.
-- **Do:** recompute the arithmetic; check each formula's symbols, signs, factors, and dimensions; check each number tied to a source against the source, and mark what cannot be checked; keep every hedge; make the verdict follow from its own answer; the dead-path check on named paths (the `/understanding-text` skill, Correctness; the `/writing-style` skill, Facts; the `/working-text` skill, Dead paths). A correction that changes a number a figure carries redraws that figure, and the notes say so.
+- **Do:** recompute the arithmetic; check each formula's symbols, signs, factors, and dimensions; check each number tied to a source against the source, and mark what cannot be checked; keep every hedge; make the verdict follow from its own answer; the dead-path check on the paths a Markdown page names, a LaTeX or Word document's by eye (the `/understanding-text` skill, Correctness; the `/writing-style` skill, Facts; the `/working-text` skill, Dead paths). A correction that changes a number a figure carries redraws that figure, and the notes say so.
 - **Leave alone:** shape, devices, links, names: a wrong fact is corrected in place with the smallest edit.
 - **The reviewer asks:** is every claim, number, formula, derivation, unit, and citation right; do text, table, figure, and alt text agree; does the verdict follow; is every hedge the source needs present.
 - **Blocking:** a factual error; a number that disagrees between text and figure; a dropped hedge; a verdict that does not follow.
 
 ## 8. Audits
 
-- **Look for:** what the eye missed, by instrument: the dead-path check; the link audit, where an owner map exists and the pages are Markdown; the tree checks on the page kinds; any check the document's publisher needs (a nesting check where it flattens lists), when its tooling has one.
+- **Look for:** what the eye missed, by instrument: the dead-path check and the link audit, where the pages are Markdown and, for the audit, an owner map exists; the tree checks on the page kinds; any check the document's publisher needs (a nesting check where it flattens lists), when its tooling has one.
 - **Do:** run each instrument over every page; fix what holds; record each judged skip with its reason.
 - **Leave alone:** nothing new: an audit finds, it does not restyle.
 - **The reviewer asks:** no gatekeeper round; the re-check reads the audit's fixes, its remaining hits, and the skips.

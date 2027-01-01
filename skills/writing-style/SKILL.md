@@ -133,7 +133,7 @@ Every reader of these pages skims, then reads one section closely. Both readers 
 - **Every number carries its source or its calculation,** in the sentence or the cell that states it.
 - **Every cross-reference resolves.**
   - The target exists and the anchor names something on it: a heading, a figure's label, a bookmark, a custom anchor.
-  - The `/working-text` skill's dead-path check reads the targets of a repository page, and the anchors are read by eye.
+  - The `/working-text` skill's dead-path check reads the targets of a Markdown page in a repository; the anchors, and every target in a LaTeX or Word document, are read by eye or by the platform's own check (a LaTeX build's warnings).
 - **Mark what kind of fact it is.** A confirmed fact stands bare.
   - An assumption, a claim supplied by someone else, a risk, a recommendation, or anything not independently verified is labeled as such where it appears.
   - Two such labels: "a guess, to save a round trip" and "reported by the user, not reproduced".
