@@ -66,6 +66,7 @@ The instruments, each called once per moment:
 - **Pass 1:** the `/think-in-trees` skill draws the page tree and runs its checks; for understanding text, the owner map is written here.
 - **Pass 4 and pass 8:** [`scripts/link-audit.mts`](scripts/link-audit.mts), below, where an owner map exists and the pages are Markdown.
 - **Pass 6:** the `/dataviz` skill where installed, for a chart.
+- **Pass 2 and pass 8:** the `/writing-style` skill's `scripts/two-views.mts` over every Markdown page, for what the rendering changed.
 - **Pass 7 and pass 8:** the `/working-text` skill's `scripts/dead-paths.mts` over the Markdown pages that name the repository's own files.
 
 [`references/passes.md`](references/passes.md) carries each pass in full: where to look, what to do, what to leave alone, the brief to fill, and the questions its reviewers get.

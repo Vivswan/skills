@@ -31,11 +31,23 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/writing-style 
 - **Keeps the words plain:** active voice, the artifact quoted verbatim, one term per thing, a gloss at first use, a mechanism named by what it does.
 - **Gives each fact one owner:** a link in the sentence that needs it, never a hand-written references section, every cross-reference resolving, every number with its source, an assumption labelled as one, a cut that drops nothing the reader needs.
 - **Maps each role to each platform's instrument:** Markdown, LaTeX, Word, and plain text, with what each platform costs, Notion and Google Docs among them.
+- **Renders both views of a Markdown page:** as a browser shows it, Mermaid drawn and math typeset, and as a terminal shows it, naming what the rendering changed.
 - **Hands off what differs by reader:**
   - the page a fact goes to, prose inside code artifacts, and the dead-path check to [`/working-text`](../working-text/)
   - figures, sources, and recomputed numbers to [`/understanding-text`](../understanding-text/)
   - the passes that revise an existing document to [`/writing-loop`](../writing-loop/)
 - **Contributes its `## Review Criteria`** to every [`/rubber-duck-review`](../rubber-duck-review/) pass.
+
+## Commands
+
+One tree, the flags in `--help`:
+
+```text
+writing-style
+`-- scripts/two-views.mts    both views of a Markdown page, and what the rendering changed
+```
+
+The script bundles its dependencies (the Markdown parser, the Mermaid and math renderers) into the skill's `.build` folder on first run, so it needs bun 1.5 or newer and, that once, the network. The browser view links KaTeX's stylesheet from a CDN, so math is laid out when the page is opened online and shows unstyled offline. It is called at its installed path, never from a copy.
 
 ## Plugin-Ready Layout
 

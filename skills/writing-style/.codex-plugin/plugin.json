@@ -9,15 +9,22 @@
   "homepage": "https://github.com/Vivswan/skills/tree/main/skills/writing-style",
   "repository": "https://github.com/Vivswan/skills",
   "license": "SEE LICENSE IN LICENSE.md",
-  "keywords": ["agent-skills", "documentation", "writing", "readability", "plugin-ready"],
+  "keywords": [
+    "agent-skills",
+    "documentation",
+    "writing",
+    "readability",
+    "mermaid",
+    "plugin-ready"
+  ],
   "skills": "./",
   "interface": {
     "displayName": "Writing Style",
     "shortDescription": "How any text reads: device, shape, words, facts.",
-    "longDescription": "Fires when any text a reader will read is written or reviewed, whatever its kind: a page, a comment, a PR, a report, a proposal, a brief. Each fact is shown by the device that shows it fastest, the top layer of the page carries its story for the reader who skims, a paragraph carries one idea, one name serves each thing, and each fact has one owner the others link to. What differs by reader stays with the kind page, working-text or understanding-text, which opens with this one.",
+    "longDescription": "Fires when any text a reader will read is written or reviewed, whatever its kind: a page, a comment, a PR, a report, a proposal, a brief. Each fact is shown by the device that shows it fastest, the top layer of the page carries its story for the reader who skims, a paragraph carries one idea, one name serves each thing, and each fact has one owner the others link to. One command renders a Markdown page as a browser and as a terminal show it. What differs by reader stays with the kind page, working-text or understanding-text, which opens with this one.",
     "developerName": "Vivswan",
     "category": "Developer Tools",
-    "capabilities": ["Read", "Write", "Edit"],
+    "capabilities": ["Read", "Write", "Edit", "Execute"],
     "websiteURL": "https://github.com/Vivswan/skills/tree/main/skills/writing-style",
     "defaultPrompt": [
       "This guide is a wall of text; reshape it without losing a fact.",

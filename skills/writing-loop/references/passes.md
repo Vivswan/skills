@@ -168,7 +168,7 @@ Where an owner map exists and the pages are Markdown, run `scripts/link-audit.mt
 
 ## 8. Audits
 
-- **Look for:** what the eye missed, by instrument: the dead-path check and the link audit, where the pages are Markdown and, for the audit, an owner map exists; the tree checks on the page kinds; any check the document's publisher needs (a nesting check where it flattens lists), when its tooling has one.
+- **Look for:** what the eye missed, by instrument: the two-views render, the dead-path check, and the link audit, where the pages are Markdown and, for the audit, an owner map exists; the tree checks on the page kinds; any check the document's publisher needs (a nesting check where it flattens lists), when its tooling has one.
 - **Do:** run each instrument over every page; fix what holds; record each judged skip with its reason.
 - **Leave alone:** nothing new: an audit finds, it does not restyle.
 - **The reviewer asks:** no gatekeeper round; the re-check reads the audit's fixes, its remaining hits, and the skips.

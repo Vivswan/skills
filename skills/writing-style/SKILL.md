@@ -101,6 +101,12 @@ Every reader of these pages skims, then reads one section closely. Both readers 
   - Prose is never hard-wrapped: a paragraph is one line of the source, so a diff marks only the paragraph that changed, where a rewrap would touch every line after the edit, and a narrow editor wraps it itself.
   - The rendered view shows a list inside a verbatim block as code rather than a list, and, where it parses raw HTML, hides a comment and drops a bare tag-shaped placeholder such as `<n>` (backticks keep it).
   - A flow on a page is a diagram the renderer shows, Mermaid included. A flow in a PR body follows the `/pr-and-issue-discipline` skill's guideline.
+  - **Both views in one command,** for a Markdown page: [`scripts/two-views.mts`](scripts/two-views.mts) writes the page as a browser shows it, Mermaid drawn and math typeset, and as a terminal shows it, and names what the rendering changed: a bare `<n>` read as a tag, a diagram or a formula that does not render, a list inside a fence. Read both files, or `--show` the terminal view. `bun "<skill-dir>/scripts/two-views.mts" --help` lists the flags and exit codes.
+
+    ```bash
+    bun "<skill-dir>/scripts/two-views.mts" --out /tmp/views docs/page.md
+    ```
+
 - **Lists nest one level.** A parent with children is structure, and a second level of nesting is content asking for another device: a table, a tree, a subsection, whichever shows it.
   - A flat run past about six bullets is a wall: group it under parents or sub-headings, judged by the reader at that size.
   - A bullet past two sentences splits into a lead and at least two children; a child stays whole when the split would need a third level.
