@@ -341,17 +341,32 @@ export function settledListing(first: PsListing, second: () => PsListing): PsLis
   return first.unreadable.length === 0 && !first.torn ? first : second();
 }
 
-// The pid of a ps row whose bytes cannot be trusted to spell a path: Apple's ps passes the
-// joined arguments through vis(3), which past a byte it cannot decode re-emits every
-// character decoded so far as its own bytes, high byte first, so a row that is not UTF-8 may
-// spell a multibyte spelling otherwise. A spelling of ASCII alone is spelled the same either
-// way, and a character whose bytes are all ASCII (U+4E2D, 4E 2D) is not told apart this way.
-export function unencodedRow(
+// The marks vis(3)'s byte fallback usually leaves on a row of ps. Past a byte it cannot decode,
+// vis re-emits every character decoded so far as its own bytes, high byte first. The
+// undecodable byte comes out raw when its class is graphical, else escaped:
+//   U+4E2D  ->  N-           two printable bytes
+//   U+0100  ->  0x01 0x00    a raw control byte, then a NUL
+//   U+00E9  ->  0xE9         one byte that is not UTF-8
+//   0x80    ->  M^@          the undecodable byte itself
+//   0xA0    ->  \240         the undecodable byte as a meta space
+//
+// The marks are not complete: a decoded NUL low byte truncates the row at ps's output call, a
+// decoded newline low byte tears it, and Latin-1 bytes can recombine into valid UTF-8.
+function bearsFallbackMarks(line: Buffer): boolean {
+  if (!isUtf8(line) || line.some((byte) => byte < 0x20)) return true;
+  return /M[-^]|\\[0-7]{3}/.test(line.toString("latin1"));
+}
+
+// The pid of a ps row that cannot be trusted to spell a path: one bearing the fallback's marks,
+// since the respelled row may hold a multibyte spelling otherwise. A spelling of ASCII alone is
+// spelled the same either way, so such a row is trusted then. An unmarked respelled row is the
+// residue above.
+export function untrustedRow(
   lines: readonly CommandLine[],
   spellings: readonly Buffer[],
 ): string | null {
   if (spellings.every((spelling) => spelling.every((byte) => byte < 0x80))) return null;
-  return lines.find((entry) => !isUtf8(entry.line))?.pid ?? null;
+  return lines.find((entry) => bearsFallbackMarks(entry.line))?.pid ?? null;
 }
 
 // What makes a settled ps listing a PARTIAL one, for the exit: a live process it could not read,
@@ -370,11 +385,11 @@ function psCommandLines(probe: string, spellings: readonly Buffer[]): CommandLin
   const settled = settledListing(psListing(probe), () => psListing(probe));
   const fault = listingFault(settled);
   if (fault !== null) broken(probe, { detail: [fault], next: ARGV_REMEDY });
-  const unencoded = unencodedRow(settled.lines, spellings);
-  if (unencoded !== null)
+  const untrusted = untrustedRow(settled.lines, spellings);
+  if (untrusted !== null)
     broken(probe, {
       detail: [
-        `ps printed the command line of pid ${unencoded} in bytes it could not encode, and the tree's path has a byte past ASCII, so a reference to it could be spelled otherwise`,
+        `ps printed the command line of pid ${untrusted} with the marks of its byte fallback, and the tree's path has a byte past ASCII, so a reference to it could be spelled otherwise`,
       ],
       next: ARGV_REMEDY,
     });

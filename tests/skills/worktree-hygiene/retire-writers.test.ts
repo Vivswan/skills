@@ -14,7 +14,7 @@ import {
   readPsRow,
   referenceIn,
   settledListing,
-  unencodedRow,
+  untrustedRow,
 } from "../../../skills/worktree-hygiene/scripts/retire/writers.mts";
 import { park } from "../../helpers/scratch-repo";
 import {
@@ -198,16 +198,28 @@ describe("retire-branch.mts live-writer probe, where a command line references t
     ]);
   });
 
-  test("a ps row that is not UTF-8 is distrusted only when a spelling has a byte past ASCII", () => {
-    const rows = [
-      entry("7", "cat /repo/wt"),
+  // The marks vis(3)'s byte fallback usually leaves: a byte that is not UTF-8, a raw control
+  // byte, the M^X and M-X forms (U+4E2D decoded, then 0x80, prints as `N- M^@`), or the octal
+  // form of a meta space. A plain row is trusted, and every row is when the spellings are ASCII.
+  test("a ps row bearing the byte fallback's marks is distrusted only when a spelling has a byte past ASCII", () => {
+    const plain = entry("7", "cat /repo/wt");
+    const marked = [
       { pid: "8", command: "x", line: Buffer.from([0x78, 0x20, 0xe9]) },
+      entry("9", "cmd /repo/N-/file M^@"),
+      entry("10", "cmd /repo/N-/file M--"),
+      { pid: "11", command: "x", line: Buffer.from([0x78, 0x01, 0x79]) },
+      entry("12", "cmd /repo/N-/file \\240"),
     ];
-    expect([
-      unencodedRow(rows, [Buffer.from("/repo/wt")]),
-      unencodedRow(rows, [Buffer.from("/repo/caf\u00e9")]),
-      unencodedRow(rows.slice(0, 1), [Buffer.from("/repo/caf\u00e9")]),
-    ]).toEqual([null, "8", null]);
+    const accented = [Buffer.from("/repo/caf\u00e9")];
+    expect({
+      plain: untrustedRow([plain], accented),
+      marked: marked.map((row) => untrustedRow([plain, row], accented)),
+      ascii: marked.map((row) => untrustedRow([plain, row], [Buffer.from("/repo/wt")])),
+    }).toEqual({
+      plain: null,
+      marked: ["8", "9", "10", "11", "12"],
+      ascii: [null, null, null, null, null],
+    });
   });
 
   test("the control's row is trusted only when it shows every spelling as spelled: an unlisted or still-empty row is missing, an altered one is respelled", () => {
