@@ -606,11 +606,16 @@ function privateRefRefusals(
   return { refusals, keepers };
 }
 
+const WRITER_REASON = {
+  cwd: "has its cwd inside the worktree",
+  argv: "names the worktree on its command line",
+} as const;
+
 function writerRefusals(holder: Worktree, phase: Phase, late: string): string[] {
   const refusals: string[] = [];
-  for (const writer of liveWriters(holder.path)) {
-    if (!writer.isAncestor) {
-      refusals.push(`a live process has its cwd inside the worktree${late}: ${writer.description}`);
+  for (const writer of liveWriters(holder.path, holder.registeredAs)) {
+    if (writer.kind === "argv" || !writer.isAncestor) {
+      refusals.push(`a live process ${WRITER_REASON[writer.kind]}${late}: ${writer.description}`);
       continue;
     }
     if (phase === "first")

@@ -33,6 +33,7 @@ import {
   PRUNE_LINES,
   PRUNE_NEXT_LINE,
   reachable,
+  registeredThroughSymlink,
   rehearsedTree,
   removed,
   removedTree,
@@ -150,14 +151,8 @@ describe("retire-branch.mts --worktree form, registrations and ref stores", () =
   scenario(
     "REFUSE (--worktree): a tree named through a symlink is found, and its writer with it",
     async (ws) => {
-      const { repo } = await buildRepo(ws, "wtsymreg");
-      mkdirSync(join(ws, "before"));
-      const tree = join(ws, "before", "wtsymreg-tree");
-      await git(repo, "worktree", "add", "-q", tree, "topic");
-      // Registered under one name, then the parent moves and a symlink keeps the old name:
       // git lists the registered path, lsof reports the kernel's physical cwd.
-      renameSync(join(ws, "before"), join(ws, "after"));
-      symlinkSync(join(ws, "after"), join(ws, "before"));
+      const { repo, registered: tree } = await registeredThroughSymlink(ws, "wtsymreg");
       const parked = park(tree);
       try {
         const args = ["--repo-root", repo, "--worktree", tree, "--execute"];

@@ -152,9 +152,11 @@ So under `--execute` the order is fixed:
 
 Nothing between the removal and the deletion touches the network. The only refusals possible after the removal are the two re-checks: the holder re-scan (step 4) and the lease itself (step 5).
 
-The capture is the `--worktree` form's gate too ([Removing a Worktree in SKILL.md](../SKILL.md#removing-a-worktree)). A live-writer probe that cannot run (lsof missing, partial, or answering nothing) is exit 3, and `--no-writer-check` waives that one probe only.
+The capture is the `--worktree` form's gate too ([Removing a Worktree in SKILL.md](../SKILL.md#removing-a-worktree)). The live-writer probe is two scans: the processes standing in the tree, by lsof's cwd listing, and the processes naming the tree on their command line (the tree's path, or a path under it, under its physical spelling, the one git lists, or the one its registration holds), by `/proc/<pid>/cmdline` on Linux and `ps -ww -o args` on macOS. A control process of the run names every spelling on its own command line while the listing is taken, and the listing is trusted only once its row shows each as spelled.
 
-The run's own ancestors (the invoking shell) are exempt from that probe, on the assumption that a foreground invocation's parents are waiting on it. A run backgrounded from a shell that keeps working in the tree defeats the assumption, so invoke it in the foreground.
+A scan that cannot run is exit 3: lsof missing, partial, or answering nothing; a listed process whose command line cannot be read; a control row spelled otherwise; a row macOS's ps printed in bytes it could not encode while the tree's path has a byte past ASCII; a host with neither instrument. `--no-writer-check` waives that one probe only. A process the host hides from the user altogether (a `/proc` mounted with `hidepid`) is outside both scans, and no scan can say so.
+
+The run's own ancestors (the invoking shell) are exempt from that probe, on the assumption that a foreground invocation's parents are waiting on it: an ancestor standing in the tree is named as your own shell, and one naming the tree on its command line is the invocation itself. A run backgrounded from a shell that keeps working in the tree defeats the assumption, so invoke it in the foreground.
 
 ## A removed tree takes its HEAD and reflog with it
 

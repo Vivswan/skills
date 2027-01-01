@@ -87,7 +87,7 @@ const USAGE = [
   "  --original-tip <sha>  with --branch: a pre-rebase tip to prove landed too, not with --pushed",
   "  --landed-via <ref>    with --branch: a descendant the same gates prove landed, which then",
   "                        proves a tip it contains, not with --pushed",
-  "  --no-writer-check     skip the lsof live-writer probe",
+  "  --no-writer-check     skip the live-writer probe, its cwd scan and its command-line scan",
   "  --execute             remove the worktree and, under --branch, delete the ref",
   "  --help, -h            this help, from any position on the line",
   "prints: one line per gate step, its label first",

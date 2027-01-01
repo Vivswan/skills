@@ -1,5 +1,13 @@
 import { test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  realpathSync,
+  renameSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { ROOT } from "../../../scripts/lib.mts";
@@ -574,6 +582,29 @@ export const HELD_BY_LOCAL = [
 ];
 export const writerAt = (tree: string): string =>
   `a live process has its cwd inside the worktree: pid <pid> cat, cwd ${tree}`;
+export const writerNaming = (command: string, path: string): string =>
+  `a live process names the worktree on its command line: pid <pid> ${command}, as ${path}`;
+
+/**
+ * A worktree `<name>-tree` registered under `<ws>/before`, whose parent then moved to `<ws>/after`
+ * with a symlink keeping the old name: git lists the registered path, the kernel spells the
+ * physical one. A `relative` registration (`--relative-paths`) is listed by its physical path
+ * instead, and its registered spelling lives in the gitdir pointer alone.
+ */
+export async function registeredThroughSymlink(
+  ws: string,
+  name: string,
+  options: { relative?: boolean } = {},
+): Promise<{ repo: string; registered: string; physical: string }> {
+  const { repo } = await buildRepo(ws, name);
+  mkdirSync(join(ws, "before"));
+  const registered = join(ws, "before", `${name}-tree`);
+  const flags = options.relative === true ? ["--relative-paths"] : [];
+  await git(repo, "worktree", "add", "-q", ...flags, registered, "topic");
+  renameSync(join(ws, "before"), join(ws, "after"));
+  symlinkSync(join(ws, "after"), join(ws, "before"));
+  return { repo, registered, physical: join(ws, "after", `${name}-tree`) };
+}
 
 /** A detached worktree named `<name>-tree` holding one commit reachable through its private HEAD alone. */
 export async function detachedWithWork(
