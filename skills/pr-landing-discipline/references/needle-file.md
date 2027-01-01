@@ -6,17 +6,17 @@ Companion to [The PII grep before READY](../SKILL.md#the-pii-grep-before-ready) 
 
 `scripts/needle-file.mts` writes the file from the machine's own sources, at session start and again on demand, so a user who installs the skill gets their own list with no editing, and no identifier is ever typed into a file. Each step, named as the command prints it, with the kind its values take:
 
-| Step          | Kind            | Read from                                       |
-| ------------- | --------------- | ----------------------------------------------- |
-| `git`         | `name`, `email` | `git config --get-all user.name`, `user.email`  |
-| `machine`     | `path`          | `$HOME`, unless it is `/`                       |
-| `machine`     | `host`          | `uname -n`, and the first label of a dotted one |
-| `github`      | `handle`        | `gh api user --jq .login`                       |
-| `huggingface` | `handle`        | `hf auth whoami`, else `huggingface-cli whoami` |
-| `skill`       | `provenance`    | the four phrases below                          |
-| `extras`      | any kind        | `--extras <file>`, below                        |
+| Step          | Kind            | Read from                                                     |
+| ------------- | --------------- | ------------------------------------------------------------- |
+| `git`         | `name`, `email` | `git config --get-all`, the identity keys and the environment |
+| `machine`     | `path`          | `$HOME`, unless it is `/`                                     |
+| `machine`     | `host`          | `uname -n`, and the first label of a dotted one               |
+| `github`      | `handle`        | `gh api user --jq .login`                                     |
+| `huggingface` | `handle`        | `hf auth whoami`, else `huggingface-cli whoami`               |
+| `skill`       | `provenance`    | the four phrases below                                        |
+| `extras`      | any kind        | `--extras <file>`, below                                      |
 
-The `git` step reads every config git reads, system, global, included, and repository, and the author and committer the environment sets, `GIT_AUTHOR_*` and `GIT_COMMITTER_*`. The `skill` step's phrases are the ones a real-data fixture or an attribution trailer carries: `measured from`, `real logs`, `Co-Authored-By:`, `Generated with`.
+The `git` step reads every config git reads, system, global, included, and repository, for the `user`, `author`, and `committer` names and emails, and the identities the environment sets, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, and `EMAIL`. The `skill` step's phrases are the ones a real-data fixture or an attribution trailer carries: `measured from`, `real logs`, `Co-Authored-By:`, `Generated with`.
 
 The command prints one line per source with its counts by kind, never a value, then the count and the file's sha256. The path is not echoed, since it may sit under the home path the file holds:
 
@@ -60,7 +60,7 @@ An identifier is any of `name`, `email`, `handle`, `path`, and `host`:
 | `provenance`  | a substring, case-insensitive   | added lines, fixtures, commit messages |
 | `figure`      | a substring, case-insensitive   | every source                           |
 
-- **A whole token:** no Latin letter or digit touches a Latin letter or digit at the value's edge, a combining mark belonging to the letter before it. `octocat` is met in `user-octocat`, `/home/octocat/`, and `octocat@example.com`, in CJK prose, marked or not, and after an ANSI colour code, and not in `octocatalog`, `octocat2`, or under a mark; a decomposed `Zoë` is not met in `Zoëlle`. A CJK edge has no boundary to hold it to.
+- **A whole token:** no Latin letter or digit touches a Latin letter or digit at the value's edge, a combining mark belonging to the letter before it, and a separator spelled in letters before the value (an ANSI colour code's `m`, a backslash escape's `\n`, a URL's `%3A`) is no letter. `octocat` is met in `user-octocat`, `/home/octocat/`, `octocat@example.com`, `login:\noctocat`, and `q=author%3Aoctocat`, in CJK prose, marked or not, and after an ANSI colour code, and not in `octocatalog`, `octocat2`, `%41octocat`, or under a mark; a decomposed `Zoë` is not met in `Zoëlle`. A CJK edge has no boundary to hold it to.
 - **Content only for a phrase:** the title, body, reviews, and comments are where the rule quotes its own words, so a phrase there is no hit. A phrase in an added line, a fixture, or a commit message is the finding itself, unless what quotes it there is the rule, a page, or a test of the rule (the skill page's fifth dismissal).
 - **A holder declares the kinds it reads:** `pii-grep.mts` reads every kind unless `--kinds` narrows it, and a data build's gate or a scrub reading the same file takes the identifier kinds alone, so reusing the path cannot change the job.
 

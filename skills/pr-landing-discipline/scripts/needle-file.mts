@@ -13,7 +13,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { readFlags, type Values } from "./flags.mts";
 import {
   compareEntries,
@@ -219,15 +219,19 @@ function gitValues(key: string): string[] {
   return [...new Set(linesOf(result.stdout))];
 }
 
-/** git's identity: every configured user.name and user.email, and the author and committer identities the environment sets, which git uses ahead of the config. */
+/** git's identity: every configured user, author, and committer name and email, and the identities the environment sets, which git uses ahead of the config, EMAIL being its last fallback for the address. */
 function gitSource(): Gathered {
   const names = new Set([
     ...gitValues("user.name"),
+    ...gitValues("author.name"),
+    ...gitValues("committer.name"),
     ...envValues("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"),
   ]);
   const emails = new Set([
     ...gitValues("user.email"),
-    ...envValues("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"),
+    ...gitValues("author.email"),
+    ...gitValues("committer.email"),
+    ...envValues("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL", "EMAIL"),
   ]);
   const entries = [
     ...[...names].map((value) => entryOf("name", value)),
@@ -409,7 +413,8 @@ function isLink(path: string): boolean {
  * its own path, never through another), refused as the extras file, and refused inside any git
  * repository, the one the command runs in or another, before the directory is made: the file
  * holds what no commit may carry, and a refused run leaves nothing behind. The path itself is
- * never printed on success, since it may sit under the home path the file holds.
+ * never printed on success, since it may sit under the home path the file holds. Both paths
+ * arrive read as the OS opens them, so the extras file is compared by its real path alone.
  */
 function outsideRepository(out: string, extras: string | null): string {
   const { anchor, below } = existingAncestor(dirname(out));
@@ -455,6 +460,33 @@ function writeNeedleFile(out: string, text: string): void {
   }
 }
 
+/**
+ * The path as the OS will open it, absolute, every directory on the way followed through its
+ * link before a `..` climbs from it: a lexical `..` after a link names the link's own parent, and
+ * the grep would then open a file the rebuild never wrote. The last segment is kept as named, so
+ * a link there is still seen. A spelling that names a directory (`/`, a trailing `/` or `..`), or
+ * that climbs with `..` from what is no directory (missing, a file, a dangling link), is usage,
+ * since the OS would open no file by it and a lexical climb would name another file.
+ */
+function physical(flag: string, path: string): string {
+  const given = path.startsWith("/") ? path : `${process.cwd()}/${path}`;
+  const segments = given.split("/").filter((segment) => segment !== "" && segment !== ".");
+  const last = segments.pop();
+  if (last === undefined || last === ".." || /\/\.?$/.test(given))
+    usage(`${flag} ${quoted(path)} names no file`);
+  let current = "/";
+  for (const segment of segments) {
+    if (segment !== "..") {
+      current = realpathOrNull(join(current, segment)) ?? join(current, segment);
+      continue;
+    }
+    if (realpathOrNull(current) === null || !isDirectory(current))
+      usage(`${flag} ${quoted(path)} climbs with .. from what is not a directory`);
+    current = dirname(current);
+  }
+  return join(current, last);
+}
+
 function parseOptions(argv: readonly string[]): Options {
   if (argv.includes("--help") || argv.includes("-h")) {
     console.log(USAGE);
@@ -464,7 +496,10 @@ function parseOptions(argv: readonly string[]): Options {
   const flags: Flags = readFlags(argv, FLAGS, [], usage);
   const out = flags.out ?? process.env[NEEDLE_FILE];
   if (out === undefined || out === "") usage(`--out is required when ${NEEDLE_FILE} is not set`);
-  return { out: resolve(out), extras: flags.extras ?? null };
+  return {
+    out: physical("--out", out),
+    extras: flags.extras === undefined ? null : physical("--extras", flags.extras),
+  };
 }
 
 /** The repository the command runs in, a work tree, a `.git` directory, or a bare one, is read once before anything else: one git refuses to read (dubious ownership) would leave the identity read short, so it is a stop. */

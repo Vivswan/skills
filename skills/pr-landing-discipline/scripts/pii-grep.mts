@@ -112,8 +112,17 @@ const LATIN_WORD = /^[\p{Script=Latin}\p{N}]$/u;
 /** A combining mark belongs to the letter before it: no edge of its own, so a decomposed accent is read through to that letter. */
 const MARK = /^\p{M}$/u;
 
-/** Before an identifier's Latin edge: no Latin letter or digit, marks on it or not; a CJK neighbour, marked or bare, is no glue, nor is the m ending an ANSI colour code, raw or as gh respells ESC (`^[`), parameters split by `;` or `:`. */
-const BEFORE = "(?:(?<![\\p{Script=Latin}\\p{N}]\\p{M}*)|(?<=(?:\\x1b|\\^\\[)\\[[0-9;:]*m))";
+/** The m that ends an ANSI colour code, whatever spells its ESC: the raw byte, gh's `^[`, or a source's `\x1b`, `\e`, or `\033`, its parameters split by `;` or `:`. */
+const ANSI_BEFORE = "(?<=\\[[0-9;:]*m)";
+
+/** A backslash escape's letter in source or JSON (`\n`, `\t`, `\r`, `\f`, `\b`, `\v`): the escape's letter, not a word's. */
+const ESCAPE_BEFORE = "(?<=\\\\[nrtfbv])";
+
+/** A percent-encoded punctuation character, tab, or line break in a URL (`%3A`, `%2F`, `%20`, `%0A`), never an encoded letter or digit, which is glue; the hex digits' case is the pattern's i flag's. */
+const PERCENT_BEFORE = "(?<=%(?:0[9AD]|2[0-9A-F]|3[A-F]|40|5[B-F]|60|7[B-E]))";
+
+/** Before an identifier's Latin edge: no Latin letter or digit, marks on it or not, where a CJK neighbour is no glue, unless the letter ends a separator spelled in letters: an ANSI code's m, a backslash escape, or percent-encoded punctuation. */
+const BEFORE = `(?:(?<![\\p{Script=Latin}\\p{N}]\\p{M}*)|${ANSI_BEFORE}|${ESCAPE_BEFORE}|${PERCENT_BEFORE})`;
 
 /** After an identifier's Latin edge: no Latin letter or digit, and no combining mark, which would change the needle's last letter. */
 const AFTER = "(?![\\p{Script=Latin}\\p{N}\\p{M}])";

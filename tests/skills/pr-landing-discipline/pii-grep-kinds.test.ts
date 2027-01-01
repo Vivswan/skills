@@ -48,7 +48,7 @@ function staged(text: string): string {
 }
 
 describe("the reading by kind", () => {
-  test("an identifier is met as a whole token: punctuation, a CJK neighbour, and the m of an ANSI colour code, semicolons or colons inside and gh's caret spelling of ESC too, bound it, a Latin letter or digit does not", () => {
+  test("an identifier is met as a whole token: punctuation, a CJK neighbour, an ANSI colour code's m however its ESC is spelled, an escape's letter, and encoded punctuation bound it; a Latin letter or digit, encoded or not, does not", () => {
     const repo = staged(
       [
         "mail: jdoe@example.net",
@@ -59,6 +59,15 @@ describe("the reading by kind", () => {
         "\u001b[38:5:10mjdoe\u001b[0m",
         "\u001b[38;2;255;0;0mjdoe",
         "^[[31mjdoe^[[0m",
+        "\\x1b[31mjdoe",
+        "\\e[1;31mjdoe",
+        '{"log":"login:\\njdoe"}',
+        "q=author%3Ajdoe",
+        "q=author%3ajdoe",
+        "q=author%0Ajdoe",
+        "q=user%41jdoe",
+        "q=user%5Ajdoe",
+        "q=user%7ajdoe",
         "",
       ].join("\n"),
     );
@@ -72,6 +81,12 @@ describe("the reading by kind", () => {
       `${JDOE}: +\\033[38:5:10mjdoe\\033[0m`,
       `${JDOE}: +\\033[38;2;255;0;0mjdoe`,
       `${JDOE}: +^[[31mjdoe^[[0m`,
+      `${JDOE}: +\\x1b[31mjdoe`,
+      `${JDOE}: +\\e[1;31mjdoe`,
+      `${JDOE}: +{"log":"login:\\njdoe"}`,
+      `${JDOE}: +q=author%3Ajdoe`,
+      `${JDOE}: +q=author%3ajdoe`,
+      `${JDOE}: +q=author%0Ajdoe`,
     ]);
   });
 

@@ -75,7 +75,7 @@ What the script reads, and why:
 - **The whole new fixture at the PR head**, not just its changed lines. An old figure kept unchanged in the replacement is exactly the ride-through the figures exist to catch.
 - **Every comment: review, issue, and commit comments, CI comments included.** A CI comment that carries a figure derived from real data is a finding against the check that posted it, not only against the PR.
 
-The permitted matches are the ones the `/pr-and-issue-discipline` skill's `references/redaction.md` lists under what stays. Five readings dismiss a hit, each named in the dismissal, and every other hit is a blocking finding:
+The permitted matches are the ones the `/pr-and-issue-discipline` skill's `references/redaction.md` lists under what stays. Five readings dismiss a hit, each named in the dismissal, a hit naming several needles dismissed needle by needle, by kind and id, and every other hit is a blocking finding:
 
 - **A figure's coincidence:** a 4+ digit needle that is a year, a sha fragment, or a port in an unrelated line.
 - **An encoding coincidence:** a hit at line 0 on anything read whole as UTF-16 (a file, the title, a body, a comment, a message) whose own bytes are UTF-8 text, two ASCII bytes read as one CJK code unit, once that text read in its own encoding holds no needle.

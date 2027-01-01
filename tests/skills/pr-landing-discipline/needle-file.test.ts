@@ -318,6 +318,45 @@ describe("needle-file.mts", () => {
     );
   });
 
+  test("a .. after a link in the path is read as the OS reads it: the file lands where the grep will open it, never beside the link", () => {
+    const c = setUp();
+    mkdirSync(join(c.dir, "sub", "work"), { recursive: true });
+    symlinkSync(join(c.dir, "sub", "work"), join(c.dir, "alias"));
+    const through = `${c.dir}/alias/../needles.jsonl`;
+    const result = run(c, ["--out", through]);
+    expect([result.code, result.stderr]).toEqual([EXIT_OK, ""]);
+    expect(existsSync(join(c.dir, "sub", "needles.jsonl"))).toBe(true);
+    expect(existsSync(join(c.dir, "needles.jsonl"))).toBe(false);
+    expect(readFileSync(through, "utf8")).toContain('"kind":"handle"');
+
+    const clash = run(c, ["--out", through, "--extras", through]);
+    expect([clash.code, clash.stdout]).toEqual([EXIT_USAGE, ""]);
+    expect(clash.stderr).toContain("is the --extras file");
+
+    const slash = run(c, ["--out", `${c.dir}/sub/needles.jsonl/`]);
+    expect([slash.code, slash.stdout]).toEqual([EXIT_USAGE, ""]);
+    expect(slash.stderr).toStartWith(`usage: --out ${c.dir}/sub/needles.jsonl/ names no file\n`);
+
+    writeFileSync(join(c.dir, "plain.txt"), "a file\n");
+    symlinkSync(join(c.dir, "sub", "missing"), join(c.dir, "dangling"));
+    for (const from of ["missing", "plain.txt", "dangling"]) {
+      const climbed = `${c.dir}/${from}/../needles.jsonl`;
+      const out = run(c, ["--out", climbed]);
+      expect({ from, code: out.code, stdout: out.stdout }).toEqual({
+        from,
+        code: EXIT_USAGE,
+        stdout: "",
+      });
+      expect(out.stderr).toStartWith(
+        `usage: --out ${climbed} climbs with .. from what is not a directory\n`,
+      );
+      const extras = run(c, ["--out", c.out, "--extras", `${c.dir}/${from}/../extras.jsonl`]);
+      expect({ from, code: extras.code }).toEqual({ from, code: EXIT_USAGE });
+      expect(extras.stderr).toContain("climbs with .. from what is not a directory");
+    }
+    expect(existsSync(join(c.dir, "needles.jsonl"))).toBe(false);
+  });
+
   test("a failed rename leaves no partial file behind: --out naming an existing directory is a stop, and nothing of the identifiers stays beside it", () => {
     const c = setUp();
     mkdirSync(c.out, { recursive: true });
@@ -420,19 +459,27 @@ describe("needle-file.mts", () => {
     expect(flagged.stdout).toContain(`  sha256 ${sha256(readFileSync(other, "utf8"))}\n`);
   });
 
-  test("the identities the environment sets join git's, once each and never blank, the filesystem root is no home path, and a source printing bytes that are not UTF-8 stops the run", () => {
+  test("the author and committer identities join git's, from the config and the environment, EMAIL too, once each and never blank, the filesystem root is no home path, and a source printing bytes that are not UTF-8 stops the run", () => {
     const c = setUp();
+    const config = join(c.dir, "gitconfig");
+    writeFileSync(
+      config,
+      `${readFileSync(config, "utf8")}[author]\n\temail = ada@author.example\n[committer]\n\tname = Ada Configured\n`,
+    );
     const withEnv = run(c, ["--out", c.out], c.dir, {
       GIT_AUTHOR_EMAIL: "ada@ci.example",
       GIT_COMMITTER_NAME: "Ada Committer",
       GIT_AUTHOR_NAME: "   ",
       GIT_COMMITTER_EMAIL: "ada@example.net",
+      EMAIL: "ada@mail.example",
     });
     expect(withEnv.code).toBe(EXIT_OK);
-    expect(withEnv.stdout).toContain("git          2 names, 3 emails\n");
+    expect(withEnv.stdout).toContain("git          3 names, 5 emails\n");
     const written = readFileSync(c.out, "utf8");
-    expect(written).toContain(`${entryLine(entryOf("email", "ada@ci.example"))}\n`);
-    expect(written).toContain(`${entryLine(entryOf("name", "Ada Committer"))}\n`);
+    for (const email of ["ada@ci.example", "ada@author.example", "ada@mail.example"])
+      expect(written).toContain(`${entryLine(entryOf("email", email))}\n`);
+    for (const name of ["Ada Committer", "Ada Configured"])
+      expect(written).toContain(`${entryLine(entryOf("name", name))}\n`);
 
     const rootHome = run(c, ["--out", c.out], c.dir, { HOME: "/" });
     expect(rootHome.code).toBe(EXIT_OK);

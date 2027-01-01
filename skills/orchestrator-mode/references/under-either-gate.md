@@ -89,7 +89,7 @@ bun --cwd "$wt" "<pr-landing-discipline skill-dir>/scripts/pii-grep.mts" \
   - A replacement the closing block lists under `no figure in` (an old fixture with no figure to extract) is read by eye against its old file before the gate clears; exit 0 with such a line is no pass until that read is done.
 - **Added lines only:** a track that redacts PII carries the PII in its removed lines by definition.
 - **The hit is read before it is flagged**, like every other count on these pages, by its kind.
-  - A hit is a finding unless one of the `/pr-landing-discipline` skill's five dismissals names it.
+  - A hit is a finding unless one of the `/pr-landing-discipline` skill's five dismissals names it, each needle a hit names on its own.
   - A hit of an identifier kind is a privacy finding; a hit of the `provenance` or `figure` kind is flagged against the fixture it describes, or the commit whose trailer it is, never as an identifier, and a fixture confirmed real follows the redaction page's fixture rule, the history rewrite included.
 - **The commit's builder** is read as the bullet of the same name under `references/reading-the-fleet.md`, Reporting Discipline, says.
 - A commit pushed between two reports is caught at the next one, not before the push.
