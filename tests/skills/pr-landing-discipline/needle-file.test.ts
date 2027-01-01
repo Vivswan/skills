@@ -459,7 +459,7 @@ describe("needle-file.mts", () => {
     expect(flagged.stdout).toContain(`  sha256 ${sha256(readFileSync(other, "utf8"))}\n`);
   });
 
-  test("the author and committer identities join git's, from the config and the environment, EMAIL too, once each and never blank, the filesystem root is no home path, and a source printing bytes that are not UTF-8 stops the run", () => {
+  test("the author and committer identities join git's, from config and environment, EMAIL too, once each and never blank; the root is no home path and a trailing slash no part of one; bytes that are not UTF-8 stop the run", () => {
     const c = setUp();
     const config = join(c.dir, "gitconfig");
     writeFileSync(
@@ -484,7 +484,13 @@ describe("needle-file.mts", () => {
     const rootHome = run(c, ["--out", c.out], c.dir, { HOME: "/" });
     expect(rootHome.code).toBe(EXIT_OK);
     expect(rootHome.stdout).toContain("machine      2 hosts\n");
+
     expect(readFileSync(c.out, "utf8")).not.toContain('"kind":"path"');
+
+    const slashed = run(c, ["--out", c.out], c.dir, { HOME: `${c.home}//` });
+    expect(slashed.code).toBe(EXIT_OK);
+    expect(slashed.stdout).toContain("machine      1 path, 2 hosts\n");
+    expect(readFileSync(c.out, "utf8")).toContain(`${entryLine(entryOf("path", c.home))}\n`);
 
     const latin1 = setUp();
     writeFileSync(

@@ -9,7 +9,7 @@ Companion to [The PII grep before READY](../SKILL.md#the-pii-grep-before-ready) 
 | Step          | Kind            | Read from                                                     |
 | ------------- | --------------- | ------------------------------------------------------------- |
 | `git`         | `name`, `email` | `git config --get-all`, the identity keys and the environment |
-| `machine`     | `path`          | `$HOME`, unless it is `/`                                     |
+| `machine`     | `path`          | `$HOME`, a trailing slash dropped, unless it is `/`           |
 | `machine`     | `host`          | `uname -n`, and the first label of a dotted one               |
 | `github`      | `handle`        | `gh api user --jq .login`                                     |
 | `huggingface` | `handle`        | `hf auth whoami`, else `huggingface-cli whoami`               |

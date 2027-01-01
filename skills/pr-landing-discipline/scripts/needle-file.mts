@@ -244,9 +244,10 @@ function gitSource(): Gathered {
 /** The home path and the host name. The login name is left out: on a shared or container machine it is an ordinary word (ubuntu, runner, root), and the home path carries it. */
 function machineSource(): Gathered {
   const entries: NeedleEntry[] = [];
-  const home = process.env.HOME ?? "";
-  // The filesystem root is no home: as a needle it would meet every path.
-  if (home !== "" && home !== "/") entries.push(entryOf("path", home));
+  // A trailing slash is no part of the path, and would hide the bare path from the needle.
+  const home = (process.env.HOME ?? "").replace(/\/+$/, "");
+  // The filesystem root, left empty by that, is no home: as a needle it would meet every path.
+  if (home !== "") entries.push(entryOf("path", home));
   const argv = ["uname", "-n"];
   const result = run(argv);
   if (result.missing || result.status !== 0) broken(`${argv.join(" ")} did not answer`);
