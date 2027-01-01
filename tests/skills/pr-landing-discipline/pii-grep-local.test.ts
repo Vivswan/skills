@@ -582,7 +582,7 @@ describe("--staged", () => {
         "marks.txt",
         Buffer.concat([
           Buffer.from(Array.from({ length: 8 }, () => [0x65, 0, 1, 3]).flat()),
-          Buffer.from("ExampleCorp\n", "utf16le"),
+          Buffer.from(" ExampleCorp\n", "utf16le"),
         ]),
       ],
       [

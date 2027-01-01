@@ -109,11 +109,14 @@ const NEEDLE_FILE = "NEEDLE_FILE";
 /** A Latin letter or a digit at an identifier's edge bounds it as a whole token; a CJK edge has no word boundary to hold it to. */
 const LATIN_WORD = /^[\p{Script=Latin}\p{N}]$/u;
 
-/** Before an identifier's Latin edge: no Latin letter or digit, where a CJK neighbour is no glue and nor is the m that ends an ANSI colour code, raw or as gh respells its ESC (`^[`), its parameters split by semicolons or colons. */
-const BEFORE = "(?:(?<![\\p{Script=Latin}\\p{N}])|(?<=(?:\\x1b|\\^\\[)\\[[0-9;:]*m))";
+/** A combining mark belongs to the letter before it: no edge of its own, so a decomposed accent is read through to that letter. */
+const MARK = /^\p{M}$/u;
 
-/** After an identifier's Latin edge: no Latin letter or digit. */
-const AFTER = "(?![\\p{Script=Latin}\\p{N}])";
+/** Before an identifier's Latin edge: no Latin letter or digit, marks on it or not; a CJK neighbour, marked or bare, is no glue, nor is the m ending an ANSI colour code, raw or as gh respells ESC (`^[`), parameters split by `;` or `:`. */
+const BEFORE = "(?:(?<![\\p{Script=Latin}\\p{N}]\\p{M}*)|(?<=(?:\\x1b|\\^\\[)\\[[0-9;:]*m))";
+
+/** After an identifier's Latin edge: no Latin letter or digit, and no combining mark, which would change the needle's last letter. */
+const AFTER = "(?![\\p{Script=Latin}\\p{N}\\p{M}])";
 
 /** The flags parseArgs reads. Which go together is checked once the values are in. */
 const FLAGS = {
@@ -280,6 +283,7 @@ interface FixtureFile {
 
 /** A needle with its own pattern, for naming each needle a line or a whole meets. */
 interface Needle extends NeedleEntry {
+  /** The needle's own pattern, for naming it once its batch's pattern met a line or a whole. */
   readonly alone: RegExp;
 
   /** The needle's place in the file, so a hit names its needles in the file's order whatever batch met them. */
@@ -1319,13 +1323,15 @@ function readNeedleFile(
   };
 }
 
-/** An entry as a pattern alternative: its value escaped, and for an identifier kind bounded at each Latin edge, read by code point, so a login is never met inside a longer word. */
+/** An entry as a pattern alternative: its value escaped, and for an identifier kind bounded at each Latin edge, read by code point past any combining mark, so a login is never met inside a longer word, a decomposed name included. */
 function alternative(entry: NeedleEntry): string {
   const escaped = RegExp.escape(entry.value);
   if (!IDENTIFIER_KINDS.has(entry.kind)) return escaped;
   const chars = [...entry.value];
-  const before = LATIN_WORD.test(chars[0] ?? "") ? BEFORE : "";
-  const after = LATIN_WORD.test(chars.at(-1) ?? "") ? AFTER : "";
+  const first = chars.find((char) => !MARK.test(char)) ?? "";
+  const last = chars.findLast((char) => !MARK.test(char)) ?? "";
+  const before = LATIN_WORD.test(first) ? BEFORE : "";
+  const after = LATIN_WORD.test(last) ? AFTER : "";
   return `${before}${escaped}${after}`;
 }
 
@@ -1387,6 +1393,11 @@ function meet(
   }
 }
 
+/** Needles in the file's order, whatever batch met them. */
+function inFileOrder<T extends { readonly order: number }>(needles: T[]): T[] {
+  return needles.sort((a, b) => a.order - b.order);
+}
+
 /**
  * The hits of one whole read as UTF-16: both byte orders from both alignments, the batched
  * patterns saying whether any needle is met at all and each needle then tested on its own, one
@@ -1433,11 +1444,6 @@ function matchersOf(entries: readonly NeedleEntry[]): Matchers {
     "iu",
   );
   return { all: { batches: [...plain, ...provenance] }, plain: { batches: plain } };
-}
-
-/** Needles in the file's order, whatever batch met them. */
-function inFileOrder<T extends { readonly order: number }>(needles: T[]): T[] {
-  return needles.sort((a, b) => a.order - b.order);
 }
 
 /**

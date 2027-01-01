@@ -55,13 +55,13 @@ The `--pr` form needs gh 2.97 or later: its raw reads ask gh for escape sequence
 - **Exit 1** holds it and lists the hits, one `<where>:<line>: <kind> <id>: <text>` per line, the needle named by its kind and id and never by its value, and each read before it is called.
 - **Exit 3** means a read failed and the run says nothing about the PR.
 
-The kind names what a hit is:
+The kind names what a hit is, an identifier being any of `name`, `email`, `handle`, `path`, and `host`:
 
-| Kind                                      | A hit is                                                         | The fix                                    |
-| ----------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------ |
-| `name`, `email`, `handle`, `path`, `host` | a privacy finding                                                | the redaction substitute                   |
-| `provenance`                              | a fixture finding or an attribution trailer, never a privacy one | a hand-written fixture, or the trailer cut |
-| `figure`                                  | a fixture finding, never a privacy one                           | a hand-written fixture                     |
+| Kind          | A hit is                                    | The fix                                    |
+| ------------- | ------------------------------------------- | ------------------------------------------ |
+| an identifier | a privacy finding                           | the redaction substitute                   |
+| `provenance`  | a fixture finding or an attribution trailer | a hand-written fixture, or the trailer cut |
+| `figure`      | a fixture finding                           | a hand-written fixture                     |
 
 `--fixture` names a real-data fixture the PR replaces, one flag per replaced fixture, and is left out otherwise. Each old file at the merge base adds every full-precision ratio and 4+ digit integer as `figure` needles, and each whole new file at the head is read, so an old figure cannot ride into the new fixture, the body, or a comment.
 
@@ -75,14 +75,15 @@ What the script reads, and why:
 - **The whole new fixture at the PR head**, not just its changed lines. An old figure kept unchanged in the replacement is exactly the ride-through the figures exist to catch.
 - **Every comment: review, issue, and commit comments, CI comments included.** A CI comment that carries a figure derived from real data is a finding against the check that posted it, not only against the PR.
 
-The permitted matches are the ones the `/pr-and-issue-discipline` skill's `references/redaction.md` lists under what stays. Four readings dismiss a hit, each named in the dismissal, and every other hit is a blocking finding:
+The permitted matches are the ones the `/pr-and-issue-discipline` skill's `references/redaction.md` lists under what stays. Five readings dismiss a hit, each named in the dismissal, and every other hit is a blocking finding:
 
 - **A figure's coincidence:** a 4+ digit needle that is a year, a sha fragment, or a port in an unrelated line.
 - **An encoding coincidence:** a hit at line 0 on anything read whole as UTF-16 (a file, the title, a body, a comment, a message) whose own bytes are UTF-8 text, two ASCII bytes read as one CJK code unit, once that text read in its own encoding holds no needle.
 - **A word's coincidence:** an identifier that is an ordinary word, a login `admin` or a host `build`, met as that word and not as the account or the machine.
 - **A human's credit:** a `Co-authored-by:` trailer naming a person, where the repository's guidelines allow one (the `/code-standards` skill's `references/artifacts.md`).
+- **A rule's own words:** a provenance phrase where the rule, a page, or a test of the rule quotes it, describing no fixture and crediting no tool (the last permitted match on the redaction page).
 
-A hit on a provenance phrase, or on an old figure, is a finding against the fixture it describes, whose fix is a hand-written fixture, and is never reported as PII. An attribution trailer met by a provenance needle is a finding against the commit, whose fix is the trailer cut. A quoted real configuration, log, or transcript is the review's read, and a blocking finding.
+A hit on a provenance phrase, or on an old figure, is a finding against the fixture it describes and never a hit on an identifier: its fix is the redaction page's fixture rule, a hand-written fixture and, once the real one was committed, the history rewrite. An attribution trailer met by a provenance needle is a finding against the commit, whose fix is the trailer cut. A quoted real configuration, log, or transcript is the review's read, and a blocking finding.
 
 ## Babysit to Comment Convergence
 

@@ -4,7 +4,15 @@
 // lines carry counts by kind, the closing block the count and the file's sha256.
 
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { readFlags, type Values } from "./flags.mts";
 import {
@@ -420,15 +428,30 @@ function outsideRepository(out: string, extras: string | null): string {
   return real;
 }
 
-/** The file written whole under its own name by a rename, readable by its owner alone. A failed rename takes the partial file with it, so no copy of the identifiers stays behind. */
+/**
+ * The file written whole inside a private directory made for this run alone, then put under its
+ * own name by a rename, readable by its owner alone: no name beside the output is guessable, so
+ * nothing planted there is followed. A failed write or rename takes the directory with it, so no
+ * copy of the identifiers stays behind. Once the file is in place, the empty directory staying
+ * behind is a warning and not a stop, since the run did what it says. The warning carries the
+ * error's code alone, since its message names the path.
+ */
 function writeNeedleFile(out: string, text: string): void {
-  const partial = `${out}.${process.pid}.tmp`;
+  let made: string | null = null;
   try {
+    made = mkdtempSync(join(dirname(out), ".needle-file-"));
+    const partial = join(made, basename(out));
     writeFileSync(partial, text, { mode: 0o600 });
     renameSync(partial, out);
   } catch (error) {
-    rmSync(partial, { force: true });
+    if (made !== null) rmSync(made, { recursive: true, force: true });
     broken(`${quoted(out)} could not be written`, [reason(error)]);
+  }
+  try {
+    rmSync(made, { recursive: true, force: true });
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? String(error.code) : "no code";
+    console.error(`warning: the run's directory beside the file could not be removed, ${code}`);
   }
 }
 
@@ -444,12 +467,9 @@ function parseOptions(argv: readonly string[]): Options {
   return { out: resolve(out), extras: flags.extras ?? null };
 }
 
-/** The repository the command runs in is read once before anything else: one git refuses to read (dubious ownership) would leave the identity read short, so it is a stop. */
+/** The repository the command runs in, a work tree, a `.git` directory, or a bare one, is read once before anything else: one git refuses to read (dubious ownership) would leave the identity read short, so it is a stop. */
 function requireReadableRepository(): void {
-  const argv = ["git", "rev-parse", "--show-toplevel"];
-  const result = gitRun(argv, { LC_ALL: "C" });
-  if (result.status === 0 || /not a git repository/.test(result.stderr)) return;
-  unanswered(argv, result.status, "the repository");
+  insideRepository(".", "the repository");
 }
 
 function main(argv: readonly string[]): number {

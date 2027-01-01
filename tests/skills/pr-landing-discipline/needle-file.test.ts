@@ -173,6 +173,7 @@ describe("needle-file.mts", () => {
     ]);
     expect(readFileSync(c.out, "utf8")).toBe(expected);
     expect(statSync(c.out).mode & 0o777).toBe(0o600);
+    expect(readdirSync(dirname(c.out))).toEqual(["needles.jsonl"]);
     expect(first.stdout).toBe(
       [
         "git          1 name, 2 emails",
@@ -293,6 +294,28 @@ describe("needle-file.mts", () => {
       expect(result.stderr).toStartWith(fact);
       expect(existsSync(c.out)).toBe(false);
     }
+  });
+
+  test("the command runs from a .git directory or a bare repository as from a work tree: the repository's own identities are read there and the file is written outside", () => {
+    const c = setUp();
+    const repo = repoWithLocalEmail(c);
+    git(repo, "config", "--add", "user.email", "ada@repo.example");
+    const fromGitDir = run(c, ["--out", c.out], join(repo, ".git"));
+    expect([fromGitDir.code, fromGitDir.stderr]).toEqual([EXIT_OK, ""]);
+    expect(fromGitDir.stdout).toStartWith("git          1 name, 3 emails\n");
+    expect(readFileSync(c.out, "utf8")).toContain(
+      `${entryLine(entryOf("email", "ada@repo.example"))}\n`,
+    );
+
+    const bare = join(c.dir, "bare.git");
+    git(c.dir, "init", "-q", "--bare", "bare.git");
+    git(bare, "config", "user.email", "ada@bare.example");
+    const fromBare = run(c, ["--out", c.out], bare);
+    expect([fromBare.code, fromBare.stderr]).toEqual([EXIT_OK, ""]);
+    expect(fromBare.stdout).toStartWith("git          1 name, 3 emails\n");
+    expect(readFileSync(c.out, "utf8")).toContain(
+      `${entryLine(entryOf("email", "ada@bare.example"))}\n`,
+    );
   });
 
   test("a failed rename leaves no partial file behind: --out naming an existing directory is a stop, and nothing of the identifiers stays beside it", () => {

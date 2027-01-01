@@ -27,6 +27,7 @@ import {
   SHA_A,
   shaLine,
   tag,
+  utf16,
 } from "./harness";
 
 // The typed needle file and the reading by kind: an identifier as a whole token, a provenance
@@ -137,6 +138,20 @@ describe("the reading by kind", () => {
     ]);
   });
 
+  test("a combining mark belongs to the letter before it: a decomposed name is bound at that letter and not met inside a longer name, a name is not met under a mark, a marked CJK letter is no glue and a marked Latin one is", () => {
+    const repo = staged(
+      `${["by Zoe\u0308lle", "by Zoe\u0308 today", "by Zoe\u0308", "\u304b\u3099jdoe", "e\u0308jdoe"].join("\n")}\n`,
+    );
+    const needles = needleFile(repo, ["Zoe\u0308", "Zoe", ["handle", "jdoe"]]);
+    const result = run(["--staged", "--needles", needles], repo);
+    expect(result.code).toBe(EXIT_HITS);
+    expect(hitLines(result.stdout)).toEqual([
+      `index:8: ${tag("name", "Zoe\u0308")}: +by Zoe\u0308 today`,
+      `index:9: ${tag("name", "Zoe\u0308")}: +by Zoe\u0308`,
+      `index:10: ${JDOE}: +\u304b\u3099jdoe`,
+    ]);
+  });
+
   test("a provenance phrase is read in the index, the staged message, and the whole replacement fixture", () => {
     const repo = temp.dir("pii-grep-kinds-");
     git(repo, "init", "-b", "main");
@@ -176,6 +191,32 @@ describe("the reading by kind", () => {
       ),
     ).toBe(true);
     expect(closingBlock(result.stdout)).toContain("\n  no figure in profile.json\n");
+  });
+
+  test("a hit names its needles in the file's order, whatever batch met them: a provenance phrase first in the file leads the line, and leads a whole's UTF-16 hits", () => {
+    const repo = staged("jdoe 12345 measured from\n");
+    const needles = needleFile(repo, [
+      ["provenance", "measured from"],
+      ["figure", "12345"],
+      ["handle", "jdoe"],
+    ]);
+    const line = run(["--staged", "--needles", needles], repo);
+    expect(line.code).toBe(EXIT_HITS);
+    expect(hitLines(line.stdout)).toEqual([
+      `index:7: ${tag("provenance", "measured from")}, ${tag("figure", "12345")}, ${JDOE}: +jdoe 12345 measured from`,
+    ]);
+
+    git(repo, "rm", "-q", "--cached", "note.txt");
+    writeFileSync(join(repo, "bytes.txt"), Buffer.from("jdoe 12345 measured from\n", "utf16le"));
+    git(repo, "add", "bytes.txt");
+    const whole = run(["--staged", "--needles", needles], repo);
+    expect(whole.code).toBe(EXIT_HITS);
+    const label = "bytes.txt, a binary file not read as text";
+    expect(hitLines(whole.stdout)).toEqual([
+      `index:0: ${utf16("provenance", "measured from", "LE")}: ${label}`,
+      `index:0: ${utf16("figure", "12345", "LE")}: ${label}`,
+      `index:0: ${utf16("handle", "jdoe", "LE")}: ${label}`,
+    ]);
   });
 
   test("--kinds declares what the run reads: identifiers alone leave a figure and a phrase unread and the closing block says so, and a file with none of the kinds is usage", () => {
