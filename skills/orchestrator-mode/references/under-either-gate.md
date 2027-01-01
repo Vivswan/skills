@@ -54,11 +54,20 @@ After each landing on the mainline, and again over the combined delta once all s
 
 ## PII at Every Report and Landing
 
-The lead writes the session's needle file once at session start, outside the repository. The file never enters a worktree or a commit.
+The lead builds the session's needle file once at session start, outside the repository, with the `/pr-landing-discipline` skill's `scripts/needle-file.mts`, and names its path as `NEEDLE_FILE` in every brief. Nobody types an identifier: the file is derived from the lead's machine (git's identity, the home path, the host name, the forge logins, the skill's provenance phrases), each entry typed by kind, and an extras file carries what the machine cannot know, another participant's handle or host. The file never enters a worktree or a commit, and no builder writes one of its own.
 
-One fixed string per line: the real identifiers of the user and of anyone whose machine or accounts the session touches, the provenance phrases a real-data fixture carries (`measured from`, `real logs`), and, when a track replaces a fixture measured from real data, every full-precision ratio and 4+ digit integer of the old file.
+```bash
+export NEEDLE_FILE=/tmp/fleet-<sessionId>/needles.jsonl
+bun "<pr-landing-discipline skill-dir>/scripts/needle-file.mts" [--extras <file>]
+```
 
-The `/pr-landing-discipline` skill's `scripts/pii-grep.mts` does that extraction itself when `--fixture` names the replaced fixture, so the needle file's own copy of those figures is optional, and `--fixture` is left out of every call below when no fixture is replaced.
+What an entry is, how each kind is matched, and the extras file are that skill's `references/needle-file.md`.
+
+Every hit names its needle by kind and id, never by value, and the kind says what the hit is: `name`, `email`, `handle`, `path`, or `host` a privacy finding; `provenance` or `figure` a fixture finding, or an attribution trailer, never a privacy one.
+
+Specimen: when one untyped file held identifiers and phrases together, a gate read a hit on a provenance phrase as a hit on the user's name and asked for clean public sessions to be dropped.
+
+The `/pr-landing-discipline` skill's `scripts/pii-grep.mts` extracts a replaced fixture's old figures itself, as `figure` needles, when `--fixture` names the fixture, and `--fixture` is left out of every call below when no fixture is replaced.
 
 At each builder report and at each landing gate (a head move is a note in the daemon's log, never the trigger), the lead greps every commit the track added since its branch point. It reads each commit's message and its own added lines, never the net diff: a fixture added in one commit and deleted in the next is still published by the first.
 
@@ -67,19 +76,21 @@ The holder is the lead at a report or a gate, and the monitor subagent on its sw
 ```bash
 wt=<the track's worktree, absolute>
 bun --cwd "$wt" "<pr-landing-discipline skill-dir>/scripts/pii-grep.mts" \
-  --range <base-remote>/<mainline>...HEAD --needles /tmp/fleet-<sessionId>/pii-needles.txt \
+  --range <base-remote>/<mainline>...HEAD --needles "$NEEDLE_FILE" \
   [--fixture <path of the replaced real-data fixture>]
 ```
 
 - **The checkout read:** `--cwd` is the track's worktree, since the script reads the checkout it runs in, and the script path is the `/pr-landing-discipline` skill's, not this skill's.
+- **The needle file:** `NEEDLE_FILE` is the path the brief names, exported or given to `--needles`, the lead's one file of record.
 - **The commits read:** those of `<mainline>..HEAD`, the track's own since its branch point (the same base-to-HEAD span the sizing rule in `references/reading-the-fleet.md`, Reading a Sweep, uses), and a replaced fixture's old figures come from the merge base. Neither the `head` note nor the sweep row carries the base.
   - On a dependent track the range is `<dep-tip>...HEAD`, the dependency's recorded tip as the base, so the old fixture and the `--fixture` figures are the dependency's, not the mainline's.
 - **A merge commit:** read against its first parent, so a needle typed in while resolving a conflict is read. Content merged in from the mainline shows up too, and a hit there is read like any other and named as already-published mainline content when it is.
-- **The exits:** 0 is clean for everything the script read, a binary file the closing block lists as not read being read by eye. 1 is a flag to the lead carrying the hit lines. 3 means a read failed and the run says nothing about the track.
+- **The exits:** 0 is clean for everything the script read, a binary file the closing block lists as not read being read by eye. 1 is a flag to the lead carrying the hit lines, each naming its needle's kind and id. 3 means a read failed and the run says nothing about the track.
   - A replacement the closing block lists under `no figure in` (an old fixture with no figure to extract) is read by eye against its old file before the gate clears; exit 0 with such a line is no pass until that read is done.
 - **Added lines only:** a track that redacts PII carries the PII in its removed lines by definition.
-- **The hit is read before it is flagged**, like every other count on these pages.
-  - A 4+ digit needle coinciding with a year or a sha fragment is named as such, and a hit on a provenance phrase is flagged against the fixture it describes.
+- **The hit is read before it is flagged**, like every other count on these pages, by its kind.
+  - A hit of an identifier kind is a privacy finding unless one of the `/pr-landing-discipline` skill's four dismissals names it.
+  - A hit of the `provenance` or `figure` kind is flagged against the fixture it describes, or the commit whose trailer it is, and is never reported as PII.
 - **The commit's builder** is read as the bullet of the same name under `references/reading-the-fleet.md`, Reporting Discipline, says.
 - A commit pushed between two reports is caught at the next one, not before the push.
 
@@ -90,11 +101,11 @@ The landing gate in direct mode runs the same read over the frozen branch, `--fi
 ```bash
 # committed on the frozen branch
 bun --cwd "$wt" "<pr-landing-discipline skill-dir>/scripts/pii-grep.mts" \
-  --range <base-remote>/<mainline>...HEAD --needles /tmp/fleet-<sessionId>/pii-needles.txt \
+  --range <base-remote>/<mainline>...HEAD --needles "$NEEDLE_FILE" \
   --fixture <path of the replaced real-data fixture>
 # staged, not yet committed: the index is the frozen content, the message the proposed one
 bun --cwd "$wt" "<pr-landing-discipline skill-dir>/scripts/pii-grep.mts" --staged \
-  --needles /tmp/fleet-<sessionId>/pii-needles.txt \
+  --needles "$NEEDLE_FILE" \
   --message <file holding the proposed commit message> \
   --fixture <path of the replaced real-data fixture>
 ```

@@ -35,10 +35,11 @@ OWNER'S STANDING RULES (verbatim at the top of every brief)
   or behavior is deleted outright, never kept beside the new one (the /craft-skills-and-memories
   skill owns it for a skill).
 - The `/pr-landing-discipline` skill's PII script over the diff, the commit message, and the PR
-  text with the session's needle file exits 0. Exit 1 is hits to read, each dismissed only as
-  that page allows and named in the report. Exit 2 or 3 is a run that read nothing, and neither
-  passes. A binary file its closing block lists as not read, or a replacement it lists under
-  `no figure in`, is read by eye, the replacement against its old file, before the gate clears.
+  text with the needle file this brief names as NEEDLE_FILE exits 0. Exit 1 is hits to read,
+  each dismissed only as that page allows and named in the report by kind and id. Exit 2 or 3 is
+  a run that read nothing, and neither passes. A binary file its closing block lists as not read,
+  or a replacement it lists under `no figure in`, is read by eye, the replacement against its old
+  file, before the gate clears.
 - Never touch the owner's configs: no Codex config dir (~/.codex, or CODEX_HOME), no Claude Code
   config dir (~/.claude, or CLAUDE_CONFIG_DIR), no dotfile of theirs.
 - No CI watcher of your own: the lead's daemon watches every PR. Read back every write (push, reply,
@@ -49,7 +50,7 @@ OWNER'S STANDING RULES (verbatim at the top of every brief)
   codes), never intentions.
 ```
 
-The checklist below is what the rest of the brief carries. Items 16 and 17 name the needle file the PII line refers to, and item 19 the read-back commands.
+The checklist below is what the rest of the brief carries. Item 17 names the needle file the PII line refers to, and item 19 the read-back commands.
 
 ## Checklist
 
@@ -130,9 +131,9 @@ Every brief includes:
     The rule governs what the builder publishes, not the brief's plumbing: item 14's absolute worktree path stays in the brief as is, and the builder keeps it out of commits, PR text, and fixtures.
 17. **The PII step, in every gate brief (the landing-gate review and any reviewer the lead spawns).** The gate greps the frozen content's added lines, the commit messages, the PR title and body, and the review replies with the session's needle file, per the `/pr-landing-discipline` skill's READY check.
 
-    What the needle file holds, and the `--fixture` form that adds a replaced fixture's figures itself, are `references/under-either-gate.md`, PII at Every Report and Landing.
+    How the needle file is built and read, and the `--fixture` form that adds a replaced fixture's figures itself, are `references/under-either-gate.md`, PII at Every Report and Landing.
 
-    The lead writes the needle file once at session start, outside the repository (`/tmp/fleet-<sessionId>/pii-needles.txt`), and the brief names its path. A provenance comment naming real data on a fixture is a finding whose fix is a hand-written fixture.
+    The lead builds the needle file once at session start, outside the repository, and every brief names its path as `NEEDLE_FILE` (`/tmp/fleet-<sessionId>/needles.jsonl`); no builder writes one of its own. A provenance comment naming real data on a fixture is a finding whose fix is a hand-written fixture.
 
     The `/pr-and-issue-discipline` skill's `## Review Criteria` carries the reading side of the same rule, which catches what a grep cannot (a quoted real configuration or log). A review the `/rubber-duck-review` skill's launcher runs reads it by default when both skills come from the same collection, and otherwise when `--criteria` names it.
 18. **The library check, in every builder brief that adds, moves, touches, reuses, or depends on a library-shaped category (parsers, fetchers, retry loops, and the rest of the list the `/code-standards` skill's `references/design.md` owns).** The lead fills it BEFORE spawning, in one of two forms:

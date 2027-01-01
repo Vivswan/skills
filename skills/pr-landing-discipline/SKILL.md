@@ -36,27 +36,32 @@ Fully green counts EVERY check on the PR, required or not, and on every PR in it
 
 READY also requires that nothing the PR publishes carries PII. The title, body, commit messages, added lines of the diff, and review, issue, and CI comments tell a reader nothing about who the author is, how they work, or how their machine is set up. The `/pr-and-issue-discipline` skill's redaction rule owns the definition, the substitutes, and the contract exception.
 
-`scripts/pii-grep.mts` reads all of it from the PR itself, never from local HEAD, and greps it with a needle file of fixed strings, one per line. The needle file lives outside the repository, never in a worktree or a commit, and goes when the session ends.
-
-`bun "<skill-dir>/scripts/pii-grep.mts" --help` lists its forms, flags, and exits. What each form reads, how a hit counts its line, what the closing block says, and every stop are on the [pii-grep page](references/pii-grep.md).
+Two commands carry it. `scripts/needle-file.mts` writes the session's needle file from the machine's own sources, so nobody types an identifier anywhere, and `scripts/pii-grep.mts` reads everything the PR publishes, from the PR itself and never from local HEAD, against that file. Both take the file's path from `NEEDLE_FILE`, the one pointer every holder and script reaches it through, or from `--out` and `--needles` in its place. The file lives outside the repository, never in a worktree or a commit, and goes when the session ends.
 
 ```bash
+export NEEDLE_FILE=/tmp/needles.jsonl        # once per session, outside the repository
+bun "<skill-dir>/scripts/needle-file.mts"    # at session start, and again on demand
 bun "<skill-dir>/scripts/pii-grep.mts" --pr 42 --repo example-org/example \
-  --needles /tmp/pii-needles.txt --fixture tests/fixtures/profile.json
+  --fixture tests/fixtures/profile.json
 ```
+
+`--help` on either command lists its flags and exits. What the file holds, how each kind is matched, and the extras file are on the [needle-file page](references/needle-file.md). What each grep form reads, how a hit counts its line, what the closing block says, and every stop are on the [pii-grep page](references/pii-grep.md).
 
 The `--pr` form needs gh 2.97 or later: its raw reads ask gh for escape sequences, a flag older versions lack.
 
 - **Exit 0** is clean for everything the script read, and the PR may flip once any binary file the closing block lists as not read is read by eye at the commit it names.
-- **Exit 1** holds it and lists the hits, one `<where>:<line>: <text>` per line and each read before it is called.
+- **Exit 1** holds it and lists the hits, one `<where>:<line>: <kind> <id>: <text>` per line, the needle named by its kind and id and never by its value, and each read before it is called.
 - **Exit 3** means a read failed and the run says nothing about the PR.
 
-The needle file carries:
+The kind names what a hit is:
 
-- **The author's real identifiers**, one per line, every spelling the author has published under: the name, employer, login, username, email, and machine name.
-- **The provenance phrases** a real-data fixture carries: the words that say a figure was measured or recorded from a real session or log. The `/orchestrator-mode` skill's `references/under-either-gate.md`, PII at Every Report and Landing, lists the two literal strings (`measured from`, `real logs`), at `skills/orchestrator-mode/references/under-either-gate.md` of the catalog this skill came from when it is installed alone.
+| Kind                                      | A hit is                                                         | The fix                                    |
+| ----------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------ |
+| `name`, `email`, `handle`, `path`, `host` | a privacy finding                                                | the redaction substitute                   |
+| `provenance`                              | a fixture finding or an attribution trailer, never a privacy one | a hand-written fixture, or the trailer cut |
+| `figure`                                  | a fixture finding, never a privacy one                           | a hand-written fixture                     |
 
-`--fixture` names a real-data fixture the PR replaces, one flag per replaced fixture, and is left out otherwise. Each old file at the merge base adds every full-precision ratio and 4+ digit integer to the needles, and each whole new file at the head is read, so an old figure cannot ride into the new fixture, the body, or a comment.
+`--fixture` names a real-data fixture the PR replaces, one flag per replaced fixture, and is left out otherwise. Each old file at the merge base adds every full-precision ratio and 4+ digit integer as `figure` needles, and each whole new file at the head is read, so an old figure cannot ride into the new fixture, the body, or a comment.
 
 An old file with no such figure adds no needles, and the replacement is read by eye against it.
 
@@ -68,12 +73,14 @@ What the script reads, and why:
 - **The whole new fixture at the PR head**, not just its changed lines. An old figure kept unchanged in the replacement is exactly the ride-through the figures exist to catch.
 - **Every comment: review, issue, and commit comments, CI comments included.** A CI comment that carries a figure derived from real data is a finding against the check that posted it, not only against the PR.
 
-The permitted matches are the ones the `/pr-and-issue-discipline` skill's `references/redaction.md` lists under what stays. Two readings dismiss a hit, each named in the dismissal, and every other hit is a blocking finding:
+The permitted matches are the ones the `/pr-and-issue-discipline` skill's `references/redaction.md` lists under what stays. Four readings dismiss a hit, each named in the dismissal, and every other hit is a blocking finding:
 
 - **A figure's coincidence:** a 4+ digit needle that is a year, a sha fragment, or a port in an unrelated line.
 - **An encoding coincidence:** a hit at line 0 on anything read whole as UTF-16 (a file, the title, a body, a comment, a message) whose own bytes are UTF-8 text, two ASCII bytes read as one CJK code unit, once that text read in its own encoding holds no needle.
+- **A word's coincidence:** an identifier that is an ordinary word, a login `admin` or a host `build`, met as that word and not as the account or the machine.
+- **A human's credit:** a `Co-authored-by:` trailer naming a person, where the repository's guidelines allow one (the `/code-standards` skill's `references/artifacts.md`).
 
-A hit on a provenance phrase is a finding against the fixture it describes, whose fix is a hand-written fixture. A quoted real configuration, log, or transcript is the review's read, and a blocking finding.
+A hit on a provenance phrase, or on an old figure, is a finding against the fixture it describes, whose fix is a hand-written fixture, and is never reported as PII. An attribution trailer met by a provenance needle is a finding against the commit, whose fix is the trailer cut. A quoted real configuration, log, or transcript is the review's read, and a blocking finding.
 
 ## Babysit to Comment Convergence
 

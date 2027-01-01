@@ -199,7 +199,7 @@ What the brief names, so the monitor never hand-rolls a probe:
 - **`scripts/probe.mts`**: every content claim, never a raw grep (`references/lead-instruments.md`, Content Claims).
 - **`scripts/ledger.mts <file>`**: the standing state, re-read every sweep before any flag (`references/lead-instruments.md`, Standing States).
 - **`scripts/baseline.mts`**: pinned copies at landings (`references/lead-instruments.md`, Pinned Copies).
-- **`/tmp/fleet-<sessionId>/pii-needles.txt`**: the grep on every sweep where a row's `headSha` moved.
+- **The needle file at `NEEDLE_FILE`** (`/tmp/fleet-<sessionId>/needles.jsonl`): the grep on every sweep where a row's `headSha` moved.
   - The subagent has no builder report to hook on, so for it the moved head stays the trigger (`references/under-either-gate.md`, PII at Every Report and Landing).
 - **The cadence**: every 5 to 10 minutes, a scheduled wakeup where the harness offers one (Claude Code's cron tool), a sleep loop otherwise.
   - Each sweep is one script invocation built to the Probe Cost budget (`references/reading-the-fleet.md`), so the bound is noise, not load.
