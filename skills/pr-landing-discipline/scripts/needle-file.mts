@@ -180,7 +180,6 @@ function handleOf(result: Answer): string | null {
   return first !== undefined && HANDLE.test(first) ? first : null;
 }
 
-/** git config's values for a key, once each, across every config git reads here: the system, the global and what it includes, the repository's. Exit 1 is the key unset. */
 /** git's answer, git being the one program the command cannot do without. */
 function gitRun(argv: readonly string[], overlay: Record<string, string> = {}): Answer {
   const result = run(argv, overlay);
@@ -188,6 +187,7 @@ function gitRun(argv: readonly string[], overlay: Record<string, string> = {}): 
   return result;
 }
 
+/** git config's values for a key, once each, across every config git reads here: the system, the global and what it includes, the repository's. Exit 1 is the key unset. */
 function gitValues(key: string): string[] {
   const argv = ["git", "config", "--get-all", key];
   const result = gitRun(argv);
