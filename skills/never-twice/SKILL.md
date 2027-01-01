@@ -31,6 +31,19 @@ For a rule of absence, rung 1 removes the step that made a page name X (nothing 
 
 A correction of an agent answers those questions by itself: the default behaviour is the concrete cause, and every prompt produces the trigger, so a single correction usually passes the floor. Likely means normal operation produces the trigger often. An outage (the forge down, a dependency's service down) is the canonical unlikely trigger.
 
+**Normal operation is the project's operating envelope:** one or two lines in its agent instructions file saying who runs the tool, whose data reaches it, what runs beside it, and what it can damage.
+
+```text
+Operating envelope: one user on their own machine; reads only files they wrote; several agent sessions share one repository through worktrees; rewrites their git branches.
+```
+
+- **Outside the envelope:** a state nothing inside it produces in ordinary use answers the third question with never, however concrete its construction. No finding, no test, no guard, no refusal by name, no row in any list.
+  - Ordinary use includes a typo, a symlinked config file, and a write cut short by a closed terminal or a full disk.
+- **A missing line** is one question to the user, once per family, with a recommendation: a solo tool, a team tool, a published tool, or a public service, each offered as the sentence it would write. Never assumed, whatever the repository looks like.
+  - A line that does not cover a condition the change touches (a new listener, a parser over files other people hand the user) is missing for that condition.
+  - The answer goes into the line in the same change when the change is ours, and into the review prompt alone when it is someone else's.
+- **Specimen:** reviewers of a command-line tool one user runs on their own files spent sixteen rounds on alias bombs in a hand-written config, 41-hop symlink chains, paths past PATH_MAX, and a FIFO where a file belongs, and about forty such rows were built and tested. No line said who runs it, and nobody asked.
+
 Reproducible on demand is not reproducible at the desk. A condition whose cause is understood concretely, that arises only in CI or needs something that cannot be staged locally, and that keeps happening in real runs, answers the questions the same way: known cause, likely trigger.
 
 The fourth question counts what the guard says as well as what it runs: a guard that must name what it forbids is a mention of it (the rule of absence, above).
@@ -50,6 +63,9 @@ Worked examples of the judgment, not an exhaustive list:
 - **A check fails only on the CI runner's image** after its nightly rebuild, never locally.
   - The cause is concrete, the rebuild is nightly, and a one-step probe of the image in the pipeline is cheap.
   - So the guard lives where the condition does: a CI-side tripwire.
+- **An alias bomb in a config file** one user writes by hand.
+  - The envelope says only they write it, so ordinary use never produces one.
+  - So no refusal, no test, and the row is dropped, not recorded.
 - **The forge was down** for ten minutes and a push failed.
   - Normal operation rarely produces an outage.
   - So the push is retried and the event recorded, and the user is asked if a fix still seems right.
@@ -168,6 +184,7 @@ Skills that run code reviews (such as `/rubber-duck-review`) expand this section
   - an unreproduced incident with unknown cause, guarded at all
   - an unreproduced rare trigger, or an unclear call, guarded without the user's confirmation
   - a fixture that does not reproduce an observed failure
+  - a guard, test, or refusal by name added for a state nothing inside the project's operating envelope produces in ordinary use (the floor, above); with no line, the finding is an `Ask the owner:` question, never a guess
 - **A guard that names what it bans** where the rule is that the repository is agnostic of X: a finding whose fix is removal
   - Its absence is no finding while rung 1 holds (what needed X is gone) or a loaded rule holds the class at rung 3
   - A sweep with neither is the next bullet's instance repair

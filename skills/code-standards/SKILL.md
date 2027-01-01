@@ -64,7 +64,9 @@ Where a variable, a field, or a constant needs a comment at all, it is one line 
 
 ### Heal at the boundary, or refuse there
 
-Malformed state with one unambiguous repair is repaired at the boundary and reported; with no repair or several, it is refused there. What the tool only reads is refused, what it outputs is healed toward what the user declared, and nothing malformed passes through to fail later. Full detail: `references/design.md`.
+Malformed state with one unambiguous repair is repaired at the boundary and reported; with no repair or several, it is refused there. What the tool only reads is refused, what it outputs is healed toward what the user declared, and nothing malformed passes through to fail later.
+
+The malformed input to handle is what ordinary use inside the project's operating envelope can produce, and a value the owning system refuses loudly at the call site needs no pre-check. Full detail: `references/design.md`.
 
 ### Code reads beautifully, top to bottom
 
@@ -197,7 +199,8 @@ Anything a human skims uses scannable structure: paragraphs of 1 to 3 sentences,
   - A comment on a variable, field, or constant over one line, a record or constants block where some items carry a comment and others none, members of a commented record running together, or a commented constant or variable not spaced out from its neighbours.
   - Paragraph-long comments justifying workarounds (flag the underlying code, not the comment alone).
 - **Heal at the boundary, or refuse there:**
-  - A boundary that refuses state the tool outputs and could repair unambiguously, repairs input the tool only reads, or lets malformed input through to fail later.
+  - A boundary that refuses state the tool outputs and could repair unambiguously, repairs input the tool only reads, or lets malformed input ordinary use inside the project's operating envelope produces through to fail later (the `/never-twice` skill's floor owns the line).
+  - A pre-check the change adds for a value the owning system refuses loudly at the call site (git on a malformed ref, the OS on an unreadable path), where surfacing that error with the path was enough.
   - A healing step whose comment argues instead of stating the rule.
 - **Code reads beautifully, top to bottom:**
   - A module constant below the first function, a function above one it calls, or a section separator where a split was due.

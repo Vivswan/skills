@@ -6,10 +6,12 @@ Companion to the babysit loop under [Babysit to Comment Convergence](../SKILL.md
 
 **Bot comments are advisory.** A non-human reviewer (Copilot code review, any review bot) follows a repository's review instructions inconsistently, and many repositories have none. So the author runs each bot comment through the filter those instructions would have applied: comment only on a defect you can demonstrate.
 
-- **Earns a fix:** the comment names a concrete input or state and the wrong output, crash, or data loss it produces in this diff. Fixed in the round.
-- **Speculative hardening:** a hostile caller who cannot reach the code, "consider validating", "for robustness", a race in a single-user tool, a check for an input the code never receives. Declined in one sentence and recorded, not built (the `/rubber-duck-review` skill's step 6 carries the exception for a repository with outside users or a hostile-input surface, where the user sets the bar).
+- **Earns a fix:** the comment names a state ordinary use inside the project's operating envelope produces, and the wrong output, crash, or data loss it causes in this diff. Fixed in the round.
+- **A state outside the operating envelope:** a hostile caller the project's line says never reaches the code, a race in a tool whose line says one run at a time, an input the line says nobody hands it. Declined in one sentence, with no row, test, or refusal by name (the `/never-twice` skill's floor owns the line).
+  - Every such comment is one finding class for the toil budget below.
+- **Speculative hardening inside it:** "consider validating", "for robustness", a deadline an outer timeout already bounds. Declined in one sentence and recorded, not built (the `/rubber-duck-review` skill's step 6).
 
-  A comment that names the input and the damage is the first bullet, whatever its wording.
+  A comment that names the state, who produces it in ordinary use inside the envelope, and the damage is the first bullet, whatever its wording.
 - **Hand-rolls what a library does:** a comment naming the library or a tool already in the repository, and what it covers, earns the replacement in code the change adds, moves, touches, reuses, or depends on (the `/code-standards` skill).
   - One naming a system that owns the semantics, a large library, or an unclear fit goes to the owner and holds the PR, whatever the dependency weight.
   - A comment naming none of those is the next bullet.
@@ -48,7 +50,7 @@ Production shape of one round:
 - "empty manifest passes vacuously": valid. Fixed with a regression test in the same cycle.
 - "script not wired into the docs": sequencing by design. Replied with the plan (a docs pass wires all scripts post-merge) and resolved.
 - "symlink following": split. The leaf-fidelity half was fixed after confirming it empirically, and the escape half was declined with the recorded design rationale.
-- **"verify the manifest's provenance before applying it"** from Copilot, on a script with one caller inside CI reading a file the same workflow wrote: declined as speculative hardening.
+- **"verify the manifest's provenance before applying it"** from Copilot, on a script with one caller inside CI reading a file the same workflow wrote: declined as a state outside the operating envelope, since nobody else hands it that file.
   - Replied in one sentence and resolved.
   - The round's "Changes recommended" verdict held no merge.
 - **"add a regression test"** on a deletion with no behavior of its own: declined.

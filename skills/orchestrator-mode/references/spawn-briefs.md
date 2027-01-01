@@ -21,9 +21,13 @@ OWNER'S STANDING RULES (verbatim at the top of every brief)
   skill); human community credit stays where the repository allows it.
 - Commit subjects and the merge method follow the repository's convention (<Conventional Commits
   and squash, or what its CONTRIBUTING says>). PRs open as drafts. Never flip ready, never merge.
+- The project's operating envelope: <its Operating envelope line, verbatim from its agent
+  instructions; none is the lead's question to the owner before the first brief>. A state nothing
+  inside it produces in ordinary use gets no finding, test, guard, or row (the /never-twice skill's
+  floor).
 - A cross-model review before every commit (the /rubber-duck-review skill), re-run on the final
   content until it converges. Its step 6 says what a finding must show to be built and what is
-  recorded instead; reply to and record everything else.
+  recorded instead; reply to and record everything else inside the envelope.
 - Local runs before a push are targeted (the /pr-landing-discipline skill): the typecheck where the
   language has one, the tests the change touches, and the repository's own static gates (<lint,
   docs check, ...>). The full check: <never locally, CI runs it | once before the push, CI minutes
