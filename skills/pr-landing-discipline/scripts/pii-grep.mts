@@ -112,18 +112,37 @@ const LATIN_WORD = /^[\p{Script=Latin}\p{N}]$/u;
 /** A combining mark belongs to the letter before it: no edge of its own, so a decomposed accent is read through to that letter. */
 const MARK = /^\p{M}$/u;
 
-/** The m ending an ANSI colour code behind its ESC however spelled: the raw byte, gh's `^[`, or a source's `\x1b`, `\e`, `\033`, or `\u001b` behind an odd run of backslashes; parameters split by `;` or `:`. A bare `[m` is none. Case-exact. */
-const ANSI_BEFORE =
-  "(?<=(?-i:(?:\\x1b|\\^\\[|(?<!\\\\)(?:\\\\\\\\)*\\\\(?:x1[bB]|e|033|u001[bB]))\\[[0-9;:]*m))";
+/** The m ending an ANSI colour code behind its ESC, the raw byte or gh's `^[`, parameters split by `;` or `:`; a source's spelling of ESC arrives here through the decoded reading. A bare `[m` is none. Case-exact. */
+const ANSI_BEFORE = "(?<=(?-i:(?:\\x1b|\\^\\[)\\[[0-9;:]*m))";
 
-/** A backslash escape's letter in source or JSON (`\n`, `\t`, `\r`, `\f`, `\b`, `\v`) behind an odd run of backslashes: the escape's letter, not a word's and not the n after an escaped backslash. Case-exact. */
-const ESCAPE_BEFORE = "(?<=(?-i:(?<!\\\\)(?:\\\\\\\\)*\\\\[nrtfbv]))";
+/** Before an identifier's Latin edge: no Latin letter or digit, marks on it or not, where a CJK neighbour is no glue, unless the letter is the m ending an ANSI colour code. */
+const BEFORE = `(?:(?<![\\p{Script=Latin}\\p{N}]\\p{M}*)|${ANSI_BEFORE})`;
 
-/** A percent-encoded punctuation character, tab, or line break in a URL (`%3A`, `%2F`, `%20`, `%0A`), never an encoded letter or digit, which is glue; the hex digits' case is the pattern's i flag's. */
-const PERCENT_BEFORE = "(?<=%(?:0[9AD]|2[0-9A-F]|3[A-F]|40|5[B-F]|60|7[B-E]))";
+/** A run of percent-encoded bytes in a URL. */
+const PERCENT_RUN = /(?:%[0-9A-Fa-f]{2})+/g;
 
-/** Before an identifier's Latin edge: no Latin letter or digit, marks on it or not, where a CJK neighbour is no glue, unless the letter ends a separator spelled in letters: an ANSI code's m, a backslash escape, or percent-encoded punctuation. */
-const BEFORE = `(?:(?<![\\p{Script=Latin}\\p{N}]\\p{M}*)|${ANSI_BEFORE}|${ESCAPE_BEFORE}|${PERCENT_BEFORE})`;
+/** The reader of a percent run's bytes: a byte no UTF-8 holds becomes the replacement character, and a byte order mark at the run's start stays, since it is a character there, not a file's preamble. */
+const PERCENT_DECODER = new TextDecoder("utf-8", { ignoreBOM: true });
+
+/** A source or JSON escape, each consumed from its own backslash, so an escaped backslash is one escape and the letter after it none: `\u{X}`, `\uXXXX`, `\xXX`, an octal `\NNN` up to `\377`, or a one-letter escape. */
+const ESCAPE =
+  /\\(?:u\{([0-9A-Fa-f]{1,6})\}|u([0-9A-Fa-f]{4})|x([0-9A-Fa-f]{2})|([0-3][0-7]{2}|[0-7]{1,2})|([nrtfbvae\\"'/]))/g;
+
+/** The character each one-letter escape spells. */
+const LETTER_ESCAPES: Readonly<Record<string, string>> = {
+  n: "\n",
+  r: "\r",
+  t: "\t",
+  f: "\f",
+  b: "\b",
+  v: "\v",
+  a: "\x07",
+  e: "\x1b",
+  "\\": "\\",
+  '"': '"',
+  "'": "'",
+  "/": "/",
+};
 
 /** After an identifier's Latin edge: no Latin letter or digit, and no combining mark, which would change the needle's last letter. */
 const AFTER = "(?![\\p{Script=Latin}\\p{N}\\p{M}])";
@@ -1404,6 +1423,45 @@ function meet(
   }
 }
 
+/** The needles of every batch whose pattern meets `text`, each tested on its own, added to `met` under `form` unless an earlier reading met it first. */
+function meetBatches(
+  text: string,
+  form: "UTF-16LE" | "UTF-16BE",
+  batches: readonly Batch[],
+  met: Map<Needle, "UTF-16LE" | "UTF-16BE">,
+): void {
+  for (const batch of batches) if (batch.pattern.test(text)) meet(text, form, batch.needles, met);
+}
+
+/** The text with its percent-encoded runs decoded as UTF-8, a byte no UTF-8 holds becoming the replacement character, no letter, so a separator beside a stray byte is still read. */
+function percentDecoded(text: string): string {
+  return text.replace(PERCENT_RUN, (run) => {
+    const hexes = run.match(/[0-9A-Fa-f]{2}/g) ?? [];
+    return PERCENT_DECODER.decode(Uint8Array.from(hexes, (hex) => Number.parseInt(hex, 16)));
+  });
+}
+
+/** The text with its source and JSON escapes decoded, an escape no rule names left as written. */
+function escapeDecoded(text: string): string {
+  return text.replace(ESCAPE, (whole, braced, four, hex, octal, letter) => {
+    const point = braced ?? four ?? hex;
+    if (point !== undefined) {
+      const code = Number.parseInt(point, 16);
+      return code > 0x10ffff ? whole : String.fromCodePoint(code);
+    }
+    if (octal !== undefined) return String.fromCharCode(Number.parseInt(octal, 8));
+    return LETTER_ESCAPES[letter] ?? whole;
+  });
+}
+
+/** A text as written and, when it holds percent-encoding or escapes, as decoded, each in NFC: a separator, a CJK letter, or an identifier spelled that way is read as the character it spells, and an encoded Latin letter is glue as a plain one is. */
+function readings(text: string): string[] {
+  const texts = [text];
+  if (text.includes("%")) texts.push(percentDecoded(text));
+  if (text.includes("\\")) texts.push(escapeDecoded(text));
+  return [...new Set(texts.map((reading) => reading.normalize("NFC")))];
+}
+
 /** Needles in the file's order, whatever batch met them. */
 function inFileOrder<T extends { readonly order: number }>(needles: T[]): T[] {
   return needles.sort((a, b) => a.order - b.order);
@@ -1422,9 +1480,8 @@ function wholeHits(source: Source, whole: Whole, matcher: Matcher): Hit[] {
   for (const align of [0, 1]) {
     for (const label of UTF16) {
       if (whole.bytes.length <= align) continue;
-      const text = asUtf16(whole.bytes, label, align).normalize("NFC");
-      for (const batch of matcher.batches)
-        if (batch.pattern.test(text)) meet(text, UTF16_FORM[label], batch.needles, met);
+      for (const text of readings(asUtf16(whole.bytes, label, align)))
+        meetBatches(text, UTF16_FORM[label], matcher.batches, met);
     }
   }
   return inFileOrder([...met].map(([needle, form]) => ({ needle, form, order: needle.order }))).map(
@@ -1470,12 +1527,14 @@ function scan(sources: readonly Source[], entries: readonly NeedleEntry[]): Hit[
   for (const source of sources) {
     const matcher = source.content ? matchers.all : matchers.plain;
     for (const line of source.lines) {
-      // Read in NFC, as the needles are; the hit still prints the line as it was.
-      const text = line.text.normalize("NFC");
+      // Every reading of the line is searched; the hit still prints the line as it was.
+      const texts = readings(line.text);
       const met = inFileOrder(
         matcher.batches
-          .filter((batch) => batch.pattern.test(text))
-          .flatMap((batch) => batch.needles.filter((needle) => needle.alone.test(text))),
+          .filter((batch) => texts.some((text) => batch.pattern.test(text)))
+          .flatMap((batch) =>
+            batch.needles.filter((needle) => texts.some((text) => needle.alone.test(text))),
+          ),
       );
       if (met.length > 0) hits.push({ where: source.where, ...line, met, form: "UTF-8" });
     }

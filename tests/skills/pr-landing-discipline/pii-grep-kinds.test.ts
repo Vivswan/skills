@@ -48,7 +48,7 @@ function staged(text: string): string {
 }
 
 describe("the reading by kind", () => {
-  test("a whole token: punctuation, a CJK neighbour, an ANSI code's m behind its ESC, an escape's letter, and encoded punctuation bound an identifier; a letter or digit, encoded or not, a label's [m, and an escaped backslash do not", () => {
+  test("a whole token, read as written and decoded: punctuation, a CJK letter, an ANSI m behind its ESC, and a separator spelled as an escape or encoded bound it; a letter or digit however spelled, a label's [m, and an escaped backslash do not", () => {
     const repo = staged(
       [
         "mail: jdoe@example.net",
@@ -76,6 +76,16 @@ describe("the reading by kind", () => {
         "q=user%41jdoe",
         "q=user%5Ajdoe",
         "q=user%7ajdoe",
+        "q=%E2%80%94jdoe",
+        "q=%C3%A9jdoe",
+        '{"user":"\\u4e2djdoe"}',
+        '{"mail":"\\u003cjdoe\\u003e"}',
+        '{"x":"\\u0041jdoe"}',
+        "%6Adoe",
+        "q=caf%E9%20jdoe",
+        "q=%E9%E2%80%94jdoe",
+        "q=author%EF%BB%BFjdoe",
+        "jdoe%41",
         "",
       ].join("\n"),
     );
@@ -98,10 +108,18 @@ describe("the reading by kind", () => {
       `${JDOE}: +q=author%3Ajdoe`,
       `${JDOE}: +q=author%3ajdoe`,
       `${JDOE}: +q=author%0Ajdoe`,
+      `${JDOE}: +q=%E2%80%94jdoe`,
+      `${JDOE}: +{"user":"\\u4e2djdoe"}`,
+      `${JDOE}: +{"mail":"\\u003cjdoe\\u003e"}`,
+      `${JDOE}: +%6Adoe`,
+      `${JDOE}: +q=caf%E9%20jdoe`,
+      `${JDOE}: +q=%E9%E2%80%94jdoe`,
+      `${JDOE}: +q=author%EF%BB%BFjdoe`,
+      `${JDOE}: +jdoe%41`,
     ]);
   });
 
-  test("each identifier kind's token rule, a hit and a miss each: a Latin edge bounds, accented included, and a CJK edge does not", () => {
+  test("each identifier kind's token rule, a hit and a miss each: a Latin edge bounds, accented included, and a CJK edge does not; an octal escape ends at \\377, so \\400 is a space and a digit", () => {
     const cases: readonly [Kind, string, string, boolean][] = [
       ["name", "Ada Example", "by Ada Example.", true],
       ["name", "Ada Example", "by Ada Examples", false],
@@ -115,6 +133,7 @@ describe("the reading by kind", () => {
       ["host", "box.example.net", "ssh mybox.example.net", false],
       ["name", "\u4e2d\u6587", "\u4e2d\u6587\u540d", true],
       ["name", "Zo\u00eb", "Zo\u00eblle", false],
+      ["handle", "0jdoe", "\\400jdoe", true],
     ];
     for (const [kind, value, text, hit] of cases) {
       const repo = staged(`${text}\n`);

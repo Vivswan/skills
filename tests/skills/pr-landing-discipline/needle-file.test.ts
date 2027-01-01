@@ -261,7 +261,7 @@ describe("needle-file.mts", () => {
     }
   });
 
-  test("a read that did not happen is a stop and writes nothing: gh failing, hf failing without saying not logged in, git refusing the repository", () => {
+  test("a read that did not happen is a stop and writes nothing: gh failing, hf failing without saying not logged in or not starting, git refusing the repository, its path saying otherwise or not", () => {
     const cases: readonly [string, Machine, Record<string, string>, string][] = [
       [
         "gh failing",
@@ -294,6 +294,24 @@ describe("needle-file.mts", () => {
       expect(result.stderr).toStartWith(fact);
       expect(existsSync(c.out)).toBe(false);
     }
+
+    const c = setUp();
+    writeFileSync(join(c.bin, "hf"), "#!/nonexistent/interpreter\n", { mode: 0o755 });
+    const unlaunched = run(c, ["--out", c.out]);
+    expect([unlaunched.code, unlaunched.stdout]).toEqual([3, ""]);
+    expect(unlaunched.stderr).toStartWith("broken: hf is on PATH and did not start\n");
+    expect(existsSync(c.out)).toBe(false);
+
+    const odd = join(c.dir, "x\nfatal: not a git repository", "project");
+    mkdirSync(odd, { recursive: true });
+    git(odd, "init", "-b", "main");
+    writeFileSync(join(c.bin, "hf"), "#!/bin/sh\nprintf 'user: ada-hf\\n'\n", { mode: 0o755 });
+    const refused = run(c, ["--out", c.out], odd, { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" });
+    expect([refused.code, refused.stdout]).toEqual([3, ""]);
+    expect(refused.stderr).toStartWith(
+      "broken: git exited 128, so the repository could not be read\n",
+    );
+    expect(existsSync(c.out)).toBe(false);
   });
 
   test("the command runs from a .git directory or a bare repository as from a work tree: the repository's own identities are read there and the file is written outside", () => {

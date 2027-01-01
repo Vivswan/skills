@@ -167,7 +167,11 @@ function run(argv: readonly string[], overlay: Record<string, string> = {}): Run
   try {
     result = Bun.spawnSync([...argv], { stdin: "ignore", stdout: "pipe", stderr: "pipe", env });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { missing: true };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      // ENOENT is also what a program on PATH whose interpreter is gone raises: absent is only what PATH has not got.
+      if (Bun.which(argv[0] ?? "") === null) return { missing: true };
+      broken(`${argv[0]} is on PATH and did not start`, [argv.join(" ")], "run it by hand");
+    }
     broken(`${argv[0]} could not run`, [argv.join(" "), reason(error)]);
   }
   if (result.exitCode === null) {
@@ -359,7 +363,8 @@ function insideRepository(dir: string, what: string): boolean {
   const argv = ["git", "-C", dir, "rev-parse", "--git-dir"];
   const result = gitRun(argv, { LC_ALL: "C" });
   if (result.status === 0) return true;
-  if (/not a git repository/.test(result.stderr)) return false;
+  // Anchored to git's first line: a dubious-ownership message names the path, which may itself hold these words, a line break before them included.
+  if (/^fatal: not a git repository\b/.test(result.stderr)) return false;
   unanswered(argv, result.status, what);
 }
 
