@@ -341,9 +341,8 @@ export function settledListing(first: PsListing, second: () => PsListing): PsLis
   return first.unreadable.length === 0 && !first.torn ? first : second();
 }
 
-// The marks vis(3)'s byte fallback usually leaves on a row of ps. Past a byte it cannot decode,
-// vis re-emits every character decoded so far as its own bytes, high byte first. The
-// undecodable byte comes out raw when its class is graphical, else escaped:
+// The marks vis(3)'s byte fallback usually leaves on a row of ps: past a byte it cannot decode,
+// it re-emits decoded characters as their own bytes, and that byte raw if graphical, else escaped:
 //   U+4E2D  ->  N-           two printable bytes
 //   U+0100  ->  0x01 0x00    a raw control byte, then a NUL
 //   U+00E9  ->  0xE9         one byte that is not UTF-8
