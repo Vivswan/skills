@@ -261,20 +261,36 @@ const HTML_ELEMENTS = new Set(
 // An opening tag with its attributes, quoted values included, for the line a placeholder sits on.
 const OPENING_TAG =
   /<([A-Za-z][\w.-]*)(?:\s+[^\s"'<>=/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>`]+))?)*\s*\/?>/g;
+
 // What opens a span the HTML parser reads as text: a comment, or a raw-text element.
 const RAW_TEXT_OPENER =
   /<!--|<(textarea|script|style|title|xmp|iframe|noscript|noembed|noframes)\b[^>]*>/i;
 
+// What closes a comment, as the HTML parser reads it: `-->`, or `--!>` with a parse error.
+const COMMENT_CLOSER = /--!?>/;
+
+// A front matter fence: three dashes at the margin and nothing else on the line.
 const FRONT_MATTER_LINE = /^---\s*$/;
+
+// A list item's line: a bullet or an ordered marker, a space, then content.
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+\S/;
+
+// A list marker anywhere on a line, blanked to find a node's container prefix.
 const LIST_MARKER = /[-*+]|\d+[.)]/g;
+
+// A line holding a list marker alone, which opens an item whose content starts on the next line.
 const BARE_MARKER = /^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s*$/;
+
+// A line of a tree drawing, which a text fence holds on purpose.
 const TREE_LINE = /^\s*(?:[|`]--|[├└│]|\+--|\\--)/;
+
+// The fence languages that name plain text, where a list renders as code.
 const TEXT_LANGUAGES = new Set(["text", "txt", "plain", "plaintext"]);
+
+// A URL with no scheme and no leading slash or hash: a path relative to the page.
 const RELATIVE_URL = /^(?![a-z][a-z0-9+.-]*:|[/#])/i;
 
-// KaTeX's stylesheet, linked from a CDN: the bundle keeps no package files, so the math is laid out
-// when the page is opened online and shows unstyled offline.
+// KaTeX's stylesheet, linked from a CDN: the bundle keeps no package files, so math is laid out online and shows unstyled offline.
 const KATEX_CSS = "https://cdn.jsdelivr.net/npm/katex@0.19.8/dist/katex.min.css";
 
 /** What the rendering changed. */
@@ -284,27 +300,44 @@ export type Kind = "eaten" | "mermaid" | "math" | "fenced-list";
 export interface Finding {
   /** The 1-based source line. */
   line: number;
+
+  /** What the rendering changed there. */
   kind: Kind;
+
+  /** The fact, one line, as the finding prints it. */
   fact: string;
 }
 
 /** A source range by offset, with the line it starts on and that line's container. */
 interface Span {
+  /** The offset the node starts at. */
   start: number;
+
+  /** The offset after the node's last character. */
   end: number;
+
+  /** The 1-based line the node starts on. */
   line: number;
+
   /** What precedes the node on its first line, list markers blanked: the blockquote or indent to keep. */
   prefix: string;
+
   /** True when the node opens a list item, on the marker's line or the line after a bare marker: no blank line may come first. */
   opens: boolean;
 }
 
 /** A math span: typeset in the browser view, or kept as typed in both views where a heading's id is made from its text. */
 export interface MathSpan extends Span {
+  /** The TeX between the delimiters. */
   source: string;
-  /** The delimiter as typed, `$` or `$$`. */
+
+  /** The delimiter as typed for an inline span, its run of dollars; `$$` for a display block. */
   delimiter: string;
+
+  /** True for a `$$` block, set as a block of its own. */
   display: boolean;
+
+  /** True when the browser view typesets it; false where a heading's id is made from its text. */
   typeset: boolean;
 }
 
@@ -332,9 +365,12 @@ export interface Rendered {
 /** Reads a page into its mdast tree, GitHub tables and dollar math included. */
 export type Parser = (text: string) => Root;
 
-/** True when a single-dollar span, `raw` as typed with `after` following its closer, is a formula, as Pandoc reads it (pandoc.org/MANUAL.html#math) and a step further: no whitespace, double quote, or outward bracket beside a dollar, a square one only with whitespace on its outer side, no digit after the closer, which is a price, and no backtick between, which is a code span the closer sits in. */
+/** True when a single-dollar span, `raw` as typed with `after` following its closer, is a formula: Pandoc's rules (pandoc.org/MANUAL.html#math) and a step further, as the body names them. */
 function isFormula(raw: string, after: Char): boolean {
   if (raw.startsWith("$$")) return true;
+  // No whitespace, double quote, or outward bracket beside a dollar, a square one only with whitespace
+  // on its outer side; no digit after the closer, which is a price; no backtick between, which is a
+  // code span the closer sits in.
   const first = raw[1] ?? "";
   const last = raw[raw.length - 2] ?? "";
   if (/[\s")}]/.test(first) || (first === "]" && /\s/.test(raw[2] ?? ""))) return false;
@@ -459,7 +495,7 @@ function rawTextMasker(): (markup: string) => string {
       const open = RAW_TEXT_OPENER.exec(rest);
       if (open === null) return out + rest;
       const name = open[1];
-      closer = name === undefined ? /-->/ : new RegExp(`</${name}\\s*>`, "i");
+      closer = name === undefined ? COMMENT_CLOSER : new RegExp(`</${name}\\s*>`, "i");
       out += rest.slice(0, open.index) + blank(open[0]);
       rest = rest.slice(open.index + open[0].length);
     }

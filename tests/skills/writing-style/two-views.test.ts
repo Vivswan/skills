@@ -29,6 +29,7 @@ const SYNOPSIS = "two-views.mts [--out <dir>] [--show] <page.md>...";
 // Called at top level: bun:test binds the afterAll that removes the fixtures to the registering file.
 const temp = tempDirs();
 
+// The parser the unit cases share, loaded once.
 const parse = await loadParser();
 
 // Renderers the unit cases use, deterministic and dependency-free: the command loads the real ones.
@@ -46,6 +47,7 @@ const fake = {
   },
 };
 
+// The shape of a replacement token, which no view may leak.
 const TOKEN = /TV[0-9a-f]{8}[DM]\d+X/;
 
 function run(args: string[], cwd = ROOT) {
@@ -143,6 +145,9 @@ describe("scan, raw text", () => {
     expect(
       await findingsOf("Open <textarea>\n\nInside <n> still.\n\n</textarea> done, bare <n>.\n"),
     ).toEqual([{ line: 5, kind: "eaten", fact: "a bare <n> is read as an HTML tag and dropped" }]);
+    expect(await findingsOf("<!-- a <n> --!>\nBare <n> here.\n")).toEqual([
+      { line: 2, kind: "eaten", fact: "a bare <n> is read as an HTML tag and dropped" },
+    ]);
   });
 
   test("a raw-text tag or a comment opener inside a code span or a fence masks nothing", async () => {
