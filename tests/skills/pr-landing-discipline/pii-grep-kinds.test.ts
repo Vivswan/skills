@@ -48,7 +48,7 @@ function staged(text: string): string {
 }
 
 describe("the reading by kind", () => {
-  test("an identifier is met as a whole token: punctuation, a CJK neighbour, an ANSI colour code's m however its ESC is spelled, an escape's letter, and encoded punctuation bound it; a Latin letter or digit, encoded or not, does not", () => {
+  test("a whole token: punctuation, a CJK neighbour, an ANSI code's m behind its ESC, an escape's letter, and encoded punctuation bound an identifier; a letter or digit, encoded or not, a label's [m, and an escaped backslash do not", () => {
     const repo = staged(
       [
         "mail: jdoe@example.net",
@@ -60,8 +60,16 @@ describe("the reading by kind", () => {
         "\u001b[38;2;255;0;0mjdoe",
         "^[[31mjdoe^[[0m",
         "\\x1b[31mjdoe",
+        "\\x1B[31mjdoe",
         "\\e[1;31mjdoe",
+        "\\033[0mjdoe",
+        "[mjdoe](https://example.com)",
+        "\\x1b[31Mjdoe",
+        "\\\\x1b[31mjdoe",
         '{"log":"login:\\njdoe"}',
+        '{"path":"C:\\\\njdoe"}',
+        '{"x":"\\\\\\njdoe"}',
+        '{"log":"login:\\Njdoe"}',
         "q=author%3Ajdoe",
         "q=author%3ajdoe",
         "q=author%0Ajdoe",
@@ -82,8 +90,11 @@ describe("the reading by kind", () => {
       `${JDOE}: +\\033[38;2;255;0;0mjdoe`,
       `${JDOE}: +^[[31mjdoe^[[0m`,
       `${JDOE}: +\\x1b[31mjdoe`,
+      `${JDOE}: +\\x1B[31mjdoe`,
       `${JDOE}: +\\e[1;31mjdoe`,
+      `${JDOE}: +\\033[0mjdoe`,
       `${JDOE}: +{"log":"login:\\njdoe"}`,
+      `${JDOE}: +{"x":"\\\\\\njdoe"}`,
       `${JDOE}: +q=author%3Ajdoe`,
       `${JDOE}: +q=author%3ajdoe`,
       `${JDOE}: +q=author%0Ajdoe`,
@@ -153,10 +164,16 @@ describe("the reading by kind", () => {
     ]);
   });
 
-  test("a combining mark belongs to the letter before it: a decomposed name is bound at that letter and not met inside a longer name, a name is not met under a mark, a marked CJK letter is no glue and a marked Latin one is", () => {
-    const repo = staged(
-      `${["by Zoe\u0308lle", "by Zoe\u0308 today", "by Zoe\u0308", "\u304b\u3099jdoe", "e\u0308jdoe"].join("\n")}\n`,
-    );
+  test("both spellings of one name are one needle, in a line and a UTF-16 whole; a mark belongs to the letter before it: a decomposed name is not met inside a longer name or under a mark, a marked CJK letter is no glue, a marked Latin one is", () => {
+    const lines = [
+      "by Zoe\u0308lle",
+      "by Zoe\u0308 today",
+      "by Zoe\u0308",
+      "\u304b\u3099jdoe",
+      "e\u0308jdoe",
+      "by Zo\u00eb now",
+    ];
+    const repo = staged(`${lines.join("\n")}\n`);
     const needles = needleFile(repo, ["Zoe\u0308", "Zoe", ["handle", "jdoe"]]);
     const result = run(["--staged", "--needles", needles], repo);
     expect(result.code).toBe(EXIT_HITS);
@@ -164,6 +181,16 @@ describe("the reading by kind", () => {
       `index:8: ${tag("name", "Zoe\u0308")}: +by Zoe\u0308 today`,
       `index:9: ${tag("name", "Zoe\u0308")}: +by Zoe\u0308`,
       `index:10: ${JDOE}: +\u304b\u3099jdoe`,
+      `index:12: ${tag("name", "Zoe\u0308")}: +by Zo\u00eb now`,
+    ]);
+
+    git(repo, "rm", "-q", "--cached", "note.txt");
+    writeFileSync(join(repo, "bytes.txt"), Buffer.from("by Zoe\u0308 now\n", "utf16le"));
+    git(repo, "add", "bytes.txt");
+    const whole = run(["--staged", "--needles", needleFile(repo, ["Zo\u00eb"])], repo);
+    expect(whole.code).toBe(EXIT_HITS);
+    expect(hitLines(whole.stdout)).toEqual([
+      `index:0: ${utf16("name", "Zo\u00eb", "LE")}: bytes.txt, a binary file not read as text`,
     ]);
   });
 

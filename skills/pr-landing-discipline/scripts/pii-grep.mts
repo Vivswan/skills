@@ -112,11 +112,12 @@ const LATIN_WORD = /^[\p{Script=Latin}\p{N}]$/u;
 /** A combining mark belongs to the letter before it: no edge of its own, so a decomposed accent is read through to that letter. */
 const MARK = /^\p{M}$/u;
 
-/** The m that ends an ANSI colour code, whatever spells its ESC: the raw byte, gh's `^[`, or a source's `\x1b`, `\e`, or `\033`, its parameters split by `;` or `:`. */
-const ANSI_BEFORE = "(?<=\\[[0-9;:]*m)";
+/** The m ending an ANSI colour code behind its ESC however spelled: the raw byte, gh's `^[`, or a source's `\x1b`, `\e`, `\033`, or `\u001b` behind an odd run of backslashes; parameters split by `;` or `:`. A bare `[m` is none. Case-exact. */
+const ANSI_BEFORE =
+  "(?<=(?-i:(?:\\x1b|\\^\\[|(?<!\\\\)(?:\\\\\\\\)*\\\\(?:x1[bB]|e|033|u001[bB]))\\[[0-9;:]*m))";
 
-/** A backslash escape's letter in source or JSON (`\n`, `\t`, `\r`, `\f`, `\b`, `\v`): the escape's letter, not a word's. */
-const ESCAPE_BEFORE = "(?<=\\\\[nrtfbv])";
+/** A backslash escape's letter in source or JSON (`\n`, `\t`, `\r`, `\f`, `\b`, `\v`) behind an odd run of backslashes: the escape's letter, not a word's and not the n after an escaped backslash. Case-exact. */
+const ESCAPE_BEFORE = "(?<=(?-i:(?<!\\\\)(?:\\\\\\\\)*\\\\[nrtfbv]))";
 
 /** A percent-encoded punctuation character, tab, or line break in a URL (`%3A`, `%2F`, `%20`, `%0A`), never an encoded letter or digit, which is glue; the hex digits' case is the pattern's i flag's. */
 const PERCENT_BEFORE = "(?<=%(?:0[9AD]|2[0-9A-F]|3[A-F]|40|5[B-F]|60|7[B-E]))";
@@ -1332,11 +1333,12 @@ function readNeedleFile(
   };
 }
 
-/** An entry as a pattern alternative: its value escaped, and for an identifier kind bounded at each Latin edge, read by code point past any combining mark, so a login is never met inside a longer word, a decomposed name included. */
+/** An entry as a pattern alternative: its value in NFC, as every text is read, escaped, and for an identifier kind bounded at each Latin edge past any combining mark, so a login is never met inside a longer word and a name meets both its spellings. */
 function alternative(entry: NeedleEntry): string {
-  const escaped = RegExp.escape(entry.value);
+  const value = entry.value.normalize("NFC");
+  const escaped = RegExp.escape(value);
   if (!IDENTIFIER_KINDS.has(entry.kind)) return escaped;
-  const chars = [...entry.value];
+  const chars = [...value];
   const first = chars.find((char) => !MARK.test(char)) ?? "";
   const last = chars.findLast((char) => !MARK.test(char)) ?? "";
   const before = LATIN_WORD.test(first) ? BEFORE : "";
@@ -1420,7 +1422,7 @@ function wholeHits(source: Source, whole: Whole, matcher: Matcher): Hit[] {
   for (const align of [0, 1]) {
     for (const label of UTF16) {
       if (whole.bytes.length <= align) continue;
-      const text = asUtf16(whole.bytes, label, align);
+      const text = asUtf16(whole.bytes, label, align).normalize("NFC");
       for (const batch of matcher.batches)
         if (batch.pattern.test(text)) meet(text, UTF16_FORM[label], batch.needles, met);
     }
@@ -1468,10 +1470,12 @@ function scan(sources: readonly Source[], entries: readonly NeedleEntry[]): Hit[
   for (const source of sources) {
     const matcher = source.content ? matchers.all : matchers.plain;
     for (const line of source.lines) {
+      // Read in NFC, as the needles are; the hit still prints the line as it was.
+      const text = line.text.normalize("NFC");
       const met = inFileOrder(
         matcher.batches
-          .filter((batch) => batch.pattern.test(line.text))
-          .flatMap((batch) => batch.needles.filter((needle) => needle.alone.test(line.text))),
+          .filter((batch) => batch.pattern.test(text))
+          .flatMap((batch) => batch.needles.filter((needle) => needle.alone.test(text))),
       );
       if (met.length > 0) hits.push({ where: source.where, ...line, met, form: "UTF-8" });
     }
