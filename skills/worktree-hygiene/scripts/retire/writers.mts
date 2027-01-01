@@ -66,18 +66,23 @@ export interface CommandLine {
   readonly line: Buffer;
 }
 
-// One row of ps read: a command line, a row with nothing to match (no pid, pid 0, a zombie or
-// an exiting process), or a live process whose arguments ps could not read.
+// One row of ps read:
+//   command     a command line
+//   skipped     nothing to match: blank, pid 0, a zombie, an exiting process
+//   unreadable  a live process whose arguments ps could not read
+//   torn        text with no pid before it, the rest of a command line ps broke across lines
 export type PsReading =
   | { readonly kind: "command"; readonly entry: CommandLine }
   | { readonly kind: "skipped" }
-  | { readonly kind: "unreadable"; readonly pid: string };
+  | { readonly kind: "unreadable"; readonly pid: string }
+  | { readonly kind: "torn" };
 
-// One ps listing: its command lines, and the pids of the live processes whose arguments it
-// could not read.
+// One ps listing: its command lines, the pids of the live processes whose arguments it could
+// not read, and whether a row was torn.
 export interface PsListing {
   readonly lines: CommandLine[];
   readonly unreadable: string[];
+  readonly torn: boolean;
 }
 
 // What a listing says of the control process: its row shows every spelling as spelled; it is
@@ -273,16 +278,19 @@ function commandOf(line: Buffer): string {
 const isDigit = (byte: number | undefined): boolean =>
   byte !== undefined && byte >= 0x30 && byte <= 0x39;
 
-// A row of `ps -o pid= -o stat= -o args=`: the pid right-aligned, the state, then the
-// arguments. A zombie's (Z) or exiting (E) process's arguments are gone with it and pid 0 is
-// the kernel, so none is read; a live process printed as `(name)`, spaces in the name
-// included, is one whose arguments ps could not read.
+// A row of `ps -o pid= -o stat= -o args=`: the pid right-aligned, a space, the state, then
+// the arguments. A zombie (Z) or exiting (E) process has no arguments left and pid 0 is the
+// kernel, so none is read. A live process printed as `(name)`, spaces in the name included,
+// is one whose arguments ps could not read. Text that opens with no pid and a space is a torn
+// row. ps encodes a newline inside an argument, so only its byte fallback past an undecodable
+// byte breaks a command line across lines, leaving the rest of that line unaccounted for.
 export function readPsRow(row: Buffer): PsReading {
   let start = 0;
   while (row[start] === 0x20) start += 1;
   let end = start;
   while (isDigit(row[end])) end += 1;
-  if (end === start) return { kind: "skipped" };
+  if (end === start) return start === row.length ? { kind: "skipped" } : { kind: "torn" };
+  if (row[end] !== 0x20) return { kind: "torn" };
   const pid = row.subarray(start, end).toString("utf-8");
   let stateStart = end;
   while (row[stateStart] === 0x20) stateStart += 1;
@@ -316,19 +324,21 @@ function psListing(probe: string): PsListing {
     });
   const lines: CommandLine[] = [];
   const unreadable: string[] = [];
+  let torn = false;
   for (const row of splitBytes(listed.out, 0x0a)) {
     const reading = readPsRow(row);
     if (reading.kind === "command") lines.push(reading.entry);
     else if (reading.kind === "unreadable") unreadable.push(reading.pid);
+    else if (reading.kind === "torn") torn = true;
   }
-  return { lines, unreadable };
+  return { lines, unreadable, torn };
 }
 
-// The ps listing to judge: the first when it read every live process, else a second, since a
-// process that exits between ps's process list and its arguments read prints as unreadable
-// once. An unreadable row in the second is a live process ps cannot read.
+// The ps listing to judge: the first when it read every live process whole, else a second,
+// since a process that exits between ps's process list and its arguments read prints as
+// unreadable once. An unreadable or torn row in the second is a live process ps cannot read.
 export function settledListing(first: PsListing, second: () => PsListing): PsListing {
-  return first.unreadable.length === 0 ? first : second();
+  return first.unreadable.length === 0 && !first.torn ? first : second();
 }
 
 // The pid of a ps row whose bytes cannot be trusted to spell a path: Apple's ps passes the
@@ -344,17 +354,22 @@ export function unencodedRow(
   return lines.find((entry) => !isUtf8(entry.line))?.pid ?? null;
 }
 
+// What makes a settled ps listing a PARTIAL one, for the exit: a live process it could not read,
+// or a command line it broke across lines. Null for a listing that read every process whole.
+export function listingFault(settled: PsListing): string | null {
+  const unreadable = settled.unreadable[0];
+  if (unreadable !== undefined)
+    return `ps could not read the command line of pid ${unreadable}, a partial scan is not an all-clear`;
+  if (settled.torn)
+    return "ps broke a command line across lines, a partial scan is not an all-clear";
+  return null;
+}
+
 // macOS: ps prints each process's arguments space-joined, unabridged under -ww.
 function psCommandLines(probe: string, spellings: readonly Buffer[]): CommandLine[] {
   const settled = settledListing(psListing(probe), () => psListing(probe));
-  const unreadable = settled.unreadable[0];
-  if (unreadable !== undefined)
-    broken(probe, {
-      detail: [
-        `ps could not read the command line of pid ${unreadable}, a partial scan is not an all-clear`,
-      ],
-      next: ARGV_REMEDY,
-    });
+  const fault = listingFault(settled);
+  if (fault !== null) broken(probe, { detail: [fault], next: ARGV_REMEDY });
   const unencoded = unencodedRow(settled.lines, spellings);
   if (unencoded !== null)
     broken(probe, {

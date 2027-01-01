@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
   type CommandLine,
+  listingFault,
   type PsListing,
   type PsReading,
   readControl,
@@ -89,14 +90,15 @@ describe("retire-branch.mts live-writer probe, where a command line references t
     ]).toEqual([{ at: 4, length: 13 }, { at: 4, length: 12 }, null]);
   });
 
-  test("a ps pid, stat, args row reads as a command, a skipped row, or an unreadable one, and the machine's ps lists this process in that shape", async () => {
+  test("a ps pid, stat, args row reads as a command, a skipped row, an unreadable one, or a torn one, and the machine's ps lists this process in that shape", async () => {
     const show = (reading: PsReading) =>
       reading.kind === "command"
         ? { ...reading, entry: { ...reading.entry, line: reading.entry.line.toString("utf-8") } }
         : reading;
     // Apple's ps prints `(name)` for a live process whose arguments it could not read, the
     // executable's name as the kernel keeps it, spaces included; an exiting process (E) prints
-    // the same and is gone.
+    // the same and is gone. A torn row is text with no pid and a space before it, digits or
+    // not; blank rows are nothing.
     const hand = [
       "  4242 S+   uv run --project /repo/wt",
       "    1 Ss   /sbin/init",
@@ -106,6 +108,10 @@ describe("retire-branch.mts live-writer probe, where a command line references t
       "  512 S    (python3)",
       "  513 S    (Code Helper)",
       "   17 S    ",
+      "M^@ /repo/wt/base.txt",
+      "123/repo/wt/base.txt",
+      "2026",
+      "   ",
       "",
     ].map((row) => show(readPsRow(Buffer.from(row))));
     const listed = await spawnText(
@@ -133,12 +139,16 @@ describe("retire-branch.mts live-writer probe, where a command line references t
         { kind: "unreadable", pid: "512" },
         { kind: "unreadable", pid: "513" },
         { kind: "command", entry: { pid: "17", command: "", line: "" } },
+        { kind: "torn" },
+        { kind: "torn" },
+        { kind: "torn" },
+        { kind: "skipped" },
         { kind: "skipped" },
       ],
       ownListed: true,
       ownHasArguments: true,
     });
-  });
+  }, 60_000);
 
   const entry = (pid: string, text: string): CommandLine => ({
     pid,
@@ -147,9 +157,10 @@ describe("retire-branch.mts live-writer probe, where a command line references t
   });
 
   test("of two ps listings the first is judged when it read every live process, else the second, whatever it read", () => {
-    const clean: PsListing = { lines: [entry("1", "/sbin/init")], unreadable: [] };
-    const partial: PsListing = { lines: [], unreadable: ["512"] };
-    const stillPartial: PsListing = { lines: [], unreadable: ["513"] };
+    const clean: PsListing = { lines: [entry("1", "/sbin/init")], unreadable: [], torn: false };
+    const partial: PsListing = { lines: [], unreadable: ["512"], torn: false };
+    const stillPartial: PsListing = { lines: [], unreadable: ["513"], torn: false };
+    const tornOnce: PsListing = { lines: [], unreadable: [], torn: true };
     let retaken = 0;
     const again = (listing: PsListing) => (): PsListing => {
       retaken += 1;
@@ -162,8 +173,29 @@ describe("retire-branch.mts live-writer probe, where a command line references t
       untouched,
       second: settledListing(partial, again(clean)),
       neither: settledListing(partial, again(stillPartial)),
+      torn: settledListing(tornOnce, again(clean)),
       retaken,
-    }).toEqual({ first: clean, untouched: 0, second: clean, neither: stillPartial, retaken: 2 });
+    }).toEqual({
+      first: clean,
+      untouched: 0,
+      second: clean,
+      neither: stillPartial,
+      torn: clean,
+      retaken: 3,
+    });
+  });
+
+  test("a settled ps listing is refused for a live process it could not read, named by pid, or for a command line it broke across lines, and passes when it read every process whole", () => {
+    const whole: PsListing = { lines: [entry("1", "/sbin/init")], unreadable: [], torn: false };
+    expect([
+      listingFault(whole),
+      listingFault({ ...whole, unreadable: ["512"] }),
+      listingFault({ ...whole, torn: true }),
+    ]).toEqual([
+      null,
+      "ps could not read the command line of pid 512, a partial scan is not an all-clear",
+      "ps broke a command line across lines, a partial scan is not an all-clear",
+    ]);
   });
 
   test("a ps row that is not UTF-8 is distrusted only when a spelling has a byte past ASCII", () => {
