@@ -58,7 +58,7 @@ Skills carry runnable copy-paste blocks and worked examples a cold agent can fol
 
 Short front-loaded paragraphs, no text blobs (the example-led rule above governs content order). Readability for the reader outranks style rules, and accuracy rules always bind.
 
-- **The prose of a skill page or a memory body** follows the `/working-text` skill. The frontmatter description stays a trigger under this skill.
+- **The prose of a skill page or a memory body** follows the `/writing-style` skill. The frontmatter description stays a trigger under this skill.
 - **Form follows the change in any section:**
   - No mandated format beyond this quality bar, never a visual plus prose re-explaining it, programmer register.
   - The `/natural-writing` rule below states when that skill applies to prose.
@@ -82,6 +82,7 @@ The design conditions for creating, combining, and splitting skills:
 
 - **Every firing moment has exactly one home:** a skill states its specific moments, and triggers across the roster are pairwise disjoint.
   - An overlap is a defect, resolved by combining or sharpening, never tolerated.
+  - A base page that kind pages extend is the one exception: the `/writing-style` skill fires with `/working-text` or `/understanding-text`, and each kind page opens with it.
   - This skill's create-and-fix lifecycle is such a combination: its moments share one home, one reader.
 - **Fewer skills beats more:** combine two skills that serve the same reader at the same moment.
 - **No skill becomes extremely complex or big:** split by firing moment when one grows.

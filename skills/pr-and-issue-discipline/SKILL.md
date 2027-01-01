@@ -115,19 +115,18 @@ When the diff adds, moves, touches, reuses, or depends on a library-shaped categ
 
 The landing gate refuses the PR without it (the `/pr-landing-discipline` skill).
 
-**Readability is an accessibility requirement.** Readers include people who take in pictures faster than prose, and a wall of prose costs them the PR. The standard is the one the `/working-text` skill states for any page: a mix of devices the reader can skim, with the detail in short paragraphs where they choose to read.
+**Readability is an accessibility requirement.** Readers include people who take in pictures faster than prose, and a wall of prose costs them the PR. The standard is the one the `/writing-style` skill states for any page: a mix of devices the reader can skim, with the detail in short paragraphs where they choose to read.
 
 These rules bind PR bodies and the `/reply-and-review-discipline` skill's replies alike (it points here rather than restating them):
 
-- **Paragraphs, bullets, tables, and fenced blocks mix.** Which device carries which content is the `/working-text` skill's rule set, applied to the PR body unchanged:
+- **Paragraphs, bullets, tables, and fenced blocks mix.** Which device carries which content is the `/writing-style` skill's guidelines, applied to the PR body unchanged:
   - pick the device from the content
-  - a bullet is for a list
+  - a list is a tree, and a bullet is for a list
   - no gainless change
   - monotony as a signal to regroup
   - one carrier per point
-- **The page shape is that skill's too.** These are the `/working-text` skill's shape rules, applied to the PR body unchanged:
+- **The page shape is that skill's too.** These are the `/writing-style` skill's shape guidelines, applied to the PR body unchanged:
   - paragraph and sentence length
-  - a bold lead-in opening each bullet
   - no nesting past one level
   - headings that name the content rather than the reader's level
 - **The heading count is this skill's.** How many headings a body carries is fixed by the shapes below unless the repository's own convention says otherwise.
@@ -189,7 +188,7 @@ For every form:
 - **The opening blocks:**
   - **Blocks show, prose tells.** The opening blocks are the flow as it ran and a real capture, complete enough to stand alone, each only when the change moved it.
   - **A capture is an actual command with its actual output,** or for a config the lines as `sed -n` prints them.
-  - **A page change is shown, never dumped,** since a fence holds machine text (the `/working-text` skill): pick what shows this change at a glance and reads clean. The specimens closing [`references/shape-before-after.md`](references/shape-before-after.md) are four PRs that did.
+  - **A page change is shown, never dumped,** since a fence holds machine text (the `/writing-style` skill): pick what shows this change at a glance and reads clean. The specimens closing [`references/shape-before-after.md`](references/shape-before-after.md) are four PRs that did.
   - **Never manufacture output,** or add a block only to satisfy a format.
   - **Where nothing runs,** the block is a diagram, a table, or the contract shape itself.
   - **The measured shape's `## Problem` is the one prose opening.**
@@ -198,7 +197,7 @@ For every form:
   - **Under one opening section** (`## What this adds`, `## What this specifies`) a `before:` and an `after:` line share one block, ahead of the capture or contract block.
   - **Each block is there only when the change moved it:** a flow change with an unchanged capture shows the flow alone, a changed capture with no flow change shows the capture alone.
   - **Never a block or a sentence saying nothing changed,** and no `## Pipeline` section of its own.
-  - **The flow is plain ASCII in a text block, never mermaid:** arrows between steps, a branch on its own indented line (a flow on a page is the `/working-text` skill's rule). GitHub renders Mermaid poorly in PR descriptions, and ASCII reads the same raw and rendered.
+  - **The flow is plain ASCII in a text block, never mermaid:** arrows between steps, a branch on its own indented line (a flow on a page is the `/writing-style` skill's guideline). GitHub renders Mermaid poorly in PR descriptions, and ASCII reads the same raw and rendered.
   - **The After flow is the flow as the code runs it now,** held to the same truth as the After capture.
 - **`## How` and `## Reasoning`:**
   - **`## How` is 3 to 6 bullets by default,** more when the mechanism has more moving parts.

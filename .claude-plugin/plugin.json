@@ -33,6 +33,7 @@
     "./skills/watch-github",
     "./skills/working-text",
     "./skills/worktree-hygiene",
-    "./skills/writing-loop"
+    "./skills/writing-loop",
+    "./skills/writing-style"
   ]
 }

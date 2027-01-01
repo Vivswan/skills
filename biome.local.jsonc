@@ -113,6 +113,7 @@
         "skills/working-text/LICENSE.md",
         "skills/worktree-hygiene/LICENSE.md",
         "skills/writing-loop/LICENSE.md",
+        "skills/writing-style/LICENSE.md",
         "template/LICENSE.md"
       ],
       "formatter": { "enabled": false }

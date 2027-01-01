@@ -1,6 +1,6 @@
 {
   "name": "writing-loop",
-  "description": "Eight passes over text that already exists, each reading every page in full and changing only what it owns, with a gatekeeper after each of the first seven, a reader at the end, and a re-check before anything publishes. Owns the process; the rules come from the text's kind page, working-text or understanding-text.",
+  "description": "Eight passes over text that already exists, each reading every page in full and changing only what it owns, with a gatekeeper after each of the first seven, a reader at the end, and a re-check before anything publishes. Owns the process; the guidelines come from writing-style and the text's kind page, working-text or understanding-text.",
   "author": {
     "name": "Vivswan Shah",
     "email": "58091053+Vivswan@users.noreply.github.com",

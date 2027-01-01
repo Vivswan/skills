@@ -57,9 +57,10 @@ The agent applies these on its own when the task matches:
 - [/understanding-text](./skills/understanding-text/SKILL.md) - Text a reader studies to understand or decide: one owner page per idea, a small figure per concept, the owner and the source linked at the first mention, every number recomputed
 - [/verify-with-controls](./skills/verify-with-controls/SKILL.md) - Controls and evidence before a zero, alarm, success claim, or stillness becomes a conclusion
 - [/watch-github](./skills/watch-github/SKILL.md) - One daemon per session, a background task of that session, delivers PR comments, reviews, CI verdicts, head moves, and merges, and branch tips' CI, as messages instead of polls
-- [/working-text](./skills/working-text/SKILL.md) - Working text a colleague scans to get work done, from a README or a comment to a PR or a diagram: shape rules, a dead-path check, and an architecture page that cannot rot
+- [/working-text](./skills/working-text/SKILL.md) - Working text a colleague scans to get work done, from a README or a comment to a PR or a diagram: the page a fact goes to, prose inside code artifacts, a dead-path check, and an architecture page that cannot rot
 - [/worktree-hygiene](./skills/worktree-hygiene/SKILL.md) - Safe worktree removal, gated retirement of landed or pushed branches, explicit handovers, shared-repo rules
 - [/writing-loop](./skills/writing-loop/SKILL.md) - Eight passes over text that already exists, each changing only what it owns, a gatekeeper after each of the first seven, a reader at the end, a re-check before publishing, and a link audit; runs only beside a kind page
+- [/writing-style](./skills/writing-style/SKILL.md) - How any text reads, whatever its kind and wherever it is published: the device picked from the content, the shape for the reader who skims, plain words, and one owner per fact; the kind pages open with it
 
 ### Invoked by you
 
@@ -103,6 +104,7 @@ graph LR
   wt["/working-text"]
   ut["/understanding-text"]
   wl["/writing-loop"]
+  ws["/writing-style"]
   cs["/code-standards"]
   nw["/natural-writing"]
   om["/orchestrator-mode"]
@@ -161,16 +163,16 @@ graph LR
   om --> nt
   cs --> nis
   tit --> nis
-  tit --> wt
+  tit <--> ws
   om --> tit
   nt --> nis
   om --> vwc
   pnm --> vwc
   pnm --> om
   csm --> nw
-  csm --> wt
-  om --> wt
-  wt --> us
+  csm --> ws
+  om --> ws
+  ws --> us
   pid --> us
   rrd --> us
   tlt --> nis
@@ -185,6 +187,17 @@ graph LR
   wl --> us
   rdr --> wt
   rdr --> ut
+  rdr --> ws
+  ws <--> wt
+  ws <--> ut
+  ws <--> wl
+  pid <--> ws
+  cs --> ws
+  ws --> nw
+  rrd --> ws
+  usw --> ws
+  wt --> csm
+  wt --> tit
   pid <--> usw
   usw --> vwc
   usw --> rdr
@@ -195,6 +208,7 @@ graph LR
   click wt "./skills/working-text/SKILL.md"
   click ut "./skills/understanding-text/SKILL.md"
   click wl "./skills/writing-loop/SKILL.md"
+  click ws "./skills/writing-style/SKILL.md"
   click cs "./skills/code-standards/SKILL.md"
   click nw "./skills/natural-writing/SKILL.md"
   click om "./skills/orchestrator-mode/SKILL.md"

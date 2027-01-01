@@ -34,7 +34,7 @@ npx skills add https://github.com/Vivswan/skills/tree/main/skills/think-in-trees
 - **Hands off to three other skills:**
   - the file inside the folder to [`/code-standards`](../code-standards/)
   - a flag legal only under another flag to [`/no-invalid-states`](../no-invalid-states/)
-  - the words beside the picture to [`/working-text`](../working-text/)
+  - the words beside the picture to [`/writing-style`](../writing-style/)
 
 ## Plugin-Ready Layout
 

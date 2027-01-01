@@ -10,156 +10,34 @@ metadata:
 
 This skill governs working text: anything a colleague reads to get work done, wherever it lives. A README, a wiki page, a comment, a description or help text, a PR or issue, a review reply, a commit body, a CI comment, a task brief, a diagram. It does not govern text a reader studies to understand or decide (a study page, a proposal, a report), which the `/understanding-text` skill owns.
 
-> Text the reader scans and gets. Every fact is shown by the device that shows it fastest, and a paragraph carries only what no device shows. Every path, symbol, and check it names is real.
+> Text the reader scans and gets. Every fact sits on the page its reader opens, and every path, symbol, and check it names is real.
 
-Working text is scanned to act on, not read to learn. This skill owns how it reads, its shape and its facts, wherever it appears. What each artifact must contain stays with its own skill: a PR body or issue with the `/pr-and-issue-discipline` skill, AGENTS.md with the `/code-standards` skill. Revising an existing page or a set of pages in passes is the `/writing-loop` skill's, with this page open beside it for the rules.
+Working text is scanned to act on, not read to learn. How it reads, the device, the shape, the words, and the facts, is the `/writing-style` skill's, read first and not restated here. Like that page, this one is guidelines, not rules: the reader's gain decides each case.
 
-Where `/unslop` is installed and the user invokes it, it runs last over the prose that remains.
+This page owns what is working text's alone: the artifact as its own document, the page a fact goes to, prose inside code artifacts, the dead-path check, the README, and the architecture page.
 
-## The specimen
+What each artifact must contain stays with its own skill: a PR body or issue with the `/pr-and-issue-discipline` skill, AGENTS.md with the `/code-standards` skill. Revising an existing page or a set of pages in passes is the `/writing-loop` skill's, with this page open beside it for its guidelines.
 
-One paragraph of a CI guide, an example from one repository's page on its check that gates every merge, `merge-gate`, 73 words carrying three rules and two exceptions:
+## The artifact is the document
 
-```markdown
-The judgment, whole: every needed result must be `success`, or `skipped` for a job named in
-`allowed-skips`. Anything else (`failure`, `cancelled`, a skip the list does not name) fails the
-gate, and the step summary lists every job with its result. The default workflow names `checks`
-alone, so a scheduled run passes on `ci` and an all-skipped run cannot pass; the release workflow
-names nothing, since none of its gating jobs may skip.
-```
-
-The same facts, shown:
-
-```markdown
-The judgment, whole:
-
-| Needed result                                                        | Gate                                                    |
-| -------------------------------------------------------------------- | ------------------------------------------------------- |
-| `success`                                                            | passes                                                  |
-| `skipped`, for a job named in `allowed-skips`                        | passes                                                  |
-| anything else: `failure`, `cancelled`, a skip the list does not name | fails; the step summary lists every job with its result |
-- **Default workflow:** `allowed-skips` names `checks` alone, so a scheduled run passes on `ci`
-  and an all-skipped run cannot pass.
-- **Release workflow:** names nothing, since none of its gating jobs may skip.
-```
-
-A reader opened that page and called it a wall of text. The paragraph above was one of nineteen like it, two of them list items of 173 and 218 words.
-
-## Pick the device from the content
-
-There is no mandated carrier. Ask what the reader must see, then use the device that shows it in one glance.
-
-These are devices that carried real pages well, with the content each fits. A page that needs a different one uses it. Each line names what the reader must see, a device that showed it, and why it won.
-
-- **Values and states:**
-  - **Which value wins, and where inheritance stops:** an ASCII tree with the winner on each leaf. A table cannot show the branch.
-  - **Two states side by side:** a status matrix, resolved by one prose line saying what left means and what right means. The matrix holds the states, the sentence holds the reading.
-  - **A break between versions:** a table with an old form, a new form, and a column for what the old form does now. The last column is the observable symptom, not the rule.
-- **What runs and how code is arranged:**
-  - **What a command does:** its real captured output, then the fewest words. The output is the fact, and prose about it is a copy.
-  - **How code is arranged:** a mermaid diagram whose boxes name real files and exports, closed by a link to the test that demonstrates it. A box a checker can verify does not rot.
-- **Order and change:**
-  - **A sequence:** an arrow flow, or numbered steps with one fenced block per step that runs something. The order is the content.
-  - **How a change reads:** a before block and an after block. The comparison is the visualization.
-- **Symptoms and plain facts:**
-  - **What to do about a symptom:** three lines, what you see, what it means, what to do. A symptom needs the quoted error and a causal chain, which a table cell truncates.
-  - **Plain facts:** bullets, each opened by a bold lead-in that names the fact. The reader scans the lead-ins and stops where it matters.
-
-A change of device must show the content faster than the device it replaces, or the device stays. A table earns its place only when the items share two or more fields a reader compares down a column. A one-line-per-item list turned into a name-and-description table gained nothing and goes back.
-
-Monotony is a wall of its own: table after table, or bullet after bullet, down a page reads like a spreadsheet. Treat it as a signal to regroup or merge the content, with any device change still subject to the gain test above. Bullets that stay the fastest carrier for every section stay.
-
-Four rules hold across every device:
-
-- **Every device is a choice.** A table, a bullet list, a link, or a diagram appears because it shows this content faster than prose would.
-  - It never appears because the previous section had one.
-  - The test is the skim (the two layers, below).
-- **One carrier per point.** A diagram followed by a paragraph re-explaining it means the diagram failed, so fix the diagram or drop the paragraph.
-  - Never carry the same content as a table and again as prose or a diagram.
-  - A diagram's accessible text alternative (alt text, or a one-sentence equivalent for screen readers) is not a second carrier.
-- **A bullet is for a list.** Bullets carry items that are a list or a checklist.
-  - A line of reasoning stays prose.
-  - Turning every sentence into a bullet hides which ones are the same kind of thing.
-- **Break a convention when the content reads better without it.**
-  - Troubleshooting pages that dropped their tables for the three-line triple read better than the tables did.
-  - Say why in the review, not in the page.
-
-## Write for the reader who skims
-
-Every reader of these pages skims, then reads one section closely. Both readers are served by the same rules, and the page holds enough detail to be useful without becoming exhaustive.
-
-**Two layers.** The top layer (headings, figures, diagrams, captured blocks, the shape of tables, first sentences, emphasized text) carries the whole sense of the page on its own. The detail layer (paragraph bodies, table cells) is what a reader opens for more. Every device choice above serves the top layer.
-
-### Shape
-
-- **Open with one orienting sentence** saying what the page is and what it is not, then whatever the reader needs first. Never background.
-- **The most important point opens each section.** A reader who stops after the first sentence leaves with the right fact.
-- **Headings tell the story on their own** ("What gates what", "When the version changes"), never the reader's level or situation ("Simple version", "If you are new here").
-  - Read in sequence, the headings are the page's outline.
-  - They appear only on a page above about 500 words.
-- **One idea per paragraph,** 1 to 3 sentences. No word count judges it: a long paragraph with one idea reads, and a short one with three does not.
-- **Short sentences,** one idea each, about 20 words.
-- **The page is read in two views and judged in both:** raw, in an editor or a diff, and rendered, wherever it is published.
-  - Raw loses a wide table or a long fence line to sideways scrolling, and a list nested past one level to indentation.
-  - Rendered shows a list inside a fence as code rather than a list, and, where it parses raw HTML, hides a comment and drops a bare tag-shaped placeholder such as `<n>` (backticks keep it).
-  - A flow on a page is a diagram the renderer shows, Mermaid included. A flow in a PR body follows the `/pr-and-issue-discipline` skill's rule.
-- **Lists nest one level.** A parent with children is structure, and a second level of nesting is content asking for another device: a table, a tree, a subsection, whichever shows it.
-  - A flat run past about six bullets is a wall: group it under parents or sub-headings, judged by the reader at that size.
-  - A bullet past two sentences splits into a lead and at least two children; a child stays whole when the split would need a third level.
-  - A short one-line reference list under its own heading may stay flat.
-  - A parent and its children that a pass flattened into a run go back to the split. The fix is never more flattening.
-- **A fence holds machine text:** a command, its output, code, a diagram's source, a template meant to be copied, never prose that would wrap.
-  - A command fence is wrapped to fit 100 columns, so it needs no sideways scroll.
-  - Prose inside a fence (a prompt template, a quoted message) is never hard-wrapped.
-- **The page reads from beginning to end.**
-  - Sections follow the order a reader meets the subject.
-  - A fact is introduced before it is used.
-
-### Words
-
-- **Voice:**
-  - **Plain, direct, active.** "The build writes the lockfile" rather than "the lockfile is written by the build".
-  - **Example first, then the rule.** The block or the row shows it, and the sentence after says what it means.
-  - **Show the artifact.** Log lines, error text, and tree output are quoted verbatim, never paraphrased.
-  - **Programmer register:** precise nouns, the repository's own names, no marketing. `/unslop`, where installed and invoked, removes the AI tells that survive.
-- **Names:**
-  - **One term per thing,** kept for the whole page.
-  - **A name the reader has not met, on a page or in a thread, gets a one-line gloss** where it first appears, in plain words before the mechanism name ("the check that gates every merge" comes before its job name, `merge-gate`).
-  - **A mechanism is named by what it does.** The literal noun (the retry loop, the lockfile, the merge check), never a metaphor coined for it (a door, a shore, a lane, a pass note).
-  - **A word the reader rejected is swept from every page** in the same round, not only from the page where it was met.
-
-### Facts
-
-- **One owner per fact.** A fact lives on one page.
-  - Other pages link to it in the sentence that needs it (`the [retry page](retries.md#the-limit) owns this limit`) and never restate it.
-  - Never a links, references, citations, navigation, or further-reading section: a link lives in the sentence that needs it, on an index page too.
 - **A configuration file is the document of what it configures.** A lint config or a workflow file is read for its keys and values, so a change to it with no page edit is the normal case.
   - A page restating the file is the duplicate.
   - A page carries what the file cannot say: why a value is set, and what follows from it.
 - **A fact also lives where it is enforced** (a check, a config file, a skill), and a page that restates it is the duplicate. The `/think-long-term` skill asks the same question of code.
 - **A script is called, never quoted.** The page runs it with real flags and points at `--help` for the flags and exit codes. A pasted help text or a hand-run copy of its job goes stale the first time the script changes.
-- **Every internal link works.**
-  - The target exists and the anchor names a heading on it.
-  - `scripts/dead-paths.mts` checks the targets, and the anchors are read by eye.
-- **Mark what kind of fact it is.** A confirmed fact stands bare.
-  - An assumption, a claim supplied by someone else, a risk, a recommendation, or anything not independently verified is labeled as such where it appears.
-  - Two such labels: "a guess, to save a round trip" and "reported by the user, not reproduced".
-- **Cut only what the reader does not need.** Implementation detail, repetition, and filler go, while definitions, reasoning, limitations, and next steps stay.
-  - A cut is a content change the PR names.
-  - A restructure (the `/writing-loop` skill's one-page case) moves every fact and cuts none.
 
-### Placement by reader
+## Placement by reader
 
 Which page a fact goes to follows from who reads that page:
 
-- **README:** read by anyone meeting the project. Carries the ideal picture of the project, what it is meant to do, usually a diagram or a tree.
+- **README:** read by anyone meeting the project, and by its owner checking it. Carries the essential information, what the project is, what it does, how to run it, usually with a diagram or a tree, and nothing that makes it a doc: [`references/readme.md`](references/readme.md) is its recipe.
 - **A decisions page:** read by whoever changes the code next, nobody else. Carries the decisions behind the code, never what the code itself shows.
 - **A contributor guide:** read by whoever works in the repository, as CONTRIBUTING.md or AGENTS.md. Carries the working rules they need there, with AGENTS.md the `/code-standards` skill's.
 - **A personal plan file:** read and written by its one owner alone. Carries that owner's own working state, nothing another reader needs.
 
-### Prose inside artifacts
+## Prose inside artifacts
 
-Description or help text a human reads inside a code artifact is working text like any other, under the paragraph, device, and heading rules above. The artifacts:
+Description or help text a human reads inside a code artifact is working text like any other, under the `/writing-style` skill's paragraph, device, and heading guidelines. The artifacts:
 
 - a GitHub action or workflow `description`
 - a package manifest's description
@@ -200,43 +78,32 @@ A slash path resolves against the root, the page's directory, every directory be
 
 A repository's check command runs it over the pages that name the repository's own files. A page that describes another repository's layout stays out of that set. The script is an instrument, called at its installed path, never copied into a repository.
 
+## The README
+
+A README is not a doc: the essential information, on a page that feels like a README. What it carries, what it leaves out, its length, its devices, and the check that keeps it true to the code are in [`references/readme.md`](references/readme.md).
+
 ## The architecture page
 
 The page kind with the most to rot has its own recipe in [`references/architecture-page.md`](references/architecture-page.md). The recipe is one layering declaration, a lint that fails in both directions, a module map rendered from the declaration, and a page test. The page test checks that every file a diagram box names exists, and that every symbol listed after it is one the file exports.
 
 ## Review Criteria
 
-- **Devices:**
-  - Prose that describes what a device would show in one glance: a command without its output, a rule the reader must reconstruct from a paragraph, a break whose observable symptom is not stated.
-  - A device change with no gain (a one-line list turned into a name-and-description table).
-  - Device monotony where regrouping or merging the content would have read faster (table after table, bullet after bullet).
-  - Content carried twice (a paragraph re-explaining a diagram, a bullet restating an arrow, but not a diagram's alt text or one-sentence screen-reader equivalent).
-  - Bullets carrying a line of reasoning that should be prose.
-  - Wall-of-text prose anywhere a human skims: docs, reports, PR text (the `/pr-and-issue-discipline` skill owns the PR body's content).
-- **Shape:**
-  - A paragraph or list item carrying more than one idea, or a paragraph over three sentences.
-  - A heading naming the reader's level or situation instead of the content.
-  - Headings that do not outline the page when read in sequence, or headings on a page under about 500 words.
-  - A section whose key point sits after the setup.
-  - A list nested past one level, a flat run past about six bullets left ungrouped (a short one-line reference list under its own heading excepted), or a bullet past two sentences left whole where a split needs no third level.
-  - A page that reads well in only one view: a table row that scrolls sideways in the raw file, a bare `<n>` that the renderer ate as HTML.
-  - A page whose top layer (headings, figures, diagrams, captured blocks, the shape of tables, first sentences, emphasized text) does not carry the story on its own.
-- **Words:** a mechanism named by a coined metaphor instead of what it does, a term used before its one-line gloss, or a word the reader rejected left standing on another page.
 - **Facts:**
-  - A fact restated on a second page where a link to its owner would do, or a page restating a configuration file's keys and values rather than why a value is set or what follows from it.
-  - A fact on a page its reader does not open: code-visible detail on a decisions page, a README that is not the project's ideal picture.
-  - An assumption, a supplied claim, a risk, a recommendation, or an unverified reading presented as a confirmed fact.
-  - A shortened page that dropped a definition, a reason, a limitation, or a next step the reader needed.
+  - A page restating a configuration file's keys and values rather than why a value is set or what follows from it.
+  - A fact on a page its reader does not open: code-visible detail on a decisions page, a working rule on the README.
   - A page that quotes a script's `--help` output, or hand-copies the script's job, instead of calling the script and pointing at `--help`.
-- **Links and paths:**
-  - An internal link whose target or anchor does not resolve.
-  - A links, references, citations, navigation, or further-reading section on any page, an index included.
-  - A path, link, symbol, or check the page names that does not exist ([`scripts/dead-paths.mts`](scripts/dead-paths.mts) for paths and links, [`scripts/architecture/check-page.mts`](scripts/architecture/check-page.mts) for diagram boxes).
+- **Paths:** a path, link, symbol, or check the page names that does not exist ([`scripts/dead-paths.mts`](scripts/dead-paths.mts) for paths and links, [`scripts/architecture/check-page.mts`](scripts/architecture/check-page.mts) for diagram boxes).
 - **Prose inside artifacts:**
-  - Prose inside a code artifact, per this skill's "Prose inside artifacts" subsection, that breaks the page rules.
+  - Prose inside a code artifact, per this skill's "Prose inside artifacts" section, that breaks the `/writing-style` skill's page guidelines.
   - An action description that is not a literal block, or that gives an input or output more than one sentence.
   - `${{` inside an action or workflow description.
   - A CLI flag given a description its name already carries.
+- **README** ([`references/readme.md`](references/readme.md), What a review checks):
+  - A README that reads as a doc: paragraphs restating `--help`, flags, or file fields, prose where the section had something to draw, or a page well past about 80 lines with no reason for it.
+  - A layout section, a roadmap or design notes, contribution text, a docs folder for a simple project, an index-only README, an inlined schema, or a section the project's kind does not need.
+  - Commands shown as a table, connected files shown as a list, a table with no lead or with headers that do not say what the columns mean, or a figure's file away from its page.
+  - A command line that does not run as written, a feature the project no longer has, a version or license string behind its source, a hard count already stale, or a placeholder not named as one.
+  - A README that does not look like its kind, or that reads as "planned" rather than at v1.
 - **Architecture pages:**
   - An architecture page whose module map shows an edge the code does not draw.
   - A box naming a symbol its file does not export, or a concept diagram with no `Demonstrated by:` line.

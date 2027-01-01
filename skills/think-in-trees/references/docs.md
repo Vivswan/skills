@@ -112,4 +112,4 @@ Rules That Held in Every Run
 - **A list is a tree.** A flat run of bullets is a tree drawn without its branches.
   - Give each branch a parent bullet named for what its children share, one leaf per point.
   - A flat list is a fault only while its items have parents it does not show. A catalog of one-line leaves under one node is drawn as that node.
-- **The words on each page** follow the `/working-text` skill. This page owns only where a page sits and where a bullet on it sits.
+- **The words on each page** follow the `/writing-style` skill. This page owns only where a page sits and where a bullet on it sits.
