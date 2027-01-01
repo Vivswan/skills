@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,6 +22,10 @@ const SCRIPT = join(ROOT, "skills", "writing-style", "scripts", "two-views.mts")
 
 // A spawned run's first call installs and bundles, which passes bun's 5 s default under a loaded machine.
 const CLI_TIMEOUT = 120_000;
+
+// The command cases spawn the script, and the first spawn of a cold checkout installs and bundles, which
+// passes bun's 5 s default under a loaded machine: the file's default is what the cases give their CLI.
+setDefaultTimeout(CLI_TIMEOUT);
 
 // The command form every usage block prints under its fact.
 const SYNOPSIS = "two-views.mts [--out <dir>] [--show] <page.md>...";
@@ -480,7 +484,7 @@ describe("render", () => {
     expect(out.html).toContain('See MATHTOKEN0X and <span class="katex">x^2</span> and TV0D0X.');
   });
 
-  test("a heading carries its id, so an in-page link lands, and inline SVG elements are no placeholders", async () => {
+  test("a heading carries its id, so an in-page link lands; an SVG element is one inside <svg> alone, a bare <path> outside is a placeholder", async () => {
     const out = await render(
       '[Go](#steps)\n\n## Steps\n\n<svg width="10" height="10"><circle cx="5" cy="5" r="4"/></svg>\n',
       parse,
@@ -489,6 +493,56 @@ describe("render", () => {
     expect(out.html).toContain('<a href="#steps">Go</a>');
     expect(out.html).toContain('<h2 id="steps">Steps</h2>');
     expect(out.findings).toEqual([]);
+    expect(await findingsOf("Pass <path> and <text> to the command.\n")).toEqual([
+      { line: 1, kind: "eaten", fact: "a bare <path> is read as an HTML tag and dropped" },
+      { line: 1, kind: "eaten", fact: "a bare <text> is read as an HTML tag and dropped" },
+    ]);
+    // The HTML parser owns the drawing: a bare <svg> placeholder opens one, a code span or the next
+    // paragraph leaves it, and a placeholder after that is in the HTML namespace again; with nothing
+    // between to break out, the placeholder stays inside the drawing.
+    const names = (findings: { line: number; fact: string }[]) =>
+      findings.map((f) => [f.line, f.fact.split(" ")[2]]);
+    expect(
+      names(
+        await findingsOf(
+          "Run `convert` <svg> `--out` <file>.\n\nThen copy <source-file> to <dest>.\n",
+        ),
+      ),
+    ).toEqual([
+      [1, "<file>"],
+      [3, "<source-file>"],
+      [3, "<dest>"],
+    ]);
+    expect(
+      names(
+        await findingsOf("Run convert <svg> --out <file>.\n\nThen copy <source-file> to <dest>.\n"),
+      ),
+    ).toEqual([
+      [3, "<source-file>"],
+      [3, "<dest>"],
+    ]);
+    // SVG's desc and foreignObject are read as HTML inside a drawing and are no placeholders.
+    expect(
+      await findingsOf(
+        '<svg width="40" height="40"><desc>A status dot</desc><foreignObject><b>x</b></foreignObject><circle r="10"/></svg>\n',
+      ),
+    ).toEqual([]);
+    expect(await findingsOf("<svg><foreignObject><b>x</b></foreignObject></svg>\n")).toEqual([]);
+    // A placeholder that begins with a raw-text element's name opens no mask.
+    expect(
+      (await findingsOf("Run <script-name> on <dest>.\n\nThen <style-file> copies <file>.\n")).map(
+        (f) => [f.line, f.fact.split(" ")[2]],
+      ),
+    ).toEqual([
+      [1, "<script-name>"],
+      [1, "<dest>"],
+      [3, "<style-file>"],
+      [3, "<file>"],
+    ]);
+    // A heading's formula stays as typed and is still checked.
+    expect((await findingsOf("## Broken $\\bad$\n")).map((f) => [f.line, f.kind])).toEqual([
+      [1, "math"],
+    ]);
   });
 });
 
@@ -594,7 +648,10 @@ describe("two-views.mts", () => {
     const html = readFileSync(join(out, "a", "README.md.html"), "utf8");
     expect(html).toContain("<svg");
     expect(html).toContain('class="katex"');
-    expect(html).not.toContain("<math");
+    expect(html).toContain('<span class="katex-mathml"><math');
+    expect(html).toContain(
+      ".katex .katex-mathml{border:0;-webkit-clip-path:inset(50%);clip-path:inset(50%);",
+    );
     expect(html).toContain("<code>&lt;n&gt;</code>");
     expect(html).toContain(`src="${pathToFileURL(join(dir, "a")).href}/fig.svg"`);
     expect(html).toContain('href="#steps"');

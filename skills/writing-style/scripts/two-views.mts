@@ -236,7 +236,7 @@ function ensureBuilt(source: string): Promise<boolean> {
 if (import.meta.main && (await ensureBuilt(import.meta.path))) process.exit();
 // END self-build block
 
-// The HTML, SVG, and MathML elements, so <details>, <br>, or <circle> typed on purpose is no placeholder.
+// The HTML and MathML elements, with SVG's desc and foreignObject, which the HTML parser reads as HTML inside <svg>: typed on purpose, no placeholder. Any other SVG element counts inside <svg> alone, so a bare <path> outside is a placeholder.
 const HTML_ELEMENTS = new Set(
   (
     "a abbr acronym address area article aside audio b base bdi bdo big blockquote body br button canvas " +
@@ -246,25 +246,23 @@ const HTML_ELEMENTS = new Set(
     "noembed noframes noscript object ol optgroup option output p param picture pre progress q rb rp rt rtc " +
     "ruby s samp script search section select slot small source span strike strong style sub summary sup svg " +
     "table tbody td template textarea tfoot th thead time title tr track tt u ul var video wbr xmp " +
-    "animate animatemotion animatetransform circle clippath defs desc ellipse feblend fecolormatrix " +
-    "fecomponenttransfer fecomposite feconvolvematrix fediffuselighting fedisplacementmap fedistantlight " +
-    "fedropshadow feflood fefunca fefuncb fefuncg fefuncr fegaussianblur feimage femerge femergenode " +
-    "femorphology feoffset fepointlight fespecularlighting fespotlight fetile feturbulence filter " +
-    "foreignobject g image line lineargradient marker mask metadata mpath path pattern polygon polyline " +
-    "radialgradient rect set stop switch symbol text textpath tspan use view " +
+    "desc foreignobject " +
     "annotation annotation-xml maction menclose merror mfenced mfrac mi mmultiscripts mn mo mover mpadded " +
     "mphantom mprescripts mroot mrow ms mspace msqrt mstyle msub msubsup msup mtable mtd mtext mtr munder " +
     "munderover semantics"
   ).split(" "),
 );
 
+// The namespace the HTML parser gives an element inside <svg>, where an SVG element is one.
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+
 // An opening tag with its attributes, quoted values included, for the line a placeholder sits on.
 const OPENING_TAG =
   /<([A-Za-z][\w.-]*)(?:\s+[^\s"'<>=/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>`]+))?)*\s*\/?>/g;
 
-// What opens a span the HTML parser reads as text: a comment, or a raw-text element.
+// What opens a span the HTML parser reads as text: a comment, or a raw-text element; the name ends where a tag name does, so <script-name> opens nothing.
 const RAW_TEXT_OPENER =
-  /<!--|<(textarea|script|style|title|xmp|iframe|noscript|noembed|noframes)\b[^>]*>/i;
+  /<!--|<(textarea|script|style|title|xmp|iframe|noscript|noembed|noframes)(?=[\s/>])[^>]*>/i;
 
 // What closes a comment, as the HTML parser reads it: `-->`, or `--!>` with a parse error.
 const COMMENT_CLOSER = /--!?>/;
@@ -461,11 +459,12 @@ export function isFencedList(code: Pick<Code, "lang" | "value">): boolean {
   return lines.filter((line) => LIST_ITEM.test(line)).length >= 2;
 }
 
-/** The element names the HTML parser reads in a page's HTML that no element name matches, lowercased. */
+/** The element names the HTML parser reads in a page's HTML that no element name matches, lowercased; an element inside <svg> matches by its namespace. */
 async function unknownElements(html: string): Promise<Set<string>> {
   const names = new Set<string>();
   const rewriter = new HTMLRewriter().on("*", {
     element(element) {
+      if (element.namespaceURI === SVG_NAMESPACE) return;
       const name = element.tagName.toLowerCase();
       if (!HTML_ELEMENTS.has(name)) names.add(name);
     },
@@ -547,8 +546,9 @@ function isLabel(node: Nodes): boolean {
 export async function scan(page: string, parser: Parser): Promise<Scan> {
   const result: Scan = { findings: [], diagrams: [], maths: [] };
   // The elements the browser would see, read from the rendered page, so text inside a textarea or a
-  // script is no tag wherever the parser split the source; the html nodes are masked in page order,
-  // so a split-off node inside one is no tag either.
+  // script is no tag wherever the parser split the source, and an SVG element is one where the HTML
+  // parser put it inside <svg>; the html nodes are masked in page order, so a split-off node inside a
+  // textarea is no tag either.
   const unknown = await unknownElements(Bun.markdown.html(page));
   const mask = rawTextMasker();
   const tree = parser(page);
@@ -735,12 +735,13 @@ export async function render(
       browser.push({ start: math.start, end: math.end, text: math.typeset ? token : asTyped });
       terminal.push({ start: math.start, end: math.end, text: asTyped });
     }
-    if (!math.typeset) continue;
+    // A span kept as typed is checked all the same, so a formula KaTeX refuses in a heading is named.
     try {
-      replacements.set(token, renderers.tex(math.source, math.display));
+      const typeset = renderers.tex(math.source, math.display);
+      if (math.typeset) replacements.set(token, typeset);
     } catch (error) {
       findings.push({ line: math.line, kind: "math", fact: `math not typeset, ${oneLine(error)}` });
-      replacements.set(token, escapeHtml(typed));
+      if (math.typeset) replacements.set(token, escapeHtml(typed));
     }
   }
   // One pass over the HTML: a block token takes its paragraph with it, an inline one keeps the paragraph.
@@ -786,7 +787,9 @@ export function document(title: string, html: string): string {
     `<link rel="stylesheet" href="${KATEX_CSS}">`,
     "<style>body{max-width:60em;margin:2em auto;padding:0 1em;font-family:system-ui,sans-serif;line-height:1.5}",
     "pre{overflow:auto;padding:.75em;background:#f6f8fa}table{border-collapse:collapse}",
-    "td,th{border:1px solid #d0d7de;padding:.25em .6em}svg{max-width:100%}</style>",
+    "td,th{border:1px solid #d0d7de;padding:.25em .6em}svg{max-width:100%}",
+    // KaTeX 0.19.8's own rule for its MathML, as katex.min.css ships it: out of sight, in the accessibility tree, with or without the stylesheet.
+    ".katex .katex-mathml{border:0;-webkit-clip-path:inset(50%);clip-path:inset(50%);height:1px;overflow:hidden;padding:0;position:absolute;width:1px}</style>",
     "</head><body>",
     html,
     "</body></html>",
@@ -800,12 +803,13 @@ async function loadRenderers(): Promise<Renderers> {
   return {
     svg: (source) => mermaid.renderMermaidSVGAsync(source),
     ascii: (source) => mermaid.renderMermaidASCII(source),
-    // HTML output alone, so an unstyled page shows each formula once; KaTeX's strict-mode notes
-    // would go to the console outside the command's own lines.
+    // HTML for the eye and MathML for the accessibility tree, which the page's own style keeps out of
+    // sight as KaTeX's stylesheet does; KaTeX's strict-mode notes would go to the console outside the
+    // command's own lines.
     tex: (source, display) =>
       katex.renderToString(source, {
         displayMode: display,
-        output: "html",
+        output: "htmlAndMathml",
         throwOnError: true,
         strict: "ignore",
       }),
