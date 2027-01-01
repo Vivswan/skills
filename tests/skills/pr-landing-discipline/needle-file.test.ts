@@ -304,7 +304,7 @@ describe("needle-file.mts", () => {
     expect(readdirSync(dirname(c.out))).toEqual(["needles.jsonl"]);
   });
 
-  test("the output path: refused inside any git repository, the one the command runs in or another, as a symbolic link, and as the extras file; usage with neither --out nor NEEDLE_FILE; NEEDLE_FILE as the default, --out over it; never echoed on success", () => {
+  test("the output path: refused inside any git repository, as a link, and as the extras file; NEEDLE_FILE as the default, --out over it, neither is usage; never echoed on success", () => {
     const c = setUp();
     const repo = repoWithLocalEmail(c);
     const inside = run(c, ["--out", "needles.jsonl"], repo);
