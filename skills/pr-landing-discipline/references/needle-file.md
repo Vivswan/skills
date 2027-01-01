@@ -6,17 +6,17 @@ Companion to [The PII grep before READY](../SKILL.md#the-pii-grep-before-ready) 
 
 `scripts/needle-file.mts` writes the file from the machine's own sources, at session start and again on demand, so a user who installs the skill gets their own list with no editing, and no identifier is ever typed into a file. Each source, with the kind its values take:
 
-| Source                                                                      | Read from                                                                           | Kind            |
-| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | --------------- |
-| git's identity, across the system, global, included, and repository configs | `git config --get-all user.name` and `user.email`                                   | `name`, `email` |
-| the home directory                                                          | `$HOME`                                                                             | `path`          |
-| the host name                                                               | `uname -n`                                                                          | `host`          |
-| the GitHub login, when gh is authenticated                                  | `gh api user --jq .login`                                                           | `handle`        |
-| the Hugging Face login, when its CLI is logged in                           | `hf auth whoami`, else `huggingface-cli whoami`                                     | `handle`        |
-| the phrases a real-data fixture or an attribution trailer carries           | the skill itself: `measured from`, `real logs`, `Co-Authored-By:`, `Generated with` | `provenance`    |
-| what the machine cannot know                                                | `--extras <file>`, below                                                            | any kind        |
+| Source                                                                                                                         | Read from                                                                               | Kind            |
+| ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- | --------------- |
+| git's identity, across the system, global, included, and repository configs, and the author and committer the environment sets | `git config --get-all user.name` and `user.email`, `GIT_AUTHOR_*` and `GIT_COMMITTER_*` | `name`, `email` |
+| the home directory, unless it is the filesystem root                                                                           | `$HOME`                                                                                 | `path`          |
+| the host name, and the first label of a dotted one, as a prompt shows it                                                       | `uname -n`                                                                              | `host`          |
+| the GitHub login, when gh is authenticated                                                                                     | `gh api user --jq .login`                                                               | `handle`        |
+| the Hugging Face login, when its CLI is logged in                                                                              | `hf auth whoami`, else `huggingface-cli whoami`                                         | `handle`        |
+| the phrases a real-data fixture or an attribution trailer carries                                                              | the skill itself: `measured from`, `real logs`, `Co-Authored-By:`, `Generated with`     | `provenance`    |
+| what the machine cannot know                                                                                                   | `--extras <file>`, below                                                                | any kind        |
 
-The command prints one line per source with its counts by kind, never a value, then the count, the path, and the file's sha256:
+The command prints one line per source with its counts by kind, never a value, then the count and the file's sha256. The path is not echoed, since it may sit under the home path the file holds:
 
 ```text
 git          1 name, 2 emails
@@ -25,13 +25,13 @@ github       1 handle
 huggingface  none, hf is not logged in
 skill        4 phrases
 extras       none, no --extras given
-ok: 10 needles written to /tmp/needles.jsonl
+ok: 10 needles written
   sha256 <64 hex digits>
 ```
 
-- **The path:** `--out <file>`, or `NEEDLE_FILE` when the flag is not given. The command refuses a path inside the repository it runs from, makes the directory, and writes the file whole by a rename, readable by its owner alone.
+- **The path:** `--out <file>`, or `NEEDLE_FILE` when the flag is not given. The command refuses a path inside any git repository (the one it runs in or another, a home directory under version control included), a symbolic link, and the extras file, then makes the directory and writes the file whole by a rename, readable by its owner alone.
 - **The same bytes on every run:** the entries are sorted by kind then value, so a rebuild prints the same sha256 until a source moves, and a new login or an extras line is one run away.
-- **An absence is none, a failed read is a stop:** gh with nobody logged in, or the Hugging Face CLI saying so, is `none` on the step line; gh or the CLI failing any other way, or git refusing the repository, ends the run with nothing written, so a rebuild never drops a handle it could not read.
+- **An absence is none, a failed read is a stop:** gh with nobody logged in, or the Hugging Face CLI saying so, is `none` on the step line; gh or the CLI failing any other way, git refusing the repository, or a source printing bytes that are not UTF-8, ends the run with nothing written and the previous file in place, so a rebuild never drops a handle it could not read. Read the exit before the next grep, which would otherwise read the previous needles.
 - **A name stays whole, and the login name stays out:** `user.name` is one `name` entry, never split into first and last, and `id -un` is no source, since a surname or a shared machine's login (`ubuntu`, `runner`) that is an ordinary word would hit prose. The home path carries the login.
 
 ## One entry per line

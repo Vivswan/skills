@@ -45,7 +45,7 @@ bun "<skill-dir>/scripts/pii-grep.mts" --pr 42 --repo example-org/example \
   --fixture tests/fixtures/profile.json
 ```
 
-`--help` on either command lists its flags and exits. What the file holds, how each kind is matched, and the extras file are on the [needle-file page](references/needle-file.md). What each grep form reads, how a hit counts its line, what the closing block says, and every stop are on the [pii-grep page](references/pii-grep.md).
+A rebuild that stops leaves the previous file in place, so its exit is read before the next grep. `--help` on either command lists its flags and exits. What the file holds, how each kind is matched, and the extras file are on the [needle-file page](references/needle-file.md). What each grep form reads, how a hit counts its line, what the closing block says, and every stop are on the [pii-grep page](references/pii-grep.md).
 
 The `--pr` form needs gh 2.97 or later: its raw reads ask gh for escape sequences, a flag older versions lack.
 

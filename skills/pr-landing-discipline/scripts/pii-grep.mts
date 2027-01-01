@@ -283,10 +283,15 @@ interface Needle extends NeedleEntry {
   readonly alone: RegExp;
 }
 
-/** The needles a source is read against, as batched patterns and one by one. */
-interface Matcher {
+/** A batch of needles under one pattern: the pattern says whether any is met, and only then are the batch's needles tested one by one. */
+interface Batch {
+  readonly pattern: RegExp;
   readonly needles: readonly Needle[];
-  readonly patterns: readonly RegExp[];
+}
+
+/** The needles a source is read against, in batches. */
+interface Matcher {
+  readonly batches: readonly Batch[];
 }
 
 /** The two matchers a run holds: every needle, and the same less the provenance phrases, for the sources those are never read in. */
@@ -1314,27 +1319,31 @@ function alternative(entry: NeedleEntry): string {
   return `${before}${escaped}${after}`;
 }
 
-/** The needles as escaped alternations under the Unicode case-insensitive flags (a lowercased line and needle would fold a final sigma apart), each pattern bounded in size, a needle past the bound by itself a usage error. */
-function patternsOf(needles: readonly NeedleEntry[], flags: string): RegExp[] {
-  const patterns: RegExp[] = [];
-  let batch: string[] = [];
+/** The needles as batches of escaped alternations under the Unicode case-insensitive flags (a lowercased line and needle would fold a final sigma apart), each pattern bounded in size, a needle past the bound by itself a usage error. */
+function batchesOf(entries: readonly NeedleEntry[], flags: string): Batch[] {
+  const groups: { escaped: string; entry: NeedleEntry }[][] = [];
+  let batch: { escaped: string; entry: NeedleEntry }[] = [];
   let size = 0;
-  for (const needle of needles) {
-    const escaped = alternative(needle);
+  for (const entry of entries) {
+    const escaped = alternative(entry);
     if (escaped.length > PATTERN_CHARS)
       usage(
         `a needle of ${escaped.length} characters escaped is past the pattern cap of ${PATTERN_CHARS}`,
       );
     if (batch.length > 0 && size + escaped.length > PATTERN_CHARS) {
-      patterns.push(new RegExp(batch.join("|"), flags));
+      groups.push(batch);
       batch = [];
       size = 0;
     }
-    batch.push(escaped);
+    batch.push({ escaped, entry });
     size += escaped.length + 1;
   }
-  if (batch.length > 0) patterns.push(new RegExp(batch.join("|"), flags));
-  return patterns;
+  if (batch.length > 0) groups.push(batch);
+  // The cap above is checked for every needle before any pattern is built, so a needle too large for the engine is that usage error and never the engine's.
+  return groups.map((group) => ({
+    pattern: new RegExp(group.map((item) => item.escaped).join("|"), flags),
+    needles: group.map((item) => ({ ...item.entry, alone: new RegExp(item.escaped, flags) })),
+  }));
 }
 
 /** The text some bytes make read as UTF-16 one way round from one alignment, replacement characters for what is not UTF-16. */
@@ -1368,8 +1377,8 @@ function wholeHits(source: Source, whole: Whole, matcher: Matcher): Hit[] {
     for (const label of UTF16) {
       if (whole.bytes.length <= align) continue;
       const text = asUtf16(whole.bytes, label, align);
-      if (matcher.patterns.some((pattern) => pattern.test(text)))
-        meet(text, UTF16_FORM[label], matcher.needles, met);
+      for (const batch of matcher.batches)
+        if (batch.pattern.test(text)) meet(text, UTF16_FORM[label], batch.needles, met);
     }
   }
   return [...met].map(([needle, form]) => ({
@@ -1394,26 +1403,15 @@ function requireText(sources: readonly Source[]): void {
 
 /** Every needle with its own pattern, once, and the two matchers over them: every needle for content, the same less the provenance phrases for the PR-side text. */
 function matchersOf(entries: readonly NeedleEntry[]): Matchers {
-  // The batched patterns go first: their cap check is the usage error a needle too large for the engine gets.
-  const plainPatterns = patternsOf(
+  const plain = batchesOf(
     entries.filter((entry) => entry.kind !== "provenance"),
     "iu",
   );
-  const provenancePatterns = patternsOf(
+  const provenance = batchesOf(
     entries.filter((entry) => entry.kind === "provenance"),
     "iu",
   );
-  const needles = entries.map((entry) => ({
-    ...entry,
-    alone: new RegExp(alternative(entry), "iu"),
-  }));
-  return {
-    all: { needles, patterns: [...plainPatterns, ...provenancePatterns] },
-    plain: {
-      needles: needles.filter((needle) => needle.kind !== "provenance"),
-      patterns: plainPatterns,
-    },
-  };
+  return { all: { batches: [...plain, ...provenance] }, plain: { batches: plain } };
 }
 
 /**
@@ -1429,9 +1427,10 @@ function scan(sources: readonly Source[], entries: readonly NeedleEntry[]): Hit[
   for (const source of sources) {
     const matcher = source.content ? matchers.all : matchers.plain;
     for (const line of source.lines) {
-      if (!matcher.patterns.some((pattern) => pattern.test(line.text))) continue;
-      const met = matcher.needles.filter((needle) => needle.alone.test(line.text));
-      hits.push({ where: source.where, ...line, met, form: "UTF-8" });
+      const met = matcher.batches
+        .filter((batch) => batch.pattern.test(line.text))
+        .flatMap((batch) => batch.needles.filter((needle) => needle.alone.test(line.text)));
+      if (met.length > 0) hits.push({ where: source.where, ...line, met, form: "UTF-8" });
     }
     for (const whole of source.wholes) hits.push(...wholeHits(source, whole, matcher));
   }

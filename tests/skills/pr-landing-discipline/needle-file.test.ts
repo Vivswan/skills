@@ -166,6 +166,7 @@ describe("needle-file.mts", () => {
       entryOf("handle", "ada-hf"),
       entryOf("handle", "carol-example"),
       entryOf("path", c.home),
+      entryOf("host", "ada-host"),
       entryOf("host", "ada-host.example"),
       entryOf("host", "carol-box"),
       ...PHRASES.map((phrase) => entryOf("provenance", phrase)),
@@ -175,12 +176,12 @@ describe("needle-file.mts", () => {
     expect(first.stdout).toBe(
       [
         "git          1 name, 2 emails",
-        "machine      1 path, 1 host",
+        "machine      1 path, 2 hosts",
         "github       1 handle",
         "huggingface  1 handle",
         "skill        4 phrases",
         "extras       1 handle, 1 host",
-        `ok: 13 needles written to ${c.out}`,
+        "ok: 14 needles written",
         `  sha256 ${sha256(expected)}`,
         "",
       ].join("\n"),
@@ -194,6 +195,7 @@ describe("needle-file.mts", () => {
       "carol-example",
       c.home,
       "ada-host.example",
+      "ada-host",
       "carol-box",
       ...PHRASES,
     ])
@@ -302,15 +304,22 @@ describe("needle-file.mts", () => {
     expect(readdirSync(dirname(c.out))).toEqual(["needles.jsonl"]);
   });
 
-  test("the output path: refused inside any checkout of the repository, as a symbolic link, and as the extras file; usage with neither --out nor NEEDLE_FILE; NEEDLE_FILE as the default, --out over it", () => {
+  test("the output path: refused inside any git repository, the one the command runs in or another, as a symbolic link, and as the extras file; usage with neither --out nor NEEDLE_FILE; NEEDLE_FILE as the default, --out over it; never echoed on success", () => {
     const c = setUp();
     const repo = repoWithLocalEmail(c);
     const inside = run(c, ["--out", "needles.jsonl"], repo);
     expect([inside.code, inside.stdout]).toEqual([EXIT_USAGE, ""]);
     expect(inside.stderr).toStartWith(
-      `usage: --out ${join(repo, "needles.jsonl")} is inside the repository this command runs in\n`,
+      `usage: --out ${join(repo, "needles.jsonl")} is inside a git repository\n`,
     );
     expect(existsSync(join(repo, "needles.jsonl"))).toBe(false);
+
+    const fromElsewhere = run(c, ["--out", join(repo, "made", "needles.jsonl")]);
+    expect([fromElsewhere.code, fromElsewhere.stdout]).toEqual([EXIT_USAGE, ""]);
+    expect(fromElsewhere.stderr).toStartWith(
+      `usage: --out ${join(repo, "made", "needles.jsonl")} is inside a git repository\n`,
+    );
+    expect(existsSync(join(repo, "made"))).toBe(false);
 
     const below = run(c, ["--out", "made/here/needles.jsonl"], repo);
     expect(below.code).toBe(EXIT_USAGE);
@@ -339,7 +348,7 @@ describe("needle-file.mts", () => {
     const intoMain = run(c, ["--out", join(repo, "needles.jsonl")], sibling);
     expect([intoMain.code, intoMain.stdout]).toEqual([EXIT_USAGE, ""]);
     expect(intoMain.stderr).toStartWith(
-      `usage: --out ${join(repo, "needles.jsonl")} is inside the repository this command runs in\n`,
+      `usage: --out ${join(repo, "needles.jsonl")} is inside a git repository\n`,
     );
     const intoSibling = run(c, ["--out", join(sibling, "needles.jsonl")], repo);
     expect(intoSibling.code).toBe(EXIT_USAGE);
@@ -356,7 +365,7 @@ describe("needle-file.mts", () => {
     const odd = run(c, ["--out", "a\nb.jsonl"], repo);
     expect(odd.code).toBe(EXIT_USAGE);
     expect(odd.stderr.split("\n")[0]).toBe(
-      `usage: --out "${join(repo, "a")}\\nb.jsonl" is inside the repository this command runs in`,
+      `usage: --out "${join(repo, "a")}\\nb.jsonl" is inside a git repository`,
     );
 
     const neither = run(c, []);
@@ -365,19 +374,52 @@ describe("needle-file.mts", () => {
 
     const pointed = run(c, [], c.dir, { NEEDLE_FILE: c.out });
     expect(pointed.code).toBe(EXIT_OK);
-    expect(pointed.stdout).toContain(`ok: 11 needles written to ${c.out}\n`);
+    expect(pointed.stdout).toContain("ok: 12 needles written\n");
+    expect(pointed.stdout).not.toContain(c.out);
 
     const other = join(c.dir, "other", "needles.jsonl");
     const flagged = run(c, ["--out", other], c.dir, { NEEDLE_FILE: c.out });
     expect(flagged.code).toBe(EXIT_OK);
-    expect(flagged.stdout).toContain(`ok: 11 needles written to ${other}\n`);
+    expect(flagged.stdout).toContain("ok: 12 needles written\n");
+  });
+
+  test("the identities the environment sets join git's, the filesystem root is no home path, and a source printing bytes that are not UTF-8 stops the run", () => {
+    const c = setUp();
+    const withEnv = run(c, ["--out", c.out], c.dir, {
+      GIT_AUTHOR_EMAIL: "ada@ci.example",
+      GIT_COMMITTER_NAME: "Ada Committer",
+    });
+    expect(withEnv.code).toBe(EXIT_OK);
+    expect(withEnv.stdout).toContain("git          2 names, 3 emails\n");
+    const written = readFileSync(c.out, "utf8");
+    expect(written).toContain(`${entryLine(entryOf("email", "ada@ci.example"))}\n`);
+    expect(written).toContain(`${entryLine(entryOf("name", "Ada Committer"))}\n`);
+
+    const rootHome = run(c, ["--out", c.out], c.dir, { HOME: "/" });
+    expect(rootHome.code).toBe(EXIT_OK);
+    expect(rootHome.stdout).toContain("machine      2 hosts\n");
+    expect(readFileSync(c.out, "utf8")).not.toContain('"kind":"path"');
+
+    const latin1 = setUp();
+    writeFileSync(
+      join(latin1.dir, "gitconfig"),
+      Buffer.concat([
+        Buffer.from("[user]\n\tname = Zo"),
+        Buffer.from([0xeb]),
+        Buffer.from(" Example\n\temail = zoe@example.net\n"),
+      ]),
+    );
+    const bytes = run(latin1, ["--out", latin1.out]);
+    expect([bytes.code, bytes.stdout]).toEqual([3, ""]);
+    expect(bytes.stderr).toStartWith("broken: git printed bytes that are not UTF-8\n");
+    expect(existsSync(latin1.out)).toBe(false);
   });
 
   test("a derived value holding a line break is left out with a notice and out of its step line, so the file stays one pii-grep.mts reads", () => {
     const c = setUp();
     const result = run(c, ["--out", c.out], c.dir, { HOME: join(c.dir, "home", "two\nlines") });
     expect(result.code).toBe(EXIT_OK);
-    expect(result.stdout).toContain("machine      1 host\n");
+    expect(result.stdout).toContain("machine      2 hosts\n");
     expect(result.stderr).toBe(
       "warning: 1 value holding a line break left out, none can match a line\n",
     );

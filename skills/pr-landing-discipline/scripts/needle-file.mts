@@ -5,7 +5,7 @@
 
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { readFlags, type Values } from "./flags.mts";
 import {
   compareEntries,
@@ -17,7 +17,7 @@ import {
   type NeedleEntry,
   parseEntries,
 } from "./needle-entries.mts";
-import { GIT_ENV_CLEARED, quoted, readInput, shown } from "./util.mts";
+import { GIT_ENV_CLEARED, quoted, readInput, shown, UTF8 } from "./util.mts";
 
 /** Written. */
 const EXIT_OK = 0;
@@ -169,9 +169,24 @@ function run(argv: readonly string[], overlay: Record<string, string> = {}): Run
   return {
     missing: false,
     status: result.exitCode,
-    stdout: result.stdout?.toString() ?? "",
-    stderr: result.stderr?.toString() ?? "",
+    stdout: spoken(result.stdout, argv),
+    stderr: spoken(result.stderr, argv),
   };
+}
+
+/** A child's output as UTF-8 text. Bytes no UTF-8 holds are a stop, never an identity respelled with a replacement character into a needle that matches nothing. */
+function spoken(bytes: Uint8Array | undefined, argv: readonly string[]): string {
+  if (bytes === undefined) return "";
+  try {
+    return UTF8.decode(bytes);
+  } catch {
+    broken(`${argv[0]} printed bytes that are not UTF-8`, [argv.join(" ")]);
+  }
+}
+
+/** The values of environment variables that are set and not empty. */
+function envValues(...keys: readonly string[]): string[] {
+  return keys.map((key) => process.env[key] ?? "").filter((value) => value !== "");
 }
 
 /** The first line a command printed when it is a handle, else null. */
@@ -196,13 +211,18 @@ function gitValues(key: string): string[] {
   return [...new Set(linesOf(result.stdout))];
 }
 
+/** git's identity: every configured user.name and user.email, and the author and committer identities the environment sets, which git uses ahead of the config. */
 function gitSource(): Gathered {
-  const entries = [
-    ...gitValues("user.name").map((value) => entryOf("name", value)),
-    ...gitValues("user.email").map((value) => entryOf("email", value)),
+  const names = [...gitValues("user.name"), ...envValues("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME")];
+  const emails = [
+    ...gitValues("user.email"),
+    ...envValues("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"),
   ];
-  if (entries.length === 0)
-    return { label: "git", entries, none: "no user.name and no user.email set" };
+  const entries = [
+    ...names.map((value) => entryOf("name", value)),
+    ...emails.map((value) => entryOf("email", value)),
+  ];
+  if (entries.length === 0) return { label: "git", entries, none: "no identity set" };
   return { label: "git", entries };
 }
 
@@ -210,12 +230,18 @@ function gitSource(): Gathered {
 function machineSource(): Gathered {
   const entries: NeedleEntry[] = [];
   const home = process.env.HOME ?? "";
-  if (home !== "") entries.push(entryOf("path", home));
+  // The filesystem root is no home: as a needle it would meet every path.
+  if (home !== "" && home !== "/") entries.push(entryOf("path", home));
   const argv = ["uname", "-n"];
   const result = run(argv);
   if (result.missing || result.status !== 0) broken(`${argv.join(" ")} did not answer`);
   const [host] = linesOf(result.stdout);
-  if (host !== undefined) entries.push(entryOf("host", host));
+  if (host !== undefined) {
+    entries.push(entryOf("host", host));
+    // A shell prompt shows the first label of a dotted name, so that label is a host of its own.
+    const [label] = host.split(".");
+    if (label !== undefined && label !== "" && label !== host) entries.push(entryOf("host", label));
+  }
   return { label: "machine", entries };
 }
 
@@ -317,20 +343,13 @@ function gathered(sources: readonly Gathered[]): NeedleEntry[] {
  * outside one, git's words read in C. A repository git refuses to read (dubious ownership) is a
  * stop, since the guard below cannot be judged and the identity read would be short.
  */
-function repositoryRoots(): string[] {
-  const argv = ["git", "rev-parse", "--show-toplevel"];
+/** Whether the directory `dir`, which exists, sits in a git repository, wherever the command runs. One git refuses to read (dubious ownership) is a stop. */
+function insideRepository(dir: string, what: string): boolean {
+  const argv = ["git", "-C", dir, "rev-parse", "--show-toplevel"];
   const result = gitRun(argv, { LC_ALL: "C" });
-  if (result.status !== 0 && /not a git repository/.test(result.stderr)) return [];
-  if (result.status !== 0) unanswered(argv, result.status, "the repository");
-
-  const listing = ["git", "worktree", "list", "--porcelain", "-z"];
-  const listed = gitRun(listing, { LC_ALL: "C" });
-  if (listed.status !== 0) unanswered(listing, listed.status, "the repository's checkouts");
-  const roots = listed.stdout
-    .split("\0")
-    .filter((line) => line.startsWith("worktree "))
-    .map((line) => line.slice("worktree ".length));
-  return [result.stdout.replace(/\n$/, ""), ...roots];
+  if (result.status === 0) return true;
+  if (/not a git repository/.test(result.stderr)) return false;
+  unanswered(argv, result.status, what);
 }
 
 /** The real path of `path`, or null when nothing is there; a path that cannot be read is a stop. */
@@ -344,19 +363,19 @@ function realpathOrNull(path: string): string | null {
   }
 }
 
-/** The real path of `path` through its nearest ancestor that exists, so a link into the repository is seen before anything is made. */
-function realPathOf(path: string): string {
-  const missing: string[] = [];
+/** The nearest ancestor of `path` that exists, by its real path, and the segments below it, so a link into a repository is seen before anything is made. */
+function existingAncestor(path: string): { anchor: string; below: string[] } {
+  const below: string[] = [];
   let present = path;
-  let real = realpathOrNull(present);
-  while (real === null) {
+  let anchor = realpathOrNull(present);
+  while (anchor === null) {
     const parent = dirname(present);
     if (parent === present) broken(`${quoted(path)} could not be resolved`);
-    missing.unshift(basename(present));
+    below.unshift(basename(present));
     present = parent;
-    real = realpathOrNull(present);
+    anchor = realpathOrNull(present);
   }
-  return join(real, ...missing);
+  return { anchor, below };
 }
 
 /** Whether a symbolic link sits at `path`, dangling or not; a path that cannot be read is a stop. */
@@ -370,25 +389,21 @@ function isLink(path: string): boolean {
   }
 }
 
-/** Whether `path` sits under `root`. The three-way test is deliberate, since a bare startsWith("..") would pass `/repo/..needles.jsonl`. */
-function under(path: string, root: string): boolean {
-  const rel = relative(root, path);
-  return !(rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel));
-}
-
 /**
  * The output path with its directory resolved, refused as a symbolic link (the file is named by
- * its own path, never through another), refused inside any checkout of the repository the command
- * runs in, and refused as the extras file, before the directory is made: the file holds what no
- * commit may carry, and a refused run leaves nothing behind.
+ * its own path, never through another), refused as the extras file, and refused inside any git
+ * repository, the one the command runs in or another, before the directory is made: the file
+ * holds what no commit may carry, and a refused run leaves nothing behind. The path itself is
+ * never printed on success, since it may sit under the home path the file holds.
  */
 function outsideRepository(out: string, extras: string | null): string {
-  const real = join(realPathOf(dirname(out)), basename(out));
+  const { anchor, below } = existingAncestor(dirname(out));
+  const real = join(anchor, ...below, basename(out));
   if (isLink(real)) usage(`--out ${quoted(out)} is a symbolic link, so name the file itself`);
   if (extras !== null && realpathOrNull(extras) === real)
     usage(`--out ${quoted(out)} is the --extras file, which the write would replace`);
-  if (repositoryRoots().some((root) => under(real, root)))
-    usage(`--out ${quoted(out)} is inside the repository this command runs in`);
+  if (insideRepository(anchor, "the repository around --out"))
+    usage(`--out ${quoted(out)} is inside a git repository`);
   try {
     mkdirSync(dirname(real), { recursive: true, mode: 0o700 });
   } catch (error) {
@@ -421,8 +436,17 @@ function parseOptions(argv: readonly string[]): Options {
   return { out: resolve(out), extras: flags.extras ?? null };
 }
 
+/** The repository the command runs in is read once before anything else: one git refuses to read (dubious ownership) would leave the identity read short, so it is a stop. */
+function requireReadableRepository(): void {
+  const argv = ["git", "rev-parse", "--show-toplevel"];
+  const result = gitRun(argv, { LC_ALL: "C" });
+  if (result.status === 0 || /not a git repository/.test(result.stderr)) return;
+  unanswered(argv, result.status, "the repository");
+}
+
 function main(argv: readonly string[]): number {
   const options = parseOptions(argv);
+  requireReadableRepository();
   const out = outsideRepository(options.out, options.extras);
   const sources = sound([
     gitSource(),
@@ -438,11 +462,7 @@ function main(argv: readonly string[]): number {
 
   for (const source of sources) console.log(stepLine(source));
   const sha256 = createHash("sha256").update(text).digest("hex");
-  console.log(
-    closing("ok", `${plural(entries.length, "needle")} written to ${quoted(out)}`, [
-      `sha256 ${sha256}`,
-    ]),
-  );
+  console.log(closing("ok", `${plural(entries.length, "needle")} written`, [`sha256 ${sha256}`]));
   return EXIT_OK;
 }
 
