@@ -72,7 +72,7 @@ const SCOPE_OPEN = `(?:${TOKEN_START}(?:${ANSI_CODE})?\\/?|(?-i:node_modules\\/)
 /** What follows a handle when it is an npm scope: a slash and a package name's first character, the ASCII set npm allows and no case-folded look-alike. */
 const SCOPE_TAIL = "\\/(?-i:[A-Za-z0-9._~-])";
 
-/** What follows a scope's package in a registry's tarball path, `@<handle>/<package>/-/<file>`: the one `/-/` npm puts there, wherever the URL's host put the `@`. */
+/** What follows a scope's package in a registry's tarball path, `@<handle>/<package>/-/<file>`: the one `/-/` npm puts there; it exempts an `@` after a URL path's slash only, never a `user@host` authority's. */
 const REGISTRY_TAIL = "\\/[^/\\s]+\\/-\\/";
 
 /** The needle file as a run read it: how many needles it took, the kinds it read, and the file's digest. */
@@ -196,8 +196,8 @@ export function readNeedleFile(
  * An entry as a pattern alternative: its value in NFC, as every text is read, escaped, and for an
  * identifier kind bounded at each Latin edge past any combining mark, so a login is never met
  * inside a longer word and a name meets both its spellings. A handle met as an npm scope,
- * `@<handle>/<package>` where a scope opens, or in a registry's tarball path, is a product's
- * coordinate and no hit; after any other `@`, or bare, it is one.
+ * `@<handle>/<package>` where a scope opens, or after a URL path's slash in a registry's tarball
+ * path, is a product's coordinate and no hit; after any other `@`, or bare, it is one.
  */
 function alternative(entry: NeedleEntry): string {
   const value = entry.value.normalize("NFC");
@@ -208,8 +208,15 @@ function alternative(entry: NeedleEntry): string {
   const last = chars.findLast((char) => !MARK.test(char)) ?? "";
   const before = LATIN_WORD.test(first) ? BEFORE : "";
   const after = LATIN_WORD.test(last) ? AFTER : "";
-  if (entry.kind === "handle")
-    return `(?:(?<!@)${before}${escaped}${after}|(?<=@)${escaped}${after}(?!${SCOPE_TAIL})|(?<=@)(?<!${SCOPE_OPEN}@)${escaped}${after}(?=${SCOPE_TAIL})(?!${REGISTRY_TAIL}))`;
+  if (entry.kind === "handle") {
+    const arms = [
+      `(?<!@)${before}${escaped}${after}`,
+      `(?<=@)${escaped}${after}(?!${SCOPE_TAIL})`,
+      `(?<=@)(?<!\\/@)(?<!${SCOPE_OPEN}@)${escaped}${after}(?=${SCOPE_TAIL})`,
+      `(?<=\\/@)(?<!${SCOPE_OPEN}@)${escaped}${after}(?=${SCOPE_TAIL})(?!${REGISTRY_TAIL})`,
+    ];
+    return `(?:${arms.join("|")})`;
+  }
   return `${before}${escaped}${after}`;
 }
 

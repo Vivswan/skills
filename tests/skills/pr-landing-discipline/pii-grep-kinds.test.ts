@@ -144,6 +144,7 @@ describe("the reading by kind", () => {
       ["handle", "jdoe", "  /@jdoe/verbatim@1.2.3:", false],
       ["handle", "jdoe", "installed \x1b[32m@jdoe/verbatim\x1b[0m", false],
       ["handle", "jdoe", "https://www.youtube.com/@jdoe/videos", true],
+      ["handle", "jdoe", "git clone ssh://git@jdoe/repo/-/archive/main/repo-main.tar.gz", true],
       ["handle", "jdoe", "x\x1b[32m@jdoe/verbatim", true],
       ["handle", "jdoe", "@jdoe/\u017f", true],
       ["path", "/home/ada", "cd /home/ada/src", true],
