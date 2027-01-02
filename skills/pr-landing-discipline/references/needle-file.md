@@ -6,15 +6,15 @@ Companion to [The PII grep before READY](../SKILL.md#the-pii-grep-before-ready) 
 
 `scripts/needle-file.mts` writes the file from the machine's own sources, at session start and again on demand, so a user who installs the skill gets their own list with no editing, and no identifier is ever typed into a file. Each step, named as the command prints it, with the kind its values take:
 
-| Step          | Kind            | Read from                                                     |
-| ------------- | --------------- | ------------------------------------------------------------- |
-| `git`         | `name`, `email` | `git config --get-all`, the identity keys and the environment |
-| `machine`     | `path`          | `$HOME`, a trailing slash dropped, unless it is `/`           |
-| `machine`     | `host`          | `uname -n`, and the first label of a dotted one               |
-| `github`      | `handle`        | `gh api user --jq .login`                                     |
-| `huggingface` | `handle`        | `hf auth whoami`, else `huggingface-cli whoami`               |
-| `skill`       | `provenance`    | the four phrases below                                        |
-| `extras`      | any kind        | `--extras <file>`, below                                      |
+| Step          | Kind            | Read from                                                        |
+| ------------- | --------------- | ---------------------------------------------------------------- |
+| `git`         | `name`, `email` | `git config --get-all`, the identity keys and the environment    |
+| `machine`     | `path`          | `$HOME`, a trailing slash dropped, unless it is `/`              |
+| `machine`     | `host`          | `uname -n` when dotted, and its first label or plain name, below |
+| `github`      | `handle`        | `gh api user --jq .login`                                        |
+| `huggingface` | `handle`        | `hf auth whoami`, else `huggingface-cli whoami`                  |
+| `skill`       | `provenance`    | the four phrases below                                           |
+| `extras`      | any kind        | `--extras <file>`, below                                         |
 
 The `git` step reads every config git reads, system, global, included, and repository, for the `user`, `author`, and `committer` names and emails, and the identities the environment sets, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, and `EMAIL`. The `skill` step's phrases are the ones a real-data fixture or an attribution trailer carries: `measured from`, `real logs`, `Co-Authored-By:`, `Generated with`.
 
@@ -34,6 +34,7 @@ ok: 10 needles written
 - **The path:** `--out <file>`, or `NEEDLE_FILE` when the flag is not given. The command refuses a path inside any git repository (the one it runs in or another, a home directory under version control included), a symbolic link, and the extras file, then makes the directory and writes the file whole by a rename, readable by its owner alone.
 - **The same bytes on every run:** the entries are sorted by kind then value, so a rebuild prints the same sha256 until a source moves, and a new login or an extras line is one run away.
 - **An absence is none, a failed read is a stop:** gh with nobody logged in, or the Hugging Face CLI saying so, is `none` on the step line; gh or the CLI failing any other way, git refusing the repository, or a source printing bytes that are not UTF-8, ends the run with nothing written and the previous file in place, so a rebuild never drops a handle it could not read. Read the exit before the next grep, which would otherwise read the previous needles.
+- **A host label of letters alone is read in its prompt form:** the first label of a dotted host, or the whole of a plain one, is a `host` entry bare when a digit, a hyphen, or an underscore makes it a machine's name (`coder-alice-gpu`, `dev_box`), and as `@<label>` when it is letters alone (`main`, `dev`, `runner`), an ordinary word met in any prose or code, so the grep meets it where a shell prompt shows it, `alice@main:~$`, and not in `import.meta.main`. A dotted host is an entry whole besides. A host of letters alone that names your machine and nothing else (`orion`) goes bare through `--extras`, which the file takes as typed, so `ssh orion` is met too.
 - **A name stays whole, and the login name stays out:** `user.name` is one `name` entry, never split into first and last, and `id -un` is no source, since a surname or a shared machine's login (`ubuntu`, `runner`) that is an ordinary word would hit prose. The home path carries the login.
 
 ## One entry per line
@@ -41,14 +42,14 @@ ok: 10 needles written
 One JSON object per line, three fields and no other, the lines sorted by kind then value:
 
 ```jsonl
-{"id":"3c1e14fb489b","kind":"handle","value":"octocat"}
+{"id":"3c1e14fb489b1a0aca907abdb76d603dee2d83c483cea26ff54368caf5fb4cc5","kind":"handle","value":"octocat"}
 ```
 
-- **`id`:** the first 12 hex digits of the sha256 over the kind, a newline, and the value. The same kind and value give the same id on every machine, so a hit is named by kind and id, never by its line in whichever copy a reporter holds.
+- **`id`:** the whole sha256 over the kind, a newline, and the value, 64 hex digits, never a prefix of it. The same kind and value give the same id on every machine, so a hit is named by kind and id, never by its line in whichever copy a reporter holds.
 - **`kind`:** one of `name`, `email`, `handle`, `path`, `host`, `provenance`, `figure`.
 - **`value`:** the string to find, one line, never empty.
 
-A line that is not such an entry, that repeats one, or whose id is not its kind and value's is a usage error naming the line. An extras line carries no id at all (below), and a plain line of text is not an entry.
+A line that is not such an entry, or that repeats one, is a usage error naming the line; one whose id is not the sha256 of its kind and value, a 12-hex prefix included, is one naming the line and the kind. An extras line carries no id at all (below), and a plain line of text is not an entry.
 
 ## Matched by kind
 

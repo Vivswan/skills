@@ -131,6 +131,13 @@ describe("the reading by kind", () => {
       ["path", "/home/ada", "cd /home/adam", false],
       ["host", "box.example.net", "ssh box.example.net", true],
       ["host", "box.example.net", "ssh mybox.example.net", false],
+      ["host", "@main", "alice@main:~$ pwd", true],
+      ["host", "@main", "import.meta.main && run()", false],
+      ["host", "@main", "mail alice@mainframe.example", false],
+      ["host", "@main", "alice@\u001b[31mmain\u001b[0m:~$ pwd", true],
+      ["host", "@main", "alice@^[[1;32mmain^[[0m:~$ pwd", true],
+      ["host", "@main", "alice@\\x1b[31mmain:~$ pwd", true],
+      ["host", "@main", "alice@\u001b[31Mmain:~$ pwd", false],
       ["name", "\u4e2d\u6587", "\u4e2d\u6587\u540d", true],
       ["name", "Zo\u00eb", "Zo\u00eblle", false],
       ["handle", "0jdoe", "\\400jdoe", true],
@@ -361,7 +368,7 @@ describe("the reading by kind", () => {
     expect(closingBlock(byFlag.stdout)).toContain(`\n${shaLine(other)}\n`);
   });
 
-  test("the file's shape: a plain line, a list, an unknown kind, a wrong id, a stray field, a missing field, a repeat, an empty value, and a value with a line break are each usage naming the line", () => {
+  test("the file's shape: a plain line, a list, an unknown kind, a wrong id, a 12-hex id, a stray field, a missing field, a repeat, an empty value, and a value with a line break are each usage naming the line", () => {
     const repo = staged("x\n");
     const good = entryLine(entryOf("handle", "jdoe"));
     const cases: readonly [string, string][] = [
@@ -373,7 +380,11 @@ describe("the reading by kind", () => {
       ],
       [
         '{"id":"00000000","kind":"handle","value":"jdoe"}\n',
-        "line 1 carries an id that is not its kind and value's",
+        "line 1 names a handle whose id is not the sha256 of the kind and value",
+      ],
+      [
+        `{"id":"${needleId("handle", "jdoe").slice(0, 12)}","kind":"handle","value":"jdoe"}\n`,
+        "line 1 names a handle whose id is not the sha256 of the kind and value",
       ],
       [
         `{"id":"${needleId("handle", "jdoe")}","kind":"handle","value":"jdoe","note":"x"}\n`,
@@ -400,8 +411,10 @@ describe("the reading by kind", () => {
     }
   });
 
-  test("the id is the first 12 hex digits of the sha256 over the kind, a newline, and the value: the contract every holder names a hit by", () => {
-    expect(needleId("handle", "octocat")).toBe("3c1e14fb489b");
+  test("the id is the whole sha256 over the kind, a newline, and the value, 64 hex digits: the contract every holder names a hit by", () => {
+    expect(needleId("handle", "octocat")).toBe(
+      "3c1e14fb489b1a0aca907abdb76d603dee2d83c483cea26ff54368caf5fb4cc5",
+    );
     expect(needleId("name", "octocat")).not.toBe(needleId("handle", "octocat"));
   });
 });

@@ -9,7 +9,7 @@
 // codex's own sandbox, and for claude, nothing is added. The launch harness is tests/helpers/run-review-harness.ts,
 // shared with run-review.test.ts; this file adds one scripted turn per reviewer and a fixture repository.
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -78,6 +78,10 @@ const SCENARIOS: Record<AcpTool, unknown> = {
 
 /** The stub binaries on PATH, the codex home, and the launch runner, shared with run-review.test.ts. */
 const harness = runReviewHarness(temp, "copy-mode-prompt-");
+
+// The one case spawns the script and a stub reviewer under its own 60 s; the file's default is the
+// same, so a case added without one gets it too, as the other suites on this harness do.
+setDefaultTimeout(60_000);
 
 /** The repository the copy mode snapshots: one commit, one staged change. */
 const repo = temp.dir("copy-mode-prompt-repo-");

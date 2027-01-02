@@ -525,6 +525,45 @@ describe("needle-file.mts", () => {
     expect(existsSync(latin1.out)).toBe(false);
   });
 
+  test("a plain host of letters alone is read in its prompt form, one with a digit, a hyphen, or an underscore bare, and a dotted one's first label the same way", () => {
+    const word = setUp({ host: "main" });
+    const wordRun = run(word, ["--out", word.out], word.dir);
+    expect([wordRun.code, wordRun.stderr]).toEqual([EXIT_OK, ""]);
+    expect(wordRun.stdout).toContain("machine      1 path, 1 host\n");
+    const wordFile = readFileSync(word.out, "utf8");
+    expect(wordFile).toContain(`${entryLine(entryOf("host", "@main"))}\n`);
+    expect(wordFile).not.toContain('"value":"main"');
+
+    const machine = setUp({ host: "coder-alice-gpu" });
+    const machineRun = run(machine, ["--out", machine.out], machine.dir);
+    expect([machineRun.code, machineRun.stderr]).toEqual([EXIT_OK, ""]);
+    expect(machineRun.stdout).toContain("machine      1 path, 1 host\n");
+    expect(readFileSync(machine.out, "utf8")).toContain(
+      `${entryLine(entryOf("host", "coder-alice-gpu"))}\n`,
+    );
+
+    const dotted = setUp({ host: "dev.example.net" });
+    const dottedRun = run(dotted, ["--out", dotted.out], dotted.dir);
+    expect([dottedRun.code, dottedRun.stderr]).toEqual([EXIT_OK, ""]);
+    expect(dottedRun.stdout).toContain("machine      1 path, 2 hosts\n");
+    const dottedFile = readFileSync(dotted.out, "utf8");
+    expect(dottedFile).toContain(`${entryLine(entryOf("host", "@dev"))}\n`);
+    expect(dottedFile).toContain(`${entryLine(entryOf("host", "dev.example.net"))}\n`);
+    expect(dottedFile).not.toContain('"value":"dev"');
+
+    const underscored = setUp({ host: "dev_box" });
+    const underscoredRun = run(underscored, ["--out", underscored.out], underscored.dir);
+    expect([underscoredRun.code, underscoredRun.stderr]).toEqual([EXIT_OK, ""]);
+    expect(readFileSync(underscored.out, "utf8")).toContain(
+      `${entryLine(entryOf("host", "dev_box"))}\n`,
+    );
+
+    const digits = setUp({ host: "gpu7" });
+    const digitsRun = run(digits, ["--out", digits.out], digits.dir);
+    expect([digitsRun.code, digitsRun.stderr]).toEqual([EXIT_OK, ""]);
+    expect(readFileSync(digits.out, "utf8")).toContain(`${entryLine(entryOf("host", "gpu7"))}\n`);
+  });
+
   test("a derived value holding a line break is left out with a notice and out of its step line, so the file stays one pii-grep.mts reads", () => {
     const c = setUp();
     const result = run(c, ["--out", c.out], c.dir, { HOME: join(c.dir, "home", "two\nlines") });
