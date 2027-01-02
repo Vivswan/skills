@@ -150,6 +150,21 @@ Then for real:
 bun "<skill-dir>/scripts/retire-branch.mts" --branch feature/thing --execute
 ```
 
+From inside the tree being retired, as a session isolated in its worktree is, run it from a directory outside the tree with `--repo-root` naming the checkout:
+
+```bash
+cd /tmp && bun "<skill-dir>/scripts/retire-branch.mts" --repo-root /repo \
+  --branch feature/thing --execute
+```
+
+Claude Code's worktree isolation refuses a `git -C <checkout>` typed into the command and lets the script's own git calls through; under another harness the retirement runs from a session outside the tree. When a parent process of the session, the harness itself, still has its cwd inside the tree, the writer gate prints one line more and passes:
+
+```text
+worktree  your own shell is inside this worktree, pid 12345 claude, cwd /repo/.worktrees/thing, cd out afterwards
+```
+
+The session then leaves the removed tree right after, by its harness's exit-worktree step or a `cd`.
+
 A branch that waits unmerged rehearses the same way with `--pushed`:
 
 ```bash
