@@ -119,7 +119,7 @@ describe("the reading by kind", () => {
     ]);
   });
 
-  test("each identifier kind's token rule: a Latin edge bounds, accented included, a CJK edge does not, a handle as an npm scope at a token's start is no hit, and an octal escape ends at \\377", () => {
+  test("each identifier kind's token rule: a Latin edge bounds, accented included, a CJK edge does not, a handle as an npm scope where one opens is no hit and in a profile URL is one, and an octal escape ends at \\377", () => {
     const cases: readonly [Kind, string, string, boolean][] = [
       ["name", "Ada Example", "by Ada Example.", true],
       ["name", "Ada Example", "by Ada Examples", false],
@@ -141,6 +141,11 @@ describe("the reading by kind", () => {
       ["handle", "jdoe", "git clone ssh://user+@jdoe/repo.git", true],
       ["handle", "jdoe", '"node_modules/@jdoe/verbatim": {', false],
       ["handle", "jdoe", "https://registry.npmjs.org/@jdoe/verbatim/-/verbatim-1.0.0.tgz", false],
+      ["handle", "jdoe", "  /@jdoe/verbatim@1.2.3:", false],
+      ["handle", "jdoe", "installed \x1b[32m@jdoe/verbatim\x1b[0m", false],
+      ["handle", "jdoe", "https://www.youtube.com/@jdoe/videos", true],
+      ["handle", "jdoe", "x\x1b[32m@jdoe/verbatim", true],
+      ["handle", "jdoe", "@jdoe/\u017f", true],
       ["path", "/home/ada", "cd /home/ada/src", true],
       ["path", "/home/ada", "cd /home/adam", false],
       ["host", "box.example.net", "ssh box.example.net", true],
