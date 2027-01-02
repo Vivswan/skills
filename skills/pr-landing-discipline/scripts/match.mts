@@ -75,6 +75,38 @@ const SCOPE_TAIL = "\\/(?-i:[A-Za-z0-9._~-])";
 /** What follows a scope's package in a registry's tarball path, `@<handle>/<package>/-/<file>`: the one `/-/` npm puts there; it exempts an `@` after a URL path's slash only, never a `user@host` authority's. */
 const REGISTRY_TAIL = "\\/[^/\\s]+\\/-\\/";
 
+/** A coordinate's token start: a token's start, or `<`, an autolink's. */
+const COORDINATE_START = `(?:${TOKEN_START}|<)`;
+
+/** A repository URL up to its path: a scheme, an authority, and GitHub's API `repos/` or not (an enterprise `api/v3/` before it or not); `file://` is none, so a local path never reads as the coordinate. */
+const REPO_URL =
+  "(?-i:(?:git\\+)?(?:https?|ssh|git)):\\/\\/[^/\\s]+\\/(?:(?-i:api\\/v3\\/)?(?-i:repos)\\/)?";
+
+/** A bare coordinate's opener, `<owner>/<repo>` as the whole token: a coordinate's token start, then an ANSI colour code or not. */
+const COORDINATE_BARE = `${COORDINATE_START}(?:${ANSI_CODE})?`;
+
+/** A hosted coordinate's opener, a URL's path may follow it: a coordinate's token start, then a bare host `github.com/`, `repos/`, or a repository URL; then an ANSI colour code or not. */
+const COORDINATE_HOSTED = `${COORDINATE_START}(?:(?-i:(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,})(?::[0-9]+)?\\/|(?-i:repos)\\/|${REPO_URL})(?:${ANSI_CODE})?`;
+
+/** What follows the owner when it is `<owner>/<repo>`: the slash, the repository's name, `.git` or not, then no Latin letter, digit, mark, `_`, `-`, or `.` one of those follows; `owner/repo.` ends a sentence, `owner/repo-fork` is another repository. */
+function coordinateTail(repo: string): string {
+  const escaped = RegExp.escape(repo.normalize("NFC"));
+  return `\\/${escaped}(?:(?-i:\\.git))?(?![\\p{Script=Latin}\\p{N}\\p{M}_-]|\\.(?=[\\p{Script=Latin}\\p{N}\\p{M}._-]))`;
+}
+
+/** Whether a handle is the repository's owner, under the Unicode case-insensitive reading every text gets. */
+export function ownsCoordinate(entry: NeedleEntry, coordinate: Coordinate | null): boolean {
+  if (entry.kind !== "handle" || coordinate === null) return false;
+  const owner = RegExp.escape(coordinate.owner.normalize("NFC"));
+  return new RegExp(`^${owner}$`, "iu").test(entry.value.normalize("NFC"));
+}
+
+/** The repository a run reads, whose own `owner/repo` coordinate is no hit on the owner's handle; a run that knows none exempts nothing. */
+export interface Coordinate {
+  readonly owner: string;
+  readonly repo: string;
+}
+
 /** The needle file as a run read it: how many needles it took, the kinds it read, and the file's digest. */
 export interface NeedlesRead {
   readonly needles: number;
@@ -193,14 +225,15 @@ export function readNeedleFile(
 }
 
 /**
- * An entry as a pattern alternative: its value in NFC, as every text is read, escaped, and for every
- * kind but a figure bounded at each Latin edge past any combining mark, so a login or a phrase is
- * never met inside a longer word (`regenerated with` holds no `Generated with`) and a name meets
- * both its spellings; a figure is met wherever its digits run. A handle met as an npm scope,
- * `@<handle>/<package>` where a scope opens, or after a URL path's slash in a registry's tarball
- * path, is a product's coordinate and no hit; after any other `@`, or bare, it is one.
+ * An entry as a pattern alternative: its value in NFC, escaped, and for every kind but a figure
+ * bounded at each Latin edge past any combining mark, so a login or a phrase is never met inside
+ * a longer word and a name meets both its spellings. A handle met as an npm scope where one opens,
+ * or after a URL path's slash in a registry's tarball path, is a product's coordinate and no hit;
+ * the repository's owner met as its own `<owner>/<repo>`, the whole token after a token's start or
+ * a URL's path after a host or `repos/`, is the repository's coordinate and no hit; anywhere else,
+ * a path's segment or another repository's included, each is one.
  */
-function alternative(entry: NeedleEntry): string {
+function alternative(entry: NeedleEntry, coordinate: Coordinate | null): string {
   const value = entry.value.normalize("NFC");
   const escaped = RegExp.escape(value);
   if (entry.kind === "figure") return escaped;
@@ -210,8 +243,20 @@ function alternative(entry: NeedleEntry): string {
   const before = LATIN_WORD.test(first) ? BEFORE : "";
   const after = LATIN_WORD.test(last) ? AFTER : "";
   if (entry.kind === "handle") {
+    const tail =
+      coordinate !== null && ownsCoordinate(entry, coordinate)
+        ? coordinateTail(coordinate.repo)
+        : null;
+    const plain =
+      tail === null
+        ? [`(?<!@)${before}${escaped}${after}`]
+        : [
+            `(?<!@)${before}${escaped}${after}(?!${tail})`,
+            `(?<!@)(?<!${COORDINATE_HOSTED})(?<!${COORDINATE_BARE})${before}${escaped}${after}(?=${tail})`,
+            `(?<=${COORDINATE_BARE})${before}${escaped}${after}(?=${tail}\\/)`,
+          ];
     const arms = [
-      `(?<!@)${before}${escaped}${after}`,
+      ...plain,
       `(?<=@)${escaped}${after}(?!${SCOPE_TAIL})`,
       `(?<=@)(?<!\\/@)(?<!${SCOPE_OPEN}@)${escaped}${after}(?=${SCOPE_TAIL})`,
       `(?<=\\/@)(?<!${SCOPE_OPEN}@)${escaped}${after}(?=${SCOPE_TAIL})(?!${REGISTRY_TAIL})`,
@@ -226,9 +271,13 @@ function alternative(entry: NeedleEntry): string {
  * and needle would fold a final sigma apart), each held to the pattern cap before any pattern is
  * built, so a needle too large for the engine is this usage error and never the engine's.
  */
-function escapedOf(entries: readonly NeedleEntry[], usage: Stop): Escaped[] {
+function escapedOf(
+  entries: readonly NeedleEntry[],
+  usage: Stop,
+  coordinate: Coordinate | null,
+): Escaped[] {
   return entries.map((entry, order) => {
-    const escaped = alternative(entry);
+    const escaped = alternative(entry, coordinate);
     if (escaped.length > PATTERN_CHARS)
       usage(
         `a needle of ${escaped.length} characters escaped is past the pattern cap of ${PATTERN_CHARS}`,
@@ -346,8 +395,12 @@ function wholeHits(source: Source, whole: Whole, matcher: Matcher): Hit[] {
 }
 
 /** Every needle with its own pattern, once, and the two matchers over them: every needle for content, the same less the provenance phrases for the PR-side text. */
-function matchersOf(entries: readonly NeedleEntry[], usage: Stop): Matchers {
-  const items = escapedOf(entries, usage);
+function matchersOf(
+  entries: readonly NeedleEntry[],
+  usage: Stop,
+  coordinate: Coordinate | null,
+): Matchers {
+  const items = escapedOf(entries, usage, coordinate);
   const plain = batchesOf(
     items.filter((item) => item.entry.kind !== "provenance"),
     "iu",
@@ -364,14 +417,16 @@ function matchersOf(entries: readonly NeedleEntry[], usage: Stop): Matchers {
  * reads as a binary file, or as UTF-8 text when no byte is a NUL, and only a reading of the whole
  * bytes in both byte orders meets a needle there, line splits and diff context being no guide.
  * Every piece of a line and every whole is its own hit, so a permitted coincidence on one never
- * hides another.
+ * hides another. The repository's own coordinate is no hit on its owner's handle, null when the run
+ * knows no repository.
  */
 export function scan(
   sources: readonly Source[],
   entries: readonly NeedleEntry[],
   usage: Stop,
+  coordinate: Coordinate | null,
 ): Hit[] {
-  const matchers = matchersOf(entries, usage);
+  const matchers = matchersOf(entries, usage, coordinate);
   const hits: Hit[] = [];
   for (const source of sources) {
     const matcher = source.content ? matchers.all : matchers.plain;

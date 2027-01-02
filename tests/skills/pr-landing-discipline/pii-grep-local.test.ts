@@ -113,6 +113,34 @@ function patchNarrowing(repo: string): Record<string, string>[] {
 }
 
 describe("--range", () => {
+  test("the base names the repository: a local branch's upstream remote outranks the upstream remote, and a sha base falls back to it", () => {
+    const repo = temp.dir("pii-grep-repo-");
+    git(repo, "init", "-b", "main");
+    writeFileSync(join(repo, "notes.md"), "clean\n");
+    git(repo, "add", "notes.md");
+    git(repo, "commit", "-q", "-m", "initial");
+    git(repo, "checkout", "-q", "-b", "feature");
+    writeFileSync(join(repo, "notes.md"), "clean\nnpx skills add jdoe/example\n");
+    git(repo, "commit", "-q", "-am", "name the install");
+    git(repo, "remote", "add", "origin", "https://github.com/jdoe/example.git");
+    git(repo, "remote", "add", "upstream", "https://github.com/example-org/example.git");
+    git(repo, "update-ref", "refs/remotes/origin/main", "main");
+    git(repo, "branch", "--set-upstream-to=origin/main", "main");
+    const needles = needleFile(repo, [["handle", "jdoe"]]);
+    const exempt = "\n  repository jdoe/example, its own coordinate no hit\n";
+    for (const base of ["main", "refs/heads/main"]) {
+      const tracked = run(["--range", `${base}...feature`, "--needles", needles], repo);
+      expect([base, tracked.code, tracked.stdout.includes(exempt)]).toEqual([
+        base,
+        EXIT_CLEAN,
+        true,
+      ]);
+    }
+    const sha = git(repo, "rev-parse", "main").trim();
+    const bySha = run(["--range", `${sha}...feature`, "--needles", needles], repo);
+    expect([bySha.code, bySha.stdout.includes("repository")]).toEqual([EXIT_HITS, false]);
+  });
+
   test("reads each commit's message and own added lines since the merge base, never the base's own commits", () => {
     const { repo, shas } = scratch();
     const result = run(["--range", "main...feature", "--needles", needleFile(repo)], repo);
@@ -1707,7 +1735,7 @@ describe("usage", () => {
     "  pii-grep.mts --pr <n> [--repo <owner/repo>] [--needles <file>] [--fixture <path>]...",
     "  pii-grep.mts --range <base>...<head> [--needles <file>] [--fixture <path>]...",
     "  pii-grep.mts --staged [--message <file>] [--needles <file>] [--fixture <path>]...",
-    "  every form also takes --kinds <list>",
+    "  every form also takes --repo <owner/repo> and --kinds <list>",
     "next: rerun with --help",
     "",
   ];
@@ -1742,9 +1770,9 @@ describe("usage", () => {
       () => "one form at a time, got --pr, --range, --staged",
     ],
     [
-      "--repo without --pr",
-      (needles) => ["--staged", "--repo", REPO, "--needles", needles],
-      () => "--repo goes with --pr",
+      "--repo that is no owner/repo",
+      (needles) => ["--staged", "--repo", "example", "--needles", needles],
+      () => "--repo needs <owner>/<repo>, got example",
     ],
     [
       "--message without --staged",

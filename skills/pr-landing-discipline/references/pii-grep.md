@@ -6,11 +6,12 @@ Companion to [The PII grep before READY](../SKILL.md#the-pii-grep-before-ready) 
 
 - **`--pr <n>`:** a pull request, read through gh from the repository's API: the title, the body, every commit's message and its own added lines, every review, review comment, issue comment, and commit comment.
   - Never the net diff: a commit's own lines, and a merge's against its first parent.
-  - `--repo` defaults to what gh resolves: `GH_REPO` when set, else the working tree's remote.
+  - `--repo` defaults to what gh resolves: `GH_REPO` when set, else the working tree's remote; the pull request's base names the repository whose own coordinate is no hit.
 - **`--range <base>...<head>`:** the local commits of `<base>..<head>`, those since their merge base: every commit's message and its own added lines.
 - **`--staged`:** the index, the added lines of `git diff --cached`; `--message <file>` adds the proposed commit message, read whole.
 - **`--needles <file>`:** the typed needle file, `NEEDLE_FILE` when the flag is not given. What an entry is and how each kind is matched are the needle-file page's.
 - **`--kinds <list>`:** the kinds this run reads, comma-separated, every kind when not given: a holder declares what it reads, so a data gate on the same file takes the identifier kinds alone. `--fixture` needs `figure` among them, and a run with no needle of the kinds read, the replaced fixture's figures counted, is a usage error.
+- **`--repo <owner/repo>`:** the repository the run reads, on every form: for `--pr` the API target, what gh resolves when not given; for `--range` and `--staged` the checkout's remote when not given, the range's base's own or its branch's upstream, else `upstream`, else `origin`, else the only remote. Its own `owner/repo` coordinate is no hit on its owner's handle, the needle-file page's rule; a run that knows no repository exempts none.
 - **`--fixture <path>`:** a replaced real-data fixture, one flag per replaced fixture, as a path from the repository root.
   - The old file's ratios of three or more decimals and integers of four or more digits join the needles as `figure` entries; the new file is read whole.
   - Old and new are the merge base and the head under `--pr` and `--range`, HEAD and the index under `--staged`.
@@ -36,6 +37,7 @@ refused: 2 hits
   6 needles, 3 from 2 old fixtures
   kinds read: name, email, handle, path, host, provenance, figure
   needle file sha256 <64 hex digits>
+  repository octo/example, its own coordinate no hit
   no figure in tests/fixtures/plain.json
   binary file not read: 0a1b2c3d4e5f60718293a4b5c6d7e8f901234567:assets/logo.png
 next: judge each hit by the page's dismissals
@@ -43,6 +45,7 @@ next: judge each hit by the page's dismissals
 
 - **`kinds read: <list>`** is the holder's declaration, what `--kinds` left in.
 - **`needle file sha256 <digest>`** names the file of record the verdict stands on, so two reports are read against one file and never against two copies.
+- **`repository <owner>/<repo>, its own coordinate no hit`** names the repository whose coordinate the verdict exempted on its owner's handle; absent when no needle is the owner, or the run knew no repository.
 - **`no figure in <path>`** names an old fixture that added no needle: the replacement is read by eye against it.
 - **`binary file not read: <sha>:<path>`** names a file git's rule on its first 8000 bytes calls binary, so its lines were not read as text, at the commit that published it, the path alone in the index: it is read by eye at that revision.
 

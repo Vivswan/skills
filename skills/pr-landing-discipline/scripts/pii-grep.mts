@@ -7,9 +7,11 @@
 
 import { readFlags, type Values } from "./flags.mts";
 import {
+  type Coordinate,
   type Hit,
   type Line,
   type NeedlesRead,
+  ownsCoordinate,
   readNeedleFile,
   type Source,
   scan,
@@ -113,7 +115,7 @@ const SYNOPSIS = [
   "pii-grep.mts --pr <n> [--repo <owner/repo>] [--needles <file>] [--fixture <path>]...",
   "pii-grep.mts --range <base>...<head> [--needles <file>] [--fixture <path>]...",
   "pii-grep.mts --staged [--message <file>] [--needles <file>] [--fixture <path>]...",
-  "every form also takes --kinds <list>",
+  "every form also takes --repo <owner/repo> and --kinds <list>",
 ];
 
 /** What --help prints; what each form reads and every stop are on the skill's pii-grep page. */
@@ -123,7 +125,8 @@ const USAGE = [
   `       ${SYNOPSIS[2]}`,
   `       ${SYNOPSIS[3]}`,
   "  --pr <n>           a pull request through gh: title, body, commits, diffs, reviews, comments",
-  "  --repo <o/r>       the repository of --pr (default: what gh resolves)",
+  "  --repo <o/r>       the repository read, its own coordinate no hit on its owner's handle",
+  "                     (default: what gh resolves for --pr, the checkout's remote for the rest)",
   "  --range <b>...<h>  the local commits of <base>..<head>: each message and its added lines",
   "  --staged           the index: the added lines of git diff --cached",
   "  --message <file>   with --staged, the proposed commit message, read whole",
@@ -150,11 +153,13 @@ type Form =
       readonly kind: "range";
       readonly base: string;
       readonly head: string;
+      readonly repo: string | null;
       readonly fixtures: readonly string[];
     }
   | {
       readonly kind: "staged";
       readonly message: string | null;
+      readonly repo: string | null;
       readonly fixtures: readonly string[];
     };
 
@@ -186,6 +191,7 @@ interface Reading {
   readonly figures: readonly string[];
   readonly figureless: readonly string[];
   readonly unread: readonly Unread[];
+  readonly coordinate: Coordinate | null;
 }
 
 /** One file's section of a patch, or the text ahead of the first: its first line's number in the patch, its header lines decoded, and its hunks as the bytes git printed, read line by line. */
@@ -759,9 +765,14 @@ function commitSources(
 }
 
 /** Each old file's figures join the needles, and each new file is read whole: a retained figure sits on an unchanged line no patch shows. */
-function withFixtures(collected: Collected, files: readonly FixtureFile[]): Reading {
+function withFixtures(
+  collected: Collected,
+  files: readonly FixtureFile[],
+  coordinate: Coordinate | null,
+): Reading {
   const figures = files.map((file) => figuresOf(file.oldText));
   return {
+    coordinate,
     sources: [
       ...collected.sources,
       ...files.map((file) => textSource(`fixture ${quoted(file.path)}`, file.newText, true)),
@@ -963,7 +974,61 @@ function readPr(form: Extract<Form, { kind: "pr" }>): Reading {
     ),
   ];
 
-  return withFixtures({ sources, unread: diffs.unread }, prFixtures(api, pr, what, form.fixtures));
+  const coordinate = coordinateOf(stringAt(pr, ["base", "repo", "full_name"], what), what);
+  return withFixtures(
+    { sources, unread: diffs.unread },
+    prFixtures(api, pr, what, form.fixtures),
+    coordinate,
+  );
+}
+
+/** `owner/repo` as --repo or the API names it; anything else is the reply's fault or the flag's. */
+function coordinateOf(slug: string, what: string): Coordinate {
+  const [owner = "", repo = "", ...rest] = slug.split("/");
+  if (owner === "" || repo === "" || rest.length > 0)
+    broken(`${what} names the repository as ${quoted(slug)}, which is no owner/repo`);
+  return { owner, repo };
+}
+
+/** The repository a local form reads: --repo when given, else the checkout's remote, the range's base's own or its branch's upstream, else `upstream`, else `origin`, else the only one; none, or a URL naming no `owner/repo`, is null: nothing exempt. */
+function localCoordinate(repo: string | null, base: string | null): Coordinate | null {
+  if (repo !== null) return coordinateOf(repo, "--repo");
+  const remotes = read(["git", "remote"])
+    .split("\n")
+    .filter((name) => name !== "");
+  const tracked = base === null ? null : remoteOf(base);
+  const candidates = [tracked, "upstream", "origin", remotes.length === 1 ? remotes[0] : null];
+  const remote = candidates.find((name) => name != null && remotes.includes(name));
+  if (remote == null) return null;
+  return remoteCoordinate(read(["git", "ls-remote", "--get-url", "--", remote]).trim());
+}
+
+/** The remote a ref names: its own from `refs/remotes/<remote>/...`, a local branch's configured upstream's, none for a sha or a branch with no upstream. */
+function remoteOf(ref: string): string | null {
+  const full = symbolicName(ref);
+  const own = /^refs\/remotes\/([^/]+)\//.exec(full ?? "");
+  if (own !== null) return own[1] as string;
+  if (full?.startsWith("refs/heads/") !== true) return null;
+  const branch = full.slice("refs/heads/".length);
+  const upstream = /^refs\/remotes\/([^/]+)\//.exec(symbolicName(`${branch}@{upstream}`) ?? "");
+  return upstream?.[1] ?? null;
+}
+
+/** A ref's full symbolic name, or null when git names none. */
+function symbolicName(ref: string): string | null {
+  const result = run(["git", "rev-parse", "--symbolic-full-name", ref]);
+  return result.status === 0 ? (utf8OrNull(result.stdout)?.trim() ?? null) : null;
+}
+
+/** `owner/repo` from a remote's URL, a scheme's or scp-like (its host holding a `@` or a dot, so a drive letter is none), `.git` dropped; a local path, a file URL, a deeper path, or a name that is no name is null. */
+function remoteCoordinate(url: string): Coordinate | null {
+  const match =
+    /^(?:git\+)?(?:https?|ssh|git):\/\/[^/\s]+\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url) ??
+    /^(?:[^/\s:]*@[^/\s:]+|[^/\s:]*\.[^/\s:]*):([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(url);
+  if (match === null) return null;
+  const [, owner = "", repo = ""] = match;
+  if ([".", "..", ".git"].includes(owner) || [".", "..", ".git"].includes(repo)) return null;
+  return { owner, repo };
 }
 
 /** A range endpoint as a commit sha, git's ambiguity warning forced on and read in C: rev-parse resolves a name two refs carry (a local branch origin/main beside the remote-tracking one) by precedence, with only that warning, and the run never guesses. */
@@ -1149,7 +1214,7 @@ function readRange(form: Extract<Form, { kind: "range" }>): Reading {
     form.fixtures.length === 0
       ? []
       : localFixtures(read(["git", "merge-base", base, head]).trim(), head, form.fixtures);
-  return withFixtures(diffs, files);
+  return withFixtures(diffs, files, localCoordinate(form.repo, form.base));
 }
 
 function readStaged(form: Extract<Form, { kind: "staged" }>): Reading {
@@ -1169,6 +1234,7 @@ function readStaged(form: Extract<Form, { kind: "staged" }>): Reading {
   return withFixtures(
     { sources, unread: index.unread.map((path) => ({ sha: "", path })) },
     localFixtures("HEAD", "", form.fixtures),
+    localCoordinate(form.repo, null),
   );
 }
 
@@ -1232,6 +1298,7 @@ function verdict(
   hits: readonly Hit[],
   needles: NeedlesRead,
   fixtures: number,
+  exempt: Coordinate | null,
 ): string {
   const lines = reading.sources.reduce((sum, source) => sum + source.lines.length, 0);
   const read = `${plural(lines, "line")} from ${plural(reading.sources.length, "source")}`;
@@ -1242,6 +1309,8 @@ function verdict(
   detail.push(`${plural(needles.needles, "needle")}${figures}`);
   detail.push(`kinds read: ${KINDS.filter((kind) => needles.kinds.has(kind)).join(", ")}`);
   detail.push(`needle file sha256 ${needles.sha256}`);
+  if (exempt !== null)
+    detail.push(`repository ${exempt.owner}/${exempt.repo}, its own coordinate no hit`);
   for (const path of reading.figureless) detail.push(`no figure in ${path}`);
   for (const file of reading.unread) detail.push(`binary file not read: ${revision(file)}`);
   if (hits.length === 0) return closing("ok", { fact: "no hits", detail });
@@ -1288,17 +1357,17 @@ function parseForm(flags: Flags): Form {
   if (form === undefined) usage("one of --pr, --range, --staged is required");
   if (given.length > 1)
     usage(`one form at a time, got ${given.map((flag) => `--${flag}`).join(", ")}`);
-  if (flags.repo !== undefined && form !== "pr") usage("--repo goes with --pr");
   if (flags.message !== undefined && form !== "staged") usage("--message goes with --staged");
 
+  const repo = repoSlug(flags.repo);
   const fixtures = fixturePaths(flags.fixture);
   switch (form) {
     case "pr":
-      return { kind: "pr", number: prNumber(flags.pr ?? ""), repo: repoSlug(flags.repo), fixtures };
+      return { kind: "pr", number: prNumber(flags.pr ?? ""), repo, fixtures };
     case "range":
-      return { kind: "range", ...rangeEnds(flags.range ?? ""), fixtures };
+      return { kind: "range", ...rangeEnds(flags.range ?? ""), repo, fixtures };
     case "staged":
-      return { kind: "staged", message: flags.message ?? null, fixtures };
+      return { kind: "staged", message: flags.message ?? null, repo, fixtures };
   }
 }
 
@@ -1355,14 +1424,17 @@ function main(argv: readonly string[]): number {
     usage(
       `--needles ${quoted(options.needles)} holds no entry of the kinds read, and the replaced fixture adds no figure`,
     );
-  const hits = scan(reading.sources, needles, usage);
+  const hits = scan(reading.sources, needles, usage, reading.coordinate);
+  const exempt = needles.some((needle) => ownsCoordinate(needle, reading.coordinate))
+    ? reading.coordinate
+    : null;
 
   for (const hit of hits) {
     const at = hit.form === "UTF-8" && hit.at !== undefined ? `:${quoted(hit.at)}` : "";
     console.log(`${hit.where}${at}:${hit.n}: ${named(hit)}: ${shown(hit.text)}`);
   }
   const read = { ...file, needles: needles.length };
-  console.log(verdict(reading, hits, read, options.form.fixtures.length));
+  console.log(verdict(reading, hits, read, options.form.fixtures.length, exempt));
   return hits.length === 0 ? EXIT_CLEAN : EXIT_HITS;
 }
 

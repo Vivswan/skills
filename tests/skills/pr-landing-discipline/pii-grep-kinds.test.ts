@@ -176,6 +176,79 @@ describe("the reading by kind", () => {
     }
   });
 
+  test("the repository's own coordinate is no hit on its owner's handle, in an install command, a clone URL, or a link to its own pull request; the handle elsewhere, another repository, a longer name, a path stay hits; none known, none exempt", () => {
+    const ORIGIN = "https://github.com/jdoe/example.git";
+    const cases: readonly [string, boolean][] = [
+      ["npx skills add jdoe/example", false],
+      ["https://github.com/jdoe/example/pull/42#discussion_r99", false],
+      ["git@github.com:jdoe/example.git", false],
+      ["[jdoe/example](https://github.com/jdoe/example)", false],
+      ["See jdoe/example.", false],
+      ["jdoe/example#42", false],
+      ["https://api.github.com/repos/jdoe/example/pulls/42", false],
+      ["installed \x1b[32mjdoe/example\x1b[0m", false],
+      ["https://github.com/JDOE/Example/pull/42", false],
+      ["ssh://git@github.com:22/jdoe/example.git", false],
+      ["github.com/jdoe/example", false],
+      ["cc @jdoe", true],
+      ["by jdoe today", true],
+      ["jdoe@example.com", true],
+      ["jdoe/other", true],
+      ["https://github.com/jdoe/other", true],
+      ["jdoe/example-fork", true],
+      ["jdoe/example2", true],
+      ["jdoe/example.dev", true],
+      ["/home/jdoe/example", true],
+      ["team-jdoe/example", true],
+      ["See https://github.com/jdoe/example/pull/42 (cc @jdoe)", true],
+      ["q=jdoe%2Fexample", true],
+      ["file:///home/jdoe/example", true],
+      ["rename to jdoe/example/notes.txt", true],
+      ["jdoe/example/notes.txt", true],
+      ["https://github.com/jdoe/example/tree/main/notes.txt", false],
+      ["github.com/jdoe/example/tree/main", false],
+    ];
+    for (const [text, hit] of cases) {
+      const repo = staged(`${text}\n`);
+      git(repo, "remote", "add", "origin", ORIGIN);
+      const result = run(["--staged", "--needles", needleFile(repo, [["handle", "jdoe"]])], repo);
+      expect({ text, code: result.code }).toEqual({ text, code: hit ? EXIT_HITS : EXIT_CLEAN });
+    }
+
+    // The block names the repository it exempted, and only when a needle is its owner.
+    const named = staged("npx skills add jdoe/example\n");
+    git(named, "remote", "add", "origin", ORIGIN);
+    const needles = needleFile(named, [["handle", "jdoe"]]);
+    const exempt = "\n  repository jdoe/example, its own coordinate no hit\n";
+    expect(run(["--staged", "--needles", needles], named).stdout).toContain(exempt);
+    const quiet = staged("npx skills add jdoe/example\n");
+    git(quiet, "remote", "add", "origin", ORIGIN);
+    const other = needleFile(quiet, [["handle", "octocat"]]);
+    expect(run(["--staged", "--needles", other], quiet).stdout).not.toContain("repository");
+
+    // No remote: nothing is exempt and the block says nothing of a repository; --repo names one.
+    const bare = staged("npx skills add jdoe/example\n");
+    const bareNeedles = needleFile(bare, [["handle", "jdoe"]]);
+    const none = run(["--staged", "--needles", bareNeedles], bare);
+    expect([none.code, none.stdout.includes("repository")]).toEqual([EXIT_HITS, false]);
+    const told = run(["--staged", "--repo", "jdoe/example", "--needles", bareNeedles], bare);
+    expect([told.code, told.stdout.includes(exempt)]).toEqual([EXIT_CLEAN, true]);
+
+    // An scp-like remote names the repository too.
+    const scp = staged("npx skills add jdoe/example\n");
+    git(scp, "remote", "add", "origin", "git@github.com:jdoe/example.git");
+    expect(run(["--staged", "--needles", needleFile(scp, [["handle", "jdoe"]])], scp).code).toBe(
+      EXIT_CLEAN,
+    );
+
+    // --repo outranks the remote, and a fork's upstream outranks its origin.
+    expect(
+      run(["--staged", "--repo", "example-org/example", "--needles", needles], named).code,
+    ).toBe(EXIT_HITS);
+    git(named, "remote", "add", "upstream", "https://github.com/example-org/example.git");
+    expect(run(["--staged", "--needles", needles], named).code).toBe(EXIT_HITS);
+  });
+
   test("a provenance phrase is read in a diff and a commit message, never in the title, body, a review, or a comment, while a figure is read everywhere, the title included", () => {
     const gh = shim();
     gh.route(

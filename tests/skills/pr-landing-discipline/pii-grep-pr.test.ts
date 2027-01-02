@@ -61,6 +61,39 @@ const OTHER_FIXTURE: Fixture = {
 };
 
 describe("--pr", () => {
+  test("the repository's own links in a review are no hit on its owner's handle, by the name the pull request's base gives and not --repo's, while a link under its old name and a bare mention stay hits", () => {
+    const gh = shim();
+    const links = [1, 2, 3].map(
+      (n) => `- [finding ${n}](https://github.com/octo/renamed/pull/42#discussion_r${n})`,
+    );
+    gh.route(
+      prRoutes({
+        baseRepo: "octo/renamed",
+        commits: CLEAN_COMMITS,
+        reviews: [
+          {
+            id: 5,
+            body: [...links, "- [old](https://github.com/octo/example/pull/1)", "cc @octo"].join(
+              "\n",
+            ),
+          },
+        ],
+      }),
+    );
+    const needles = needleFile(gh.dir, [["handle", "octo"]]);
+    const result = run([...PR_FLAGS, "--needles", needles], gh.dir, gh.env);
+    expect([result.code, hitLines(result.stdout)]).toEqual([
+      EXIT_HITS,
+      [
+        `review 5:4: ${tag("handle", "octo")}: - [old](https://github.com/octo/example/pull/1)`,
+        `review 5:5: ${tag("handle", "octo")}: cc @octo`,
+      ],
+    ]);
+    expect(closingBlock(result.stdout)).toContain(
+      "\n  repository octo/renamed, its own coordinate no hit\n",
+    );
+  });
+
   test("a clean PR: every source is read once through gh, an issue comment without a body reads as empty, nothing matches, exit 0", () => {
     const gh = shim();
     const routes = prRoutes({
