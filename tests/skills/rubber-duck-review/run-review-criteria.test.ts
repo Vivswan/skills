@@ -7,7 +7,7 @@
 // parse is refused by name. The launch harness is tests/helpers/run-review-harness.ts and the launch
 // and page helpers are tests/helpers/run-review-suite.ts, both shared with run-review.test.ts.
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   cpSync,
   mkdirSync,
@@ -41,6 +41,10 @@ const { binDir } = harness;
 
 /** The launch, the minted prompt, the pending capture, and the scratch install, over this suite's harness. */
 const { run, promptFile, pendingCapture, scratchInstall } = runReviewSuite(temp, harness);
+
+// Nearly every case spawns the script or a stub reviewer, and under a loaded machine one spawn passes
+// bun's 5 s default, a different case each run: the file's default is what the suite gives its CLIs.
+setDefaultTimeout(60_000);
 
 /** The installer's record: every name under one source, spelled as the installer may spell it. */
 function lockfile(entries: Record<string, string>, sourceType = "github", version = 3): string {

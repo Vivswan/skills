@@ -13,7 +13,7 @@
 // poll by hand. gh-style violations files catch any drift in the exact
 // reviewer invocations. The companion criteria a launch folds in are run-review-criteria.test.ts's.
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
   existsSync,
@@ -75,6 +75,10 @@ import {
 } from "../../helpers/run-review-suite";
 import { git } from "../../helpers/scratch-repo";
 import { tempDirs } from "../../helpers/temp-dirs";
+
+// Nearly every case spawns the script or a stub reviewer, and under a loaded machine one spawn passes
+// bun's 5 s default, a different case each run: the file's default is what the suite gives its CLIs.
+setDefaultTimeout(60_000);
 
 const temp = tempDirs();
 
