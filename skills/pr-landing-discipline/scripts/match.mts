@@ -25,8 +25,11 @@ const LATIN_WORD = /^[\p{Script=Latin}\p{N}]$/u;
 /** A combining mark belongs to the letter before it: no edge of its own, so a decomposed accent is read through to that letter. */
 const MARK = /^\p{M}$/u;
 
-/** The m ending an ANSI colour code behind its ESC, the raw byte or gh's `^[`, parameters split by `;` or `:`; a source's spelling of ESC arrives here through the decoded reading. A bare `[m` is none. Case-exact. */
-const ANSI_BEFORE = "(?<=(?-i:(?:\\x1b|\\^\\[)\\[[0-9;:]*m))";
+/** An ANSI colour code: its ESC, the raw byte or gh's `^[`, parameters split by `;` or `:`, and the m that ends it; a source's spelling of ESC arrives here through the decoded reading. A bare `[m` is none. Case-exact. */
+const ANSI_CODE = "(?-i:(?:\\x1b|\\^\\[)\\[[0-9;:]*m)";
+
+/** Before an identifier's Latin edge, the m ending an ANSI colour code is no glue. */
+const ANSI_BEFORE = `(?<=${ANSI_CODE})`;
 
 /** Before an identifier's Latin edge: no Latin letter or digit, marks on it or not, where a CJK neighbour is no glue, unless the letter is the m ending an ANSI colour code. */
 const BEFORE = `(?:(?<![\\p{Script=Latin}\\p{N}]\\p{M}*)|${ANSI_BEFORE})`;
@@ -182,6 +185,10 @@ function alternative(entry: NeedleEntry): string {
   const value = entry.value.normalize("NFC");
   const escaped = RegExp.escape(value);
   if (!IDENTIFIER_KINDS.has(entry.kind)) return escaped;
+  // A host in its prompt form, `@<label>`, allows colour codes between the @ and the label, as a
+  // prompt that colours its host prints them.
+  if (entry.kind === "host" && value.startsWith("@"))
+    return `@${ANSI_CODE}*${RegExp.escape(value.slice(1))}${AFTER}`;
   const chars = [...value];
   const first = chars.find((char) => !MARK.test(char)) ?? "";
   const last = chars.findLast((char) => !MARK.test(char)) ?? "";
