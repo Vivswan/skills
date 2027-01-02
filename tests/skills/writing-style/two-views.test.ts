@@ -1,7 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ROOT } from "../../../scripts/lib.mts";
 import {
@@ -165,6 +165,46 @@ describe("scan, raw text", () => {
     expect(
       await findingsOf("Use `<script>` to open.\n\nPass <n> here.\n\nClose with `</script>`.\n"),
     ).toEqual([{ line: 3, kind: "eaten", fact: "a bare <n> is read as an HTML tag and dropped" }]);
+  });
+
+  test("an abruptly closed comment, a self-closing raw-text tag, and an opener inside an attribute value open no span, and a formula inside a textarea is its text", async () => {
+    const eaten = (line: number, name: string) => ({
+      line,
+      kind: "eaten" as const,
+      fact: `a bare <${name}> is read as an HTML tag and dropped`,
+    });
+    expect(await findingsOf("Text <!--> bare <n>\n")).toEqual([eaten(1, "n")]);
+    expect(await findingsOf("Text <!---> bare <n>\n")).toEqual([eaten(1, "n")]);
+    expect(await findingsOf('<svg><title/><circle r="1"/></svg>\n\nPass <file> here.\n')).toEqual([
+      eaten(3, "file"),
+    ]);
+    expect(await findingsOf('<img alt="<!--"> bare <n>\n')).toEqual([eaten(1, "n")]);
+    expect(await findingsOf('<div title="<textarea>">x</div> bare <n>\n')).toEqual([eaten(1, "n")]);
+    // The tag pattern owns where a tag ends: a quoted > or /> in an attribute value ends nothing.
+    expect(
+      await findingsOf('<svg><title aria-label="A > B"/></svg>\n\nPass <file> here.\n'),
+    ).toEqual([eaten(3, "file")]);
+    expect(
+      await findingsOf('Before <textarea placeholder="Use <br/>">$\\bad$</textarea> and <n>.\n'),
+    ).toEqual([eaten(1, "n")]);
+    // An unquoted value keeps its trailing slash, and two quoted attributes need no space between.
+    const framed = await render(
+      "Before <iframe src=/demo/>$\\bad$ <n></iframe> after $y$.\n\nPass <n> here.\n",
+      parse,
+      fake,
+    );
+    expect(framed.findings).toEqual([eaten(3, "n")]);
+    expect(framed.html).toContain('</iframe> after <span class="katex">y</span>.');
+    expect(await findingsOf('<textarea name="x"rows="2">Use <n></textarea>\n\nBare <n>\n')).toEqual(
+      [eaten(3, "n")],
+    );
+    const typed = await render("Before <textarea>$x$</textarea> after.\n", parse, fake);
+    expect(typed.html).toContain("<p>Before <textarea>$x$</textarea> after.</p>");
+    expect(typed.findings).toEqual([]);
+    expect(await findingsOf("Before <textarea>$\\bad$</textarea> after.\n")).toEqual([]);
+    expect(
+      await findingsOf("Open <textarea>\n\n```mermaid\nnot a diagram\n```\n\n</textarea> done.\n"),
+    ).toEqual([]);
   });
 });
 
@@ -609,6 +649,35 @@ describe("two-views.mts", () => {
     expect(unwritable.code).toBe(3);
     expect(unwritable.stderr).toContain(`broken: cannot write ${join(out, "page.md.html")}`);
     expect(unwritable.stderr).toContain("next: pass a writable --out <dir>");
+  });
+
+  test("two pages that would write one pair of views are a usage error, and no view is written", () => {
+    const dir = temp.dir("two-views-collide-");
+    const outside = temp.dir("two-views-outside-");
+    const other = join(outside, "page.md");
+    writeFileSync(other, "# A\n");
+    const inside = join(dir, "_outside", outside.replace(/^[/\\]+/, ""), "page.md");
+    mkdirSync(dirname(inside), { recursive: true });
+    writeFileSync(inside, "# B\n");
+    const out = join(dir, "views");
+    const stem = join(out, "_outside", outside.replace(/^[/\\]+/, ""), "page.md");
+    const collide = run(["--out", out, inside, other], dir);
+    expect([collide.code, collide.stdout]).toEqual([2, ""]);
+    expect(collide.stderr.split("\n")[0]).toBe(
+      `usage: ${inside} and ${other} would both write ${stem}.html`,
+    );
+    expect(existsSync(out)).toBe(false);
+    const twice = run(["--out", out, "page.md", "./page.md"], outside);
+    expect(twice.code).toBe(2);
+    expect(twice.stderr.split("\n")[0]).toBe(
+      `usage: page.md and ./page.md would both write ${join(out, "page.md")}.html`,
+    );
+    expect(existsSync(out)).toBe(false);
+    const untold = run(["page.md", "./page.md"], outside);
+    expect(untold.code).toBe(2);
+    expect(untold.stderr.split("\n")[0]).toBe(
+      "usage: page.md and ./page.md would both write <out>/page.md.html",
+    );
   });
 
   test("renders both views with the real renderers, reports the findings, and keeps two pages of one name apart", () => {

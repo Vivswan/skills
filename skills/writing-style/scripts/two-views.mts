@@ -256,16 +256,34 @@ const HTML_ELEMENTS = new Set(
 // The namespace the HTML parser gives an element inside <svg>, where an SVG element is one.
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
-// An opening tag with its attributes, quoted values included, for the line a placeholder sits on.
+// An opening tag as the HTML parser reads it: its name, its attributes, a quoted value followed by the next attribute with no space between, an unquoted value keeping its slashes, and the slash that makes it self-closing captured on its own.
 const OPENING_TAG =
-  /<([A-Za-z][\w.-]*)(?:\s+[^\s"'<>=/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>`]+))?)*\s*\/?>/g;
+  /<([A-Za-z][\w.-]*)(?:(?:\s+|(?<=["']))[^\s"'<>=/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>`]+))?)*\s*(\/?)>/g;
 
-// What opens a span the HTML parser reads as text: a comment, or a raw-text element; the name ends where a tag name does, so <script-name> opens nothing.
-const RAW_TEXT_OPENER =
-  /<!--|<(textarea|script|style|title|xmp|iframe|noscript|noembed|noframes)(?=[\s/>])[^>]*>/i;
+// The elements whose body the HTML parser reads as text, named in lowercase as OPENING_TAG reads a tag's name.
+const RAW_TEXT_NAMES = new Set([
+  "textarea",
+  "script",
+  "style",
+  "title",
+  "xmp",
+  "iframe",
+  "noscript",
+  "noembed",
+  "noframes",
+]);
+
+// An opening tag as OPENING_TAG reads it, found once from the start: it owns where a tag ends, quoted attribute values and a self-closing slash included.
+const ONE_TAG = new RegExp(OPENING_TAG.source);
+
+// What opens a comment.
+const COMMENT_OPENER = /<!--/;
 
 // What closes a comment, as the HTML parser reads it: `-->`, or `--!>` with a parse error.
 const COMMENT_CLOSER = /--!?>/;
+
+// A comment closed the moment it opens, `<!-->` or `<!--->`, which the HTML parser reads as an empty comment.
+const ABRUPT_CLOSE = /^-?>/;
 
 // A front matter fence: three dashes at the margin and nothing else on the line.
 const FRONT_MATTER_LINE = /^---\s*$/;
@@ -473,32 +491,77 @@ async function unknownElements(html: string): Promise<Set<string>> {
   return names;
 }
 
-/** Masks what the HTML parser reads as text in a page's html nodes, fed in page order: a comment's body and a raw-text element's. */
-function rawTextMasker(): (markup: string) => string {
+/** Masks what the HTML parser reads as text in a page's html nodes, fed in page order: a comment's body and a raw-text element's; `open` says whether such a span is open where the last node ended. */
+interface RawTextMasker {
+  mask(markup: string): string;
+  open(): boolean;
+}
+
+/** One html node's markup as the masker reads it: what it has read, blanked or as typed, and what is still ahead. */
+interface Cursor {
+  /** The markup read so far. */
+  out: string;
+
+  /** The markup still ahead. */
+  rest: string;
+}
+
+function rawTextMasker(): RawTextMasker {
   // The closer an open span waits for, carried from one html node to the next: an element opened
   // inline closes in a later node, and the browser reads everything between as its text.
   let closer: RegExp | null = null;
   const blank = (part: string): string => part.replace(/[^\n]/g, " ");
-  return (markup) => {
-    let out = "";
-    let rest = markup;
-    for (;;) {
-      if (closer !== null) {
-        const close = closer.exec(rest);
-        if (close === null) return out + blank(rest);
-        const through = close.index + close[0].length;
-        out += blank(rest.slice(0, through));
-        rest = rest.slice(through);
-        closer = null;
-      }
-      const open = RAW_TEXT_OPENER.exec(rest);
-      if (open === null) return out + rest;
-      const name = open[1];
-      closer = name === undefined ? COMMENT_CLOSER : new RegExp(`</${name}\\s*>`, "i");
-      out += rest.slice(0, open.index) + blank(open[0]);
-      rest = rest.slice(open.index + open[0].length);
-    }
+  // Reads `through` characters of what is ahead, blanked or as typed.
+  const take = (cursor: Cursor, through: number, masked: boolean): void => {
+    const part = cursor.rest.slice(0, through);
+    cursor.out += masked ? blank(part) : part;
+    cursor.rest = cursor.rest.slice(through);
   };
+  // Blanks through the open span's closer; false when the span runs past the node's end.
+  const closeSpan = (cursor: Cursor): boolean => {
+    if (closer === null) return true;
+    const close = closer.exec(cursor.rest);
+    if (close === null) {
+      take(cursor, cursor.rest.length, true);
+      return false;
+    }
+    take(cursor, close.index + close[0].length, true);
+    closer = null;
+    return true;
+  };
+  // Blanks a comment opener and waits for its closer, unless the comment ends on the > or -> right
+  // after the opener, the abruptly closed comment.
+  const openComment = (cursor: Cursor, comment: RegExpExecArray): void => {
+    take(cursor, comment.index, false);
+    take(cursor, comment[0].length, true);
+    const abrupt = ABRUPT_CLOSE.exec(cursor.rest);
+    if (abrupt === null) closer = COMMENT_CLOSER;
+    else take(cursor, abrupt[0].length, true);
+  };
+  // Reads a tag through whole, blanked when it opens a raw-text element, whose closer then waits,
+  // unless the tag is self-closing, <title/> inside a drawing, which opens nothing.
+  const readTag = (cursor: Cursor, tag: RegExpExecArray): void => {
+    const name = (tag[1] ?? "").toLowerCase();
+    const raw = RAW_TEXT_NAMES.has(name);
+    take(cursor, tag.index, false);
+    take(cursor, tag[0].length, raw);
+    if (raw && tag[2] !== "/") closer = new RegExp(`</${name}\\s*>`, "i");
+  };
+  const mask = (markup: string): string => {
+    const cursor: Cursor = { out: "", rest: markup };
+    while (closeSpan(cursor)) {
+      // The next tag or comment opener, whichever comes first; the tag pattern owns where a tag
+      // ends, so an opener inside an attribute value is read through with its tag.
+      const tag = ONE_TAG.exec(cursor.rest);
+      const comment = COMMENT_OPENER.exec(cursor.rest);
+      if (tag === null && comment === null) return cursor.out + cursor.rest;
+      if (comment !== null && (tag === null || comment.index < tag.index))
+        openComment(cursor, comment);
+      else if (tag !== null) readTag(cursor, tag);
+    }
+    return cursor.out;
+  };
+  return { mask, open: () => closer !== null };
 }
 
 /** The placeholders in `text`, an html node's markup with its comments and raw text masked, whose name the page's HTML parses as an unknown element. */
@@ -550,14 +613,17 @@ export async function scan(page: string, parser: Parser): Promise<Scan> {
   // parser put it inside <svg>; the html nodes are masked in page order, so a split-off node inside a
   // textarea is no tag either.
   const unknown = await unknownElements(Bun.markdown.html(page));
-  const mask = rawTextMasker();
+  const masker = rawTextMasker();
   const tree = parser(page);
   // A shortcut or collapsed reference's label must match its definition as typed, so math inside one is
   // left alone and named; a heading's id is made from its text, so math inside one stays as typed.
   const walk = (node: Nodes, inLabel: boolean, inHeading: boolean): void => {
+    // Inside a raw-text element opened by an earlier html node, a fence or a formula is the
+    // element's text to the browser: nothing to draw, typeset, or name.
+    if (node.type !== "html" && masker.open() && "value" in node) return;
     switch (node.type) {
       case "html":
-        result.findings.push(...eatenIn(mask(node.value), span(page, node).line, unknown));
+        result.findings.push(...eatenIn(masker.mask(node.value), span(page, node).line, unknown));
         break;
       case "code":
         if (node.lang?.toLowerCase() === "mermaid") {
@@ -919,6 +985,18 @@ async function renderPage(
 
 async function main(argv: string[]): Promise<number> {
   const command = parseCommand(argv);
+  // Two pages with one stem would write one pair of views: a page under a root folder named
+  // _outside beside the same path outside the working directory, or one page named twice. Judged
+  // before the out directory exists, so a refused run writes nothing; the default directory is
+  // named as <out> until it is made.
+  const stems = new Map<string, string>();
+  const named = command.out === undefined ? "<out>" : resolve(command.out);
+  for (const page of command.pages) {
+    const stem = viewStem(page, named, process.cwd());
+    const first = stems.get(stem);
+    if (first !== undefined) usageError(`${first} and ${page} would both write ${stem}.html`);
+    stems.set(stem, page);
+  }
   let out: string;
   try {
     out =
