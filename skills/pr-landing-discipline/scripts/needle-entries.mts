@@ -6,15 +6,6 @@ import { createHash } from "node:crypto";
 /** The kinds an entry may carry, in the order the file lists them. */
 export const KINDS = ["name", "email", "handle", "path", "host", "provenance", "figure"] as const;
 
-/** The kinds that name a person or a machine: met as whole tokens, and a hit on one is a privacy finding. */
-export const IDENTIFIER_KINDS: ReadonlySet<Kind> = new Set<Kind>([
-  "name",
-  "email",
-  "handle",
-  "path",
-  "host",
-]);
-
 /** The fields an entry carries in the file, and nothing else. */
 const FIELDS = ["id", "kind", "value"] as const;
 

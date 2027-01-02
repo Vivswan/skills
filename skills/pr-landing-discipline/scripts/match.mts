@@ -1,10 +1,10 @@
-// The matcher of the PII grep: the typed needle file read, every needle as one pattern, an identifier's
-// bounded at its Latin edges and any other as typed, and the hits of what a form read, each line in its
+// The matcher of the PII grep: the typed needle file read, every needle as one pattern, an identifier
+// or a phrase bounded at its Latin edges and a figure as typed, and the hits of what a form read, each line in its
 // readings as written and as decoded, each whole in both UTF-16 byte orders. The stops it ends a run
 // with are the command's own, passed in.
 
 import { createHash } from "node:crypto";
-import { IDENTIFIER_KINDS, type Kind, type NeedleEntry, parseEntries } from "./needle-entries.mts";
+import { type Kind, type NeedleEntry, parseEntries } from "./needle-entries.mts";
 import { quoted, readInput, type Stop } from "./util.mts";
 
 /** The byte orders every published file and text is read in as UTF-16, besides its own: a needle in BOM-less UTF-16, which no byte rule tells from a binary file or from UTF-8 text, is met there. */
@@ -19,7 +19,7 @@ const UTF16_FORM: Readonly<Record<(typeof UTF16)[number], "UTF-16LE" | "UTF-16BE
 /** One pattern holds at most this many escaped characters: the engine caps a pattern near a megabyte, and a large old fixture can add that many figures. */
 const PATTERN_CHARS = 64 * 1024;
 
-/** A Latin letter or a digit at an identifier's edge bounds it as a whole token; a CJK edge has no word boundary to hold it to. */
+/** A Latin letter or a digit at a needle's edge bounds it as a whole token; a CJK edge has no word boundary to hold it to. */
 const LATIN_WORD = /^[\p{Script=Latin}\p{N}]$/u;
 
 /** A combining mark belongs to the letter before it: no edge of its own, so a decomposed accent is read through to that letter. */
@@ -28,10 +28,10 @@ const MARK = /^\p{M}$/u;
 /** An ANSI colour code: its ESC, the raw byte or gh's `^[`, parameters split by `;` or `:`, and the m that ends it; a source's spelling of ESC arrives here through the decoded reading. A bare `[m` is none. Case-exact. */
 const ANSI_CODE = "(?-i:(?:\\x1b|\\^\\[)\\[[0-9;:]*m)";
 
-/** Before an identifier's Latin edge, the m ending an ANSI colour code is no glue. */
+/** Before a needle's Latin edge, the m ending an ANSI colour code is no glue. */
 const ANSI_BEFORE = `(?<=${ANSI_CODE})`;
 
-/** Before an identifier's Latin edge: no Latin letter or digit, marks on it or not, where a CJK neighbour is no glue, unless the letter is the m ending an ANSI colour code. */
+/** Before a needle's Latin edge: no Latin letter or digit, marks on it or not, where a CJK neighbour is no glue, unless the letter is the m ending an ANSI colour code. */
 const BEFORE = `(?:(?<![\\p{Script=Latin}\\p{N}]\\p{M}*)|${ANSI_BEFORE})`;
 
 /** A run of percent-encoded bytes in a URL. */
@@ -60,7 +60,7 @@ const LETTER_ESCAPES: Readonly<Record<string, string>> = {
   "/": "/",
 };
 
-/** After an identifier's Latin edge: no Latin letter or digit, and no combining mark, which would change the needle's last letter. */
+/** After a needle's Latin edge: no Latin letter or digit, and no combining mark, which would change the needle's last letter. */
 const AFTER = "(?![\\p{Script=Latin}\\p{N}\\p{M}])";
 
 /** A token's start: a line's start (a diff's `+` there too), whitespace, a double or single quote, a backtick, `(`, `[`, `=`, `:`, or `,`. */
@@ -193,16 +193,17 @@ export function readNeedleFile(
 }
 
 /**
- * An entry as a pattern alternative: its value in NFC, as every text is read, escaped, and for an
- * identifier kind bounded at each Latin edge past any combining mark, so a login is never met
- * inside a longer word and a name meets both its spellings. A handle met as an npm scope,
+ * An entry as a pattern alternative: its value in NFC, as every text is read, escaped, and for every
+ * kind but a figure bounded at each Latin edge past any combining mark, so a login or a phrase is
+ * never met inside a longer word (`regenerated with` holds no `Generated with`) and a name meets
+ * both its spellings; a figure is met wherever its digits run. A handle met as an npm scope,
  * `@<handle>/<package>` where a scope opens, or after a URL path's slash in a registry's tarball
  * path, is a product's coordinate and no hit; after any other `@`, or bare, it is one.
  */
 function alternative(entry: NeedleEntry): string {
   const value = entry.value.normalize("NFC");
   const escaped = RegExp.escape(value);
-  if (!IDENTIFIER_KINDS.has(entry.kind)) return escaped;
+  if (entry.kind === "figure") return escaped;
   const chars = [...value];
   const first = chars.find((char) => !MARK.test(char)) ?? "";
   const last = chars.findLast((char) => !MARK.test(char)) ?? "";
@@ -309,7 +310,7 @@ function escapeDecoded(text: string): string {
   });
 }
 
-/** A text as written and, when it holds percent-encoding or escapes, as decoded, each in NFC: a separator, a CJK letter, or an identifier spelled that way is read as the character it spells, and an encoded Latin letter is glue as a plain one is. */
+/** A text as written and, when it holds percent-encoding or escapes, as decoded, each in NFC: a separator, a CJK letter, or a needle spelled that way is read as the character it spells, and an encoded Latin letter is glue as a plain one is. */
 function readings(text: string): string[] {
   const texts = [text];
   if (text.includes("%")) texts.push(percentDecoded(text));

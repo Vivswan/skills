@@ -30,9 +30,9 @@ import {
   utf16,
 } from "./harness";
 
-// The typed needle file and the reading by kind: an identifier as a whole token, a provenance
-// phrase in content and commit messages alone, a figure as a substring everywhere, the kinds a run
-// declares, the pointer, and the file's shape.
+// The typed needle file and the reading by kind: an identifier and a provenance phrase as whole
+// tokens, the phrase in content and commit messages alone, a figure as a substring everywhere, the
+// kinds a run declares, the pointer, and the file's shape.
 
 const { temp, shim } = piiGrepHarness();
 
@@ -119,7 +119,7 @@ describe("the reading by kind", () => {
     ]);
   });
 
-  test("each identifier kind's token rule: a Latin edge bounds, accented included, a CJK edge does not, a handle as an npm scope where one opens is no hit and in a profile URL is one, and an octal escape ends at \\377", () => {
+  test("each bounded kind's token rule: a Latin edge bounds, a phrase's or accented one too, a CJK edge does not, a figure runs in digits, an npm scope where one opens is no hit and a profile URL's is one, and an octal escape ends at \\377", () => {
     const cases: readonly [Kind, string, string, boolean][] = [
       ["name", "Ada Example", "by Ada Example.", true],
       ["name", "Ada Example", "by Ada Examples", false],
@@ -154,6 +154,15 @@ describe("the reading by kind", () => {
       ["name", "\u4e2d\u6587", "\u4e2d\u6587\u540d", true],
       ["name", "Zo\u00eb", "Zo\u00eblle", false],
       ["handle", "0jdoe", "\\400jdoe", true],
+      ["provenance", "Generated with", "Generated with ExampleBot", true],
+      ["provenance", "Generated with", "The needle file was regenerated with its extras.", false],
+      ["provenance", "Generated with", "Generated without any tool.", false],
+      ["provenance", "Co-Authored-By:", "Co-Authored-By:ExampleBot <ci@example.com>", true],
+      ["provenance", "Co-Authored-By:", "fooCo-Authored-By: ExampleBot <ci@example.com>", false],
+      ["provenance", "real logs", "unreal logs", false],
+      ["provenance", "real logs", "real logstash", false],
+      ["provenance", "measured from", "\\x1b[31mmeasured from a run", true],
+      ["figure", "12345", "build-123456", true],
     ];
     for (const [kind, value, text, hit] of cases) {
       const repo = staged(`${text}\n`);
