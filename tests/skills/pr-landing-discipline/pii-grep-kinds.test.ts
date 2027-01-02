@@ -119,7 +119,7 @@ describe("the reading by kind", () => {
     ]);
   });
 
-  test("each bounded kind's token rule, a provenance phrase's included: a Latin edge bounds, accented included, a CJK edge does not, a figure runs inside digits, a handle as an npm scope where one opens is no hit and in a profile URL is one, and an octal escape ends at \\377", () => {
+  test("each bounded kind's token rule: a Latin edge bounds, a phrase's or accented one too, a CJK edge does not, a figure runs in digits, an npm scope where one opens is no hit and a profile URL's is one, and an octal escape ends at \\377", () => {
     const cases: readonly [Kind, string, string, boolean][] = [
       ["name", "Ada Example", "by Ada Example.", true],
       ["name", "Ada Example", "by Ada Examples", false],
