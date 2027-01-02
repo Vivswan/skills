@@ -52,9 +52,12 @@ Why the placement is a rule and not a taste:
 
 ## Removing a Worktree
 
-`scripts/retire-branch.mts --worktree` removes one worktree and deletes no branch. It refuses a dirty tree (untracked files included, whatever `status.showUntrackedFiles` says, and edits hidden by `assume-unchanged` or `skip-worktree`), a locked tree, an operation in progress, a live process with its cwd inside the tree, and a HEAD or per-worktree ref holding a commit that no branch, tag, or remote-tracking ref reaches.
+`scripts/retire-branch.mts --worktree` removes one worktree and deletes no branch. It refuses a dirty tree (untracked files included, whatever `status.showUntrackedFiles` says, and edits hidden by `assume-unchanged` or `skip-worktree`), a locked tree, an operation in progress, a live process with its cwd inside the tree or naming the tree on its command line (`uv run --project <tree>`, `git -C <tree>`, `<tree>/.venv/bin/python`), and a HEAD or per-worktree ref holding a commit that no branch, tag, or remote-tracking ref reaches.
 
-One limit: an unflagged tracked edit that a clean filter strips, or that `core.checkStat=minimal` hides behind an unchanged size and mtime, can escape every status read, and then neither the script nor git's own check refuses it.
+Two limits:
+
+- **A hidden tracked edit:** an unflagged tracked edit that a clean filter strips, or that `core.checkStat=minimal` hides behind an unchanged size and mtime, can escape every status read, and then neither the script nor git's own check refuses it.
+- **A writer by another spelling:** the command-line scan matches the tree's physical, listed, and registered spellings as written, so a process naming the tree by a relative path or by a symlink other than its registered one can be missed. Look for such a writer yourself before `--execute`.
 
 Rehearse, then remove:
 
@@ -67,7 +70,7 @@ Ignored files die with the tree and block nothing: the rehearsal prints how many
 
 The script removes with `git worktree remove`, never a bare `rm -rf`. Manual deletion leaves the worktree's administrative entry in the shared git dir. Git then keeps treating its branch as checked out, and blocks deleting it, until the entry is pruned ([Pruning a stale entry](#pruning-a-stale-entry)).
 
-Removal does not kill survivors, and a refused live writer is often one: a finished actor's test chain or install runs on for hours. Kill it or wait it out before rehearsing again, and after removing kill any process whose cwd still names the deleted path (lsof lists it with a `(deleted)` suffix).
+Removal does not kill survivors, and a refused live writer is often one: a finished actor's test chain or install runs on for hours. Kill it or wait it out before rehearsing again, and after removing kill any process whose cwd still names the deleted path (lsof lists it with a `(deleted)` suffix). A process that only names the path on its command line (a search for it, a log reader) is refused the same way: know what it is doing and whose it is before killing it.
 
 ### Pruning a stale entry
 
@@ -177,7 +180,7 @@ What each exit means and what to do:
 
 `bun "<skill-dir>/scripts/retire-branch.mts" --help` lists every flag and exit code.
 
-`--original-tip` is for a branch rebased before it landed: the OLD tip must prove landed too, so it never combines with `--pushed`. `--no-writer-check` is for a host where lsof cannot answer, and the run says so out loud.
+`--original-tip` is for a branch rebased before it landed: the OLD tip must prove landed too, so it never combines with `--pushed`. `--no-writer-check` is the one waiver of an exit 3 from the live-writer probe, for a host where the probe cannot answer (no working lsof, or a process table it cannot read whole), once you have looked for writers yourself; the run says so out loud.
 
 A squash or rebase merge leaves the branch's shas off the mainline, so ancestry refuses. A three-way merge settles those: the [retire-branch reference](references/retire-branch.md#a-three-way-merge-settles-squash-and-rebase-merges) owns how `git merge-tree --write-tree` proves the branch landed. The script needs git 2.45 or newer.
 

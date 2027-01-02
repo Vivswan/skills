@@ -152,11 +152,17 @@ const commandOf = (argv: readonly string[]): string =>
 
 // Raw stdout: a path listing need not be valid UTF-8. A null status is a child
 // killed by a signal and must not read as an exit code; a timeout arrives as an
-// error first, with the child's partial output.
-export function spawn(argv: string[], timeoutMs = PROBE_TIMEOUT_MS, input?: Buffer): Run {
+// error first, with the child's partial output. `env` replaces the child's whole
+// environment, for a reading that must be taken under a fixed locale.
+export function spawn(
+  argv: string[],
+  timeoutMs = PROBE_TIMEOUT_MS,
+  input?: Buffer,
+  env: Record<string, string> = childEnv(),
+): Run {
   const [command = "", ...args] = argv;
   const result = spawnSync(command, args, {
-    env: childEnv(),
+    env,
     timeout: timeoutMs,
     maxBuffer: 64 * 1024 * 1024,
     input,

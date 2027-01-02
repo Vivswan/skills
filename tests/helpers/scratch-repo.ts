@@ -80,10 +80,11 @@ export function scratchRepo<Name extends string>(
  * A process parked in `cwd` for lsof to attribute to that directory, held until the caller kills
  * it: `cat` on a pipe this process holds open. No clock, since a park ending mid-test would turn
  * its directory idle; and the pipe closes with this process, so a failed test or a killed runner
- * leaves nothing behind.
+ * leaves nothing behind. `named` paths go on its command line after the pipe, which it reads
+ * first and forever, so they are named and never opened.
  */
-export function park(cwd: string): ReturnType<typeof Bun.spawn> {
-  return Bun.spawn(["cat"], { cwd, stdin: "pipe", stdout: "ignore" });
+export function park(cwd: string, ...named: string[]): ReturnType<typeof Bun.spawn> {
+  return Bun.spawn(["cat", "-", ...named], { cwd, stdin: "pipe", stdout: "ignore" });
 }
 
 /**
