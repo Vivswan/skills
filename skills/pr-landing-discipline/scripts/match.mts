@@ -225,15 +225,13 @@ export function readNeedleFile(
 }
 
 /**
- * An entry as a pattern alternative: its value in NFC, as every text is read, escaped, and for every
- * kind but a figure bounded at each Latin edge past any combining mark, so a login or a phrase is
- * never met inside a longer word (`regenerated with` holds no `Generated with`) and a name meets
- * both its spellings; a figure is met wherever its digits run. A handle met as an npm scope,
- * `@<handle>/<package>` where a scope opens, or after a URL path's slash in a registry's tarball
- * path, is a product's coordinate and no hit; after any other `@`, or bare, it is one. The
- * repository's owner met as its own `<owner>/<repo>`, the whole token after a token's start or a
- * URL's path after a host, is the repository's coordinate and no hit; anywhere else, another
- * repository's or a path's segment included, it is one.
+ * An entry as a pattern alternative: its value in NFC, escaped, and for every kind but a figure
+ * bounded at each Latin edge past any combining mark, so a login or a phrase is never met inside
+ * a longer word and a name meets both its spellings. A handle met as an npm scope where one opens,
+ * or after a URL path's slash in a registry's tarball path, is a product's coordinate and no hit;
+ * the repository's owner met as its own `<owner>/<repo>`, the whole token after a token's start or
+ * a URL's path after a host or `repos/`, is the repository's coordinate and no hit; anywhere else,
+ * a path's segment or another repository's included, each is one.
  */
 function alternative(entry: NeedleEntry, coordinate: Coordinate | null): string {
   const value = entry.value.normalize("NFC");

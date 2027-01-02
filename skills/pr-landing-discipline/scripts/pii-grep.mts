@@ -191,7 +191,6 @@ interface Reading {
   readonly figures: readonly string[];
   readonly figureless: readonly string[];
   readonly unread: readonly Unread[];
-  /** The repository read, whose own coordinate is no hit on its owner's handle; null when the run knows none. */
   readonly coordinate: Coordinate | null;
 }
 

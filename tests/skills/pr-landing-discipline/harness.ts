@@ -273,7 +273,6 @@ export interface Fixture {
 /** A PR as the shim serves it. The PR object's counts follow the lists given, unless `counts` says otherwise. */
 export interface PrSpec {
   readonly repo?: string;
-  /** What the pull request's base names as its repository, `owner/repo`; the API's full name, whatever --repo said. */
   readonly baseRepo?: string;
   readonly title?: string;
   readonly body?: string | null;
