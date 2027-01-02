@@ -8,7 +8,7 @@ metadata:
 
 # Understanding Text
 
-This skill governs text a reader studies to understand or decide: a study page, a question bank, a proposal, an experiment write-up, a report, a tutorial, a blog post. It owns only what differs from working text. The shape rules are the `/working-text` skill's, read first and not restated here.
+This skill governs text a reader studies to understand or decide: a study page, a question bank, a proposal, an experiment write-up, a report, a tutorial, a blog post. It owns only what differs from working text. How it reads is the `/writing-style` skill's, read first and not restated here, and like that page this one is guidelines, not rules: the reader's gain decides each case.
 
 > Text the reader studies and gets. One page owns each idea, a small figure sits beside each concept that reads faster drawn, every source is a link in the sentence that needs it, and every number was recomputed.
 
@@ -47,17 +47,6 @@ The same facts, shown:
 ```
 
 The reader gets the three ratios in one glance. Every number and every qualifier survived, "despite the shorter sequence" included. That is the whole discipline: the device changes, the facts do not.
-
-## What working-text already owns
-
-Read the `/working-text` skill first. These rules hold here unchanged, and this page does not repeat them:
-
-- the device picked from the content, and the gain test on every device change
-- the two layers the skimmer reads, the point first in every section, headings that tell the story
-- one idea per paragraph, one level of nesting, a fence for machine text only
-- one term per thing, a gloss at first use, a mechanism named by what it does
-- a link in the sentence that needs it, never a links or references section
-- the dead-path check on every repository path a page names
 
 ## Structure: one owner page per idea
 
@@ -101,13 +90,15 @@ What never earns one: decoration, a single number, a picture of a table that alr
 
 The format follows what the figure is:
 
-| Figure                            | Format                                                                                                                        |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| a drawn figure in a Markdown page | an SVG file, `width` and `height` set on the root (a renderer that finds neither picks its own size; one run saw 300 px wide) |
-| a screenshot or a photo           | PNG                                                                                                                           |
-| a flow the renderer draws         | Mermaid, the `/working-text` skill's rule                                                                                     |
+| Figure                          | Format                                                                           |
+| ------------------------------- | -------------------------------------------------------------------------------- |
+| a drawn figure, in Markdown     | an SVG file, `width` and `height` set on the root                                |
+| a drawn figure, in LaTeX        | a PDF, or `tikz`                                                                 |
+| a drawn figure, in Word or Docs | an embedded picture with alt text                                                |
+| a screenshot or a photo         | PNG                                                                              |
+| a flow the renderer draws       | Mermaid where the platform draws it, the `/writing-style` skill's platform table |
 
-A chart is drawn with the `/dataviz` skill where installed. Look at every figure you made, rendered, before you place it.
+A renderer that finds neither `width` nor `height` on an SVG root picks its own size; one run saw 300 px wide. A chart is drawn with the `/dataviz` skill where installed. Look at every figure you made, rendered, before you place it.
 
 ## Links
 
@@ -121,7 +112,7 @@ the [canonical tokenization bound](https://arxiv.org/abs/<id>) holds
 
 - **The abstract page over the PDF,** the publisher's or project's own page otherwise, never a search result. Every URL is opened and its title checked against the claim. A link that cannot be checked is not added, and the notes say so.
 - **One link per source per page.**
-- **Never in a heading, in code, or in alt text.** Never a links, references, citations, navigation, or further-reading section: the `/working-text` skill's rule.
+- **Never in a heading, in code, or in alt text.** Never a hand-written links, references, citations, navigation, or further-reading section, the `/writing-style` skill's guideline. A bibliography the platform generates from the citations is their index, not such a section (its Facts).
 - **A common word is not a concept to link:** "bits per byte", never "token".
 
 ## Words
@@ -135,7 +126,7 @@ the [canonical tokenization bound](https://arxiv.org/abs/<id>) holds
 - **Recompute every number:** counts, sizes, ratios, percentages.
 - **Check each formula:** its symbols, signs, factors, and dimensions, and that each step follows from the last.
 - **Check each number tied to a source against the source:** a result, a hyperparameter, a year, an author. What cannot be checked is marked unverified where it appears, with what would settle it.
-- **Keep every hedge the source needs:** "about", "can", "at most", "in that setup". Nothing claims more than its source.
+- **Keep every hedge the source needs:** "about", "can", "at most", "in that setup". Nothing claims more than its source. A hedge is the qualifier the fact needs, never the writer's own softener (the `/writing-style` skill, Words).
 - **A verdict follows from its own answer.** A page's conclusion is derivable from the evidence above it.
 - **Text, tables, figures, and alt text agree** on every number, label, and symbol.
 
@@ -154,11 +145,11 @@ Text the owner locked is never edited: a question quoted as it was asked, a reco
   - A number in a figure absent from the text or carrying another qualifier, or an example not labelled illustrative.
   - A figure away from the text that introduces its concept, or on a page that only mentions the concept.
   - A concept that reads faster drawn with no figure.
-  - A drawn figure shipped as a raster, an SVG root without `width` and `height`, or alt text carrying a link or markup.
+  - A drawn figure shipped as a raster where the platform takes a vector, an SVG root without `width` and `height`, or alt text carrying a link or markup.
 - **Links:**
   - A concept another page owns named plain before its first link, or a second link to one owner or one source on a page.
   - A source named with no link at its first mention, a PDF or search-result link, or a link whose page title does not match the claim.
-  - A link in a heading, in code, or in alt text, or a links, references, citations, navigation, or further-reading section.
+  - A link in a heading, in code, or in alt text, or a hand-written links, references, citations, navigation, or further-reading section (a generated bibliography is not one).
 - **Words:** two names for one thing anywhere in the document, a symbol used before its gloss or meaning two things, or a stray mention left standing.
 - **Correctness:**
   - A number that does not recompute, a formula whose step does not follow, or a source number that disagrees with the source.

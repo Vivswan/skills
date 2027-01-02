@@ -1,0 +1,7 @@
+# Codex sidecar for this skill. The interface block mirrors
+# .codex-plugin/plugin.json (displayName, shortDescription, brandColor) and
+# the SKILL.md H1; the smoke test keeps them identical.
+interface:
+  display_name: "Writing Style"
+  short_description: "How any text reads: device, shape, words, facts."
+  brand_color: "#0369A1"

@@ -119,7 +119,7 @@ Each page carries the specimens for its surface: before, the tree, what it showe
 
 - `/code-standards`: the file inside the folder (named after its main thing, siblings share a template) and the pure-move PR. Its structure page hands the folders themselves to this skill.
 - `/no-invalid-states`: a leaf legal only under another leaf, once drawn as a branch, becomes a type.
-- `/working-text`: the tree picture is a device, and the words beside it follow that skill.
+- `/writing-style`: the tree picture is a device, and the words beside it follow that skill.
 - `/orchestrator-mode`: a brief that touches a layout, a CLI, or docs points here.
 
 ## Review Criteria

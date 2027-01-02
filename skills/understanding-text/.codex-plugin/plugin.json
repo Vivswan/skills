@@ -21,7 +21,7 @@
   "interface": {
     "displayName": "Understanding Text",
     "shortDescription": "Text a reader studies: owners, figures, sources, numbers.",
-    "longDescription": "Fires when text a reader studies to understand or decide is written or reviewed: a study page, a question bank, a proposal, an experiment write-up, a report, a tutorial, a blog post. One page owns each idea and the others link to it, a small figure sits beside each concept that reads faster drawn, the owner and the source are linked at the first mention, one name serves each thing, and every number is recomputed. The shape rules stay with working-text.",
+    "longDescription": "Fires when text a reader studies to understand or decide is written or reviewed: a study page, a question bank, a proposal, an experiment write-up, a report, a tutorial, a blog post. One page owns each idea and the others link to it, a small figure sits beside each concept that reads faster drawn, the owner and the source are linked at the first mention, one name serves each thing, and every number is recomputed. How it reads is writing-style's.",
     "developerName": "Vivswan",
     "category": "Developer Tools",
     "capabilities": ["Read", "Write", "Edit"],

@@ -1,6 +1,6 @@
 # Writing Loop
 
-`/writing-loop` runs eight passes over text that already exists, each reading every page in full and changing only what it owns, with a reviewer panel after a pass and a fresh re-check before anything publishes. It owns the process. The rules come from the text's kind page, [`/working-text`](../working-text/) or [`/understanding-text`](../understanding-text/), and the loop never runs with neither open.
+`/writing-loop` runs eight passes over text that already exists, each reading every page in full and changing only what it owns, with a reviewer panel after a pass and a fresh re-check before anything publishes. It owns the process. The guidelines come from [`/writing-style`](../writing-style/) and the text's kind page, [`/working-text`](../working-text/) or [`/understanding-text`](../understanding-text/), and the loop never runs with neither kind page open.
 
 | #   | Pass        | Owns                                                                     |
 | --- | ----------- | ------------------------------------------------------------------------ |
@@ -24,7 +24,7 @@ npx skills add Vivswan/skills -g --skill writing-loop
 With the pages it runs beside:
 
 ```bash
-npx skills add Vivswan/skills -g --skill writing-loop --skill working-text --skill understanding-text \
+npx skills add Vivswan/skills -g --skill writing-loop --skill writing-style --skill working-text --skill understanding-text \
   --skill rubber-duck-review --skill think-in-trees
 ```
 

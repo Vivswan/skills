@@ -31,6 +31,7 @@ body:
         - working-text
         - worktree-hygiene
         - writing-loop
+        - writing-style
         - Not skill-specific (catalog, install, or tooling)
     validations:
       required: true

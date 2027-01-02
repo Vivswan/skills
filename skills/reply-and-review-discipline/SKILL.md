@@ -84,7 +84,7 @@ Who owns the repository sets the recommendation, not who wrote the PR:
 
 1. **Collect the candidates:** every installed skill declaring a `## Review Criteria` section, found the way the `/rubber-duck-review` skill's companion-skills step finds them.
    - That skill itself is a candidate, for a read-only cross-model pass over the PR's diff.
-   - So is `/working-text`, when the PR touches working text (a page, a comment, a description).
+   - So are `/writing-style` and `/working-text`, when the PR touches working text (a page, a comment, a description).
 2. **Read the memories:** the memories available to the session (the index, where the memory system keeps one, and this project's memories).
    - A standing correction about this repository, a rule the user gave the last time a PR like this was reviewed, a library the user prefers over hand-rolling: each one adds a lens, drops one, or sharpens the recommendation.
    - Give each in the dialog as the reason for that choice.
@@ -97,7 +97,8 @@ Who owns the repository sets the recommendation, not who wrote the PR:
    | **`/rubber-duck-review` on the diff** | a second model, read-only, before staging            |
    | **`/never-twice` criteria**           | a retry loop repeating a fix from PR #98             |
    | `/code-standards` criteria            | their standards, memory: a library over hand-rolling |
-   | `/working-text`                       | `docs/retries.md`, a new page                        |
+   | `/writing-style`                      | `docs/retries.md`, a new page                        |
+   | `/working-text`                       | `docs/retries.md`, a repository page                 |
    | `/no-invalid-states`                  | no lifecycle flags or repeated guards in the diff    |
    | `/verify-with-controls`               | no zero, alarm, or success claim in the body         |
 

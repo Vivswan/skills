@@ -1,6 +1,6 @@
 # The Report and the Brief
 
-The shape the sweep's report takes, and the brief each per-repository thread gets, once the owner says go. Both follow the `/working-text` skill; the report is read by the owner, the brief by a cold agent.
+The shape the sweep's report takes, and the brief each per-repository thread gets, once the owner says go. Both follow the `/writing-style` skill; the report is read by the owner, the brief by a cold agent.
 
 ## The Report
 
