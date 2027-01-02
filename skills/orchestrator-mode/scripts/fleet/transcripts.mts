@@ -53,6 +53,9 @@ const SHUTDOWN_RESPONSE = "shutdown_response";
 // `\n` as a byte, for the search over the raw buffer before it is decoded.
 const NEWLINE = 0x0a;
 
+/** The bytes one read of a transcript takes at a time: a fold holds one chunk and one line, never the file, so its peak memory is flat in the file's size. */
+const READ_CHUNK_BYTES = 256 * 1024;
+
 /**
  * A tool call with no result yet: mid-call, or killed with the agent. `taskId` is the name an Agent
  * call gives its child (what a TaskStop later takes), a TaskStop's own task_id, or a SendMessage's
@@ -138,24 +141,6 @@ export interface Cursor {
 export interface Transcript {
   cursor: Cursor;
   state: Activity;
-}
-
-/** What one read of a transcript returned: the complete new lines and where the next read starts. */
-export interface Increment {
-  /** The complete lines since the cursor that parsed as a JSON object, in file order. */
-  lines: Record<string, unknown>[];
-
-  /** The complete lines since the cursor that were not a JSON object. */
-  skipped: number;
-
-  /** Past the last newline read, so an unfinished tail is read again. */
-  cursor: Cursor;
-
-  /** The file's mtime at the read; it floors `lastMovedAt`, so a transcript mid-write counts as moving. */
-  mtimeMs: number;
-
-  /** Another inode, or smaller than the size seen: replaced, truncated, or rotated, so the read started over. */
-  restarted: boolean;
 }
 
 /** The `agent-<agentId>.meta.json` beside a transcript; its mtime is the spawn time. */
@@ -577,23 +562,6 @@ export function isStopped(parent: Activity, agentId: string, name: string | null
   return id !== undefined && parent.children[id]?.outcome === "stopped";
 }
 
-function readBytes(fd: number, from: number, length: number): Buffer {
-  const buffer = Buffer.allocUnsafe(length);
-  let filled = 0;
-  while (filled < length) {
-    const read = readSync(fd, buffer, filled, length - filled, from + filled);
-    if (read === 0) break;
-    filled += read;
-  }
-  return buffer.subarray(0, filled);
-}
-
-/**
- * Opens `path` for reading without blocking and refuses anything but a regular file: a FIFO in a
- * transcript's or a sidecar's place would otherwise hold the open forever. The caller closes `fd`.
- *
- * @throws {Error} the path is not a regular file, or cannot be opened
- */
 function openRegularFile(path: string): { fd: number; stat: Stats } {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   const stat = fstatSync(fd);
@@ -604,70 +572,88 @@ function openRegularFile(path: string): { fd: number; stat: Stats } {
   return { fd, stat };
 }
 
-/**
- * The complete lines appended since `cursor`, each parsed; a line that is not a JSON object is
- * counted in `skipped`.
- *
- * @throws {Error} the path is not a regular file, or cannot be opened
- */
-export function readIncrement(path: string, cursor: Cursor): Increment {
-  const { fd, stat } = openRegularFile(path);
-  try {
-    const replaced = cursor.ino !== null && stat.ino !== cursor.ino;
-    const restarted = replaced || stat.size < cursor.size;
-    const from = restarted ? 0 : cursor.offset;
-    const bytes = readBytes(fd, from, stat.size - from);
-    const complete = bytes.lastIndexOf(NEWLINE) + 1;
-
-    const lines: Record<string, unknown>[] = [];
-    let skipped = 0;
-    for (const raw of bytes.subarray(0, complete).toString("utf8").split("\n")) {
-      if (raw === "") continue;
-      const line = parseRecord(raw);
-      if (line === null) skipped += 1;
-      else lines.push(line);
-    }
-
-    return {
-      lines,
-      skipped,
-      cursor: { offset: from + complete, ino: stat.ino, size: stat.size },
-      mtimeMs: stat.mtimeMs,
-      restarted,
-    };
-  } finally {
-    closeSync(fd);
-  }
-}
-
 /** A transcript nothing has been read from: the cursor at byte 0 and an empty state. */
 export function initialTranscript(): Transcript {
   return { cursor: { offset: 0, ino: null, size: 0 }, state: initialActivity() };
 }
 
+/** One complete line folded into `state`: a JSON object through the reducer, anything else counted as skipped, an empty line nothing. */
+function foldLine(state: Activity, raw: string): void {
+  if (raw === "") return;
+  const line = parseRecord(raw);
+  if (line === null) state.skipped += 1;
+  else reduce(state, line);
+}
+
 /**
- * Reads what `path` appended since the last call into `transcript`, in place. A file that shrank
- * or was replaced starts the state over, silently.
+ * Folds the complete lines in `[from, end)` of `fd` into `state`, one chunk at a time: the bytes
+ * held are one chunk and the unfinished line carried across chunks, never the file, and a line is
+ * decoded whole after its pieces are joined, so a multibyte character cut by a chunk edge is intact.
+ * A file that shrinks under the read ends it early; the cursor keeps the size seen before it, so
+ * the next poll reads the shrink and starts over.
+ *
+ * @returns the bytes consumed through the last newline
+ */
+function foldLines(fd: number, from: number, end: number, state: Activity): number {
+  const chunk = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, end - from));
+  let carried: Buffer[] = [];
+  let position = from;
+  let consumed = 0;
+  while (position < end) {
+    const read = readSync(fd, chunk, 0, Math.min(chunk.length, end - position), position);
+    if (read === 0) break;
+    const filled = chunk.subarray(0, read);
+    let start = 0;
+    for (
+      let newline = filled.indexOf(NEWLINE);
+      newline !== -1;
+      newline = filled.indexOf(NEWLINE, start)
+    ) {
+      const piece = filled.subarray(start, newline);
+      const line = carried.length === 0 ? piece : Buffer.concat([...carried, piece]);
+      carried = [];
+      foldLine(state, line.toString("utf8"));
+      start = newline + 1;
+      consumed = position + start - from;
+    }
+    if (start < read) carried.push(Buffer.from(filled.subarray(start)));
+    position += read;
+  }
+  return consumed;
+}
+
+/**
+ * Reads what `path` appended since the last call into `transcript`, in place, a chunk at a time. A
+ * file that shrank or was replaced starts the state over, silently. A file read to its end is not
+ * read again until it grows. A read that throws midway leaves the transcript half folded, so a
+ * caller folds into a copy it keeps only when the read returns.
  *
  * @returns whether the file changed since the last read
  * @throws {Error} the path is not a regular file, or cannot be opened
  */
 export function readTranscript(transcript: Transcript, path: string): boolean {
-  const increment = readIncrement(path, transcript.cursor);
-  if (increment.restarted) transcript.state = initialActivity();
+  const { fd, stat } = openRegularFile(path);
+  try {
+    const replaced = transcript.cursor.ino !== null && stat.ino !== transcript.cursor.ino;
+    const restarted = replaced || stat.size < transcript.cursor.size;
+    const from = restarted ? 0 : transcript.cursor.offset;
+    if (restarted) transcript.state = initialActivity();
 
-  for (const line of increment.lines) reduce(transcript.state, line);
-  transcript.state.skipped += increment.skipped;
-  moveTo(transcript.state, new Date(increment.mtimeMs).toISOString());
+    const consumed = from < stat.size ? foldLines(fd, from, stat.size, transcript.state) : 0;
+    moveTo(transcript.state, new Date(stat.mtimeMs).toISOString());
 
-  // Bytes inside an unfinished line are movement too (the agent is mid-write), and so is a line
-  // completed at the same size.
-  const moved =
-    increment.restarted ||
-    increment.cursor.size !== transcript.cursor.size ||
-    increment.cursor.offset !== transcript.cursor.offset;
-  transcript.cursor = increment.cursor;
-  return moved;
+    // Bytes inside an unfinished line are movement too (the agent is mid-write), and so is a line
+    // completed at the same size.
+    const cursor = { offset: from + consumed, ino: stat.ino, size: stat.size };
+    const moved =
+      restarted ||
+      cursor.size !== transcript.cursor.size ||
+      cursor.offset !== transcript.cursor.offset;
+    transcript.cursor = cursor;
+    return moved;
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**

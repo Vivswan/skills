@@ -19,7 +19,6 @@ import {
   initialTranscript,
   isStopped,
   locateSession,
-  readIncrement,
   readSidecar,
   readTranscript,
   reduce,
@@ -132,6 +131,31 @@ function idle(name: string): string {
 
 function fold(lines: Line[]): Activity {
   return lines.reduce(reduce, initialTranscript().state);
+}
+
+/** The reader's module, by its path, for a script that reads a transcript in a process of its own. */
+const TRANSCRIPTS_MODULE = join(
+  import.meta.dir,
+  "../../../skills/orchestrator-mode/scripts/fleet/transcripts.mts",
+);
+
+/** `mib` MiB of tool-result lines, each about 1.8 KiB and unlike every other, appended in batches. */
+function writeLines(file: string, mib: number): void {
+  const target = mib * 1024 * 1024;
+  const batch: string[] = [];
+  let written = 0;
+  writeFileSync(file, "");
+  for (let i = 0; written < target; i += 1) {
+    const content = `${i}:${"-".repeat(1700)}`;
+    const line = JSON.stringify(toolResult(at(0, i % 60), `toolu_${i}`, { content }));
+    batch.push(line);
+    written += Buffer.byteLength(line) + 1;
+    if (batch.length === 512) {
+      appendFileSync(file, `${batch.join("\n")}\n`);
+      batch.length = 0;
+    }
+  }
+  if (batch.length > 0) appendFileSync(file, `${batch.join("\n")}\n`);
 }
 
 /** Every fixture opens with an assistant line at `at(0)`, so the newest run begins there until an input and the line after it move it. */
@@ -1186,9 +1210,65 @@ describe("the incremental reader", () => {
     });
     expect(transcript.cursor.ino).toBe(before.ino);
 
-    expect(() => readIncrement(dir, { offset: 0, ino: null, size: 0 })).toThrow(
-      `${dir} is not a regular file`,
+    expect(() => readTranscript(initialTranscript(), dir)).toThrow(`${dir} is not a regular file`);
+  });
+
+  test("a line cut by a chunk edge inside a multibyte character is one line, decoded whole: the path it names is kept to the character", () => {
+    const dir = temp.dir("fleet-transcripts-");
+    const file = join(dir, `agent-${AGENT}.jsonl`);
+    // The first chunk edge, 256 KiB in, falls between the two bytes of an e-acute when an odd
+    // count of bytes precedes the run of them. One envelope is built, measured, and given its
+    // path, since a second build's ids may be a digit longer; a path too long for the filesystem
+    // is kept as named.
+    const opening = '"file_path":"/';
+    const envelope = JSON.stringify(toolUse(at(0), "toolu_01", "Read", { file_path: "/" }));
+    const before = Buffer.byteLength(envelope.slice(0, envelope.indexOf(opening) + opening.length));
+    const lead = (256 * 1024 - before) % 2 === 0 ? "x" : "";
+    const path = `/${lead}${"\u00e9".repeat(200_000)}/notes.md`;
+    const line = envelope.replace(`${opening}"`, `"file_path":${JSON.stringify(path)}`);
+    writeFileSync(file, `${line}\n`);
+    const transcript = initialTranscript();
+    expect(readTranscript(transcript, file)).toBe(true);
+    expect(transcript.state.lines).toBe(1);
+    expect(transcript.state.skipped).toBe(0);
+    expect(Object.keys(transcript.state.named)).toEqual([path]);
+    expect(transcript.cursor.offset).toBe(Buffer.byteLength(line) + 1);
+  });
+
+  test("the reader's peak memory is flat in the transcript's size: a 36 MiB file costs under 24 MiB more than a 4 MiB one, each read in its own process", () => {
+    const dir = temp.dir("fleet-transcripts-");
+    const script = join(dir, "read-transcript.mts");
+    writeFileSync(
+      script,
+      [
+        'import { readFileSync } from "node:fs";',
+        `import { initialTranscript, readTranscript } from ${JSON.stringify(TRANSCRIPTS_MODULE)};`,
+        "const transcript = initialTranscript();",
+        "readTranscript(transcript, Bun.argv[2]);",
+        'const status = process.platform === "linux" ? readFileSync("/proc/self/status", "utf8") : "";',
+        "const hwm = /VmHWM:\\s+(\\d+) kB/.exec(status);",
+        "const peakKiB = hwm ? Number(hwm[1]) : process.resourceUsage().maxRSS;",
+        "console.log(JSON.stringify({ lines: transcript.state.lines, peakKiB }));",
+        "",
+      ].join("\n"),
     );
+    const readInItsOwnProcess = (mib: number) => {
+      const file = join(dir, `agent-${mib}.jsonl`);
+      writeLines(file, mib);
+      const run = Bun.spawnSync([process.execPath, script, file], {
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect({ code: run.exitCode, stderr: run.stderr.toString() }).toEqual({
+        code: 0,
+        stderr: "",
+      });
+      return JSON.parse(run.stdout.toString()) as { lines: number; peakKiB: number };
+    };
+    const small = readInItsOwnProcess(4);
+    const large = readInItsOwnProcess(36);
+    expect(large.lines).toBeGreaterThan(small.lines * 8);
+    expect(large.peakKiB - small.peakKiB).toBeLessThan(24 * 1024);
   });
 });
 
