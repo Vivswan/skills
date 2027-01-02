@@ -70,7 +70,7 @@ An identifier is any of `name`, `email`, `handle`, `path`, and `host`:
 
 ## The extras file
 
-`--extras <file>` names the entries the machine cannot know: a participant's handle, another machine's host, an old fixture's figure. One JSON object per line with `kind` and `value` alone, the id computed on the read. It lives outside the repository and is read again on every rebuild.
+`--extras <file>` names the entries the machine cannot know: a participant's handle, another machine's host, an old fixture's figure. One JSON object per line with `kind` and `value` alone, the id computed on the read. It lives outside the repository and is read only when the rebuild names it, so the rebuild command carries the same `--extras` every time: a rebuild without it drops what only the extras supplied, a machine's own letters-only host included.
 
 ```jsonl
 {"kind":"handle","value":"work-bot"}
