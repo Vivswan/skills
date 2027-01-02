@@ -273,6 +273,8 @@ export interface Fixture {
 /** A PR as the shim serves it. The PR object's counts follow the lists given, unless `counts` says otherwise. */
 export interface PrSpec {
   readonly repo?: string;
+  /** What the pull request's base names as its repository, `owner/repo`; the API's full name, whatever --repo said. */
+  readonly baseRepo?: string;
   readonly title?: string;
   readonly body?: string | null;
   readonly commits: readonly Commit[];
@@ -416,7 +418,7 @@ function prObject(spec: PrSpec): Route {
     comments: spec.counts?.comments ?? (spec.issueComments ?? []).length,
     review_comments: spec.counts?.review_comments ?? (spec.reviewComments ?? []).length,
     head: { sha: HEAD },
-    base: { sha: BASE },
+    base: { sha: BASE, repo: { full_name: spec.baseRepo ?? REPO } },
   });
 }
 
