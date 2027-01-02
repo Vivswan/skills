@@ -63,6 +63,15 @@ const LETTER_ESCAPES: Readonly<Record<string, string>> = {
 /** After an identifier's Latin edge: no Latin letter or digit, and no combining mark, which would change the needle's last letter. */
 const AFTER = "(?![\\p{Script=Latin}\\p{N}\\p{M}])";
 
+/**
+ * An `@` inside a token, `x@<handle>` or `user+@<handle>`: it opens no npm scope. An `@` opens one only at a token's start:
+ * a line's start (a diff's `+` there included), a space, a quote, an opening parenthesis or square bracket, a slash, `=`, `:`, or `,`.
+ */
+const TOKEN_AT = "(?<=(?<!^)(?<![\\s\"'`(\\[=:,/])(?<!^\\+)@)";
+
+/** What follows a handle when it is an npm scope: a slash and a package name's first character. */
+const SCOPE_TAIL = "\\/[A-Za-z0-9._~-]";
+
 /** The needle file as a run read it: how many needles it took, the kinds it read, and the file's digest. */
 export interface NeedlesRead {
   readonly needles: number;
@@ -180,7 +189,13 @@ export function readNeedleFile(
   };
 }
 
-/** An entry as a pattern alternative: its value in NFC, as every text is read, escaped, and for an identifier kind bounded at each Latin edge past any combining mark, so a login is never met inside a longer word and a name meets both its spellings. */
+/**
+ * An entry as a pattern alternative: its value in NFC, as every text is read, escaped, and for an
+ * identifier kind bounded at each Latin edge past any combining mark, so a login is never met
+ * inside a longer word and a name meets both its spellings. A handle met as an npm scope,
+ * `@<handle>/<package>` at a token's start, is a product's coordinate and no hit; after any other
+ * `@`, or bare, it is one.
+ */
 function alternative(entry: NeedleEntry): string {
   const value = entry.value.normalize("NFC");
   const escaped = RegExp.escape(value);
@@ -190,6 +205,8 @@ function alternative(entry: NeedleEntry): string {
   const last = chars.findLast((char) => !MARK.test(char)) ?? "";
   const before = LATIN_WORD.test(first) ? BEFORE : "";
   const after = LATIN_WORD.test(last) ? AFTER : "";
+  if (entry.kind === "handle")
+    return `(?:(?<!@)${before}${escaped}${after}|(?<=@)${escaped}${after}(?!${SCOPE_TAIL})|${TOKEN_AT}${escaped}${after}(?=${SCOPE_TAIL}))`;
   return `${before}${escaped}${after}`;
 }
 
