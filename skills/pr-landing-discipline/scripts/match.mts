@@ -63,10 +63,7 @@ const LETTER_ESCAPES: Readonly<Record<string, string>> = {
 /** After an identifier's Latin edge: no Latin letter or digit, and no combining mark, which would change the needle's last letter. */
 const AFTER = "(?![\\p{Script=Latin}\\p{N}\\p{M}])";
 
-/**
- * An `@` inside a token, `x@<handle>` or `user+@<handle>`: it opens no npm scope. An `@` opens one only at a token's start:
- * a line's start (a diff's `+` there included), a space, a quote, an opening parenthesis or square bracket, a slash, `=`, `:`, or `,`.
- */
+/** An `@` inside a token, `x@<handle>` or `user+@<handle>`: it opens no npm scope, which opens only at a token's start: a line's start (a diff's `+` there too), whitespace, a double or single quote, a backtick, `(`, `[`, a slash, `=`, `:`, or `,`. */
 const TOKEN_AT = "(?<=(?<!^)(?<![\\s\"'`(\\[=:,/])(?<!^\\+)@)";
 
 /** What follows a handle when it is an npm scope: a slash and a package name's first character. */
