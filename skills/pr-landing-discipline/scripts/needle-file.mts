@@ -257,10 +257,13 @@ function machineSource(): Gathered {
   if (result.missing || result.status !== 0) broken(`${argv.join(" ")} did not answer`);
   const [host] = linesOf(result.stdout);
   if (host !== undefined) {
-    entries.push(entryOf("host", host));
-    // A shell prompt shows the first label of a dotted name, so that label is a host of its own.
-    const [label] = host.split(".");
-    if (label !== undefined && label !== "" && label !== host) entries.push(entryOf("host", label));
+    // A dotted name is a host needle whole. A label alone, the first of a dotted name or the whole
+    // of a plain one, is a needle bare when a digit, a hyphen, or an underscore makes it a machine's
+    // name; one of letters alone is an ordinary word as often as not (main, dev, runner), met in any
+    // prose or code, so it is read where a shell prompt shows it, right after the login's @.
+    const [label = ""] = host.split(".");
+    if (label !== host) entries.push(entryOf("host", host));
+    if (label !== "") entries.push(entryOf("host", /^[a-z]+$/i.test(label) ? `@${label}` : label));
   }
   return { label: "machine", entries };
 }
