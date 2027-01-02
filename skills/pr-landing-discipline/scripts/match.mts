@@ -185,10 +185,6 @@ function alternative(entry: NeedleEntry): string {
   const value = entry.value.normalize("NFC");
   const escaped = RegExp.escape(value);
   if (!IDENTIFIER_KINDS.has(entry.kind)) return escaped;
-  // A host in its prompt form, `@<label>`, allows colour codes between the @ and the label, as a
-  // prompt that colours its host prints them.
-  if (entry.kind === "host" && value.startsWith("@"))
-    return `@${ANSI_CODE}*${RegExp.escape(value.slice(1))}${AFTER}`;
   const chars = [...value];
   const first = chars.find((char) => !MARK.test(char)) ?? "";
   const last = chars.findLast((char) => !MARK.test(char)) ?? "";

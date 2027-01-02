@@ -58,7 +58,7 @@ The lead builds the session's needle file once at session start, outside the rep
 
 ```bash
 export NEEDLE_FILE=/tmp/fleet-<sessionId>/needles.jsonl
-bun "<pr-landing-discipline skill-dir>/scripts/needle-file.mts" [--extras <file>]
+bun "<pr-landing-discipline skill-dir>/scripts/needle-file.mts"    # with an extras file, add --extras <file> each time
 ```
 
 What an entry is, how each kind is matched, and the extras file are that skill's `references/needle-file.md`.
@@ -76,8 +76,8 @@ The holder is the lead at a report or a gate, and the monitor subagent on its sw
 ```bash
 wt=<the track's worktree, absolute>
 bun --cwd "$wt" "<pr-landing-discipline skill-dir>/scripts/pii-grep.mts" \
-  --range <base-remote>/<mainline>...HEAD --needles "$NEEDLE_FILE" \
-  [--fixture <path of the replaced real-data fixture>]
+  --range <base-remote>/<mainline>...HEAD --needles "$NEEDLE_FILE"
+# with a replaced real-data fixture, add --fixture <its path>
 ```
 
 - **The checkout read:** `--cwd` is the track's worktree, since the script reads the checkout it runs in, and the script path is the `/pr-landing-discipline` skill's, not this skill's.

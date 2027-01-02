@@ -40,7 +40,7 @@ Two commands carry it. `scripts/needle-file.mts` writes the session's needle fil
 
 ```bash
 export NEEDLE_FILE=/tmp/needles.jsonl        # once per session, outside the repository
-bun "<skill-dir>/scripts/needle-file.mts"    # at session start, and again on demand
+bun "<skill-dir>/scripts/needle-file.mts"    # at session start, and again on demand; with an extras file, add --extras <file> each time
 bun "<skill-dir>/scripts/pii-grep.mts" --pr 42 --repo example-org/example \
   --fixture tests/fixtures/profile.json
 ```
