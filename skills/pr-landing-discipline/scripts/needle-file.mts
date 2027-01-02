@@ -48,6 +48,9 @@ const HANDLE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 /** The user line the Hugging Face CLI prints: `user: <name>` for a person, `user=<name> orgs=...` on one line when it detects a coding agent. */
 const HF_USER = /^user[:=]\s*(\S+)/;
 
+/** A label of letters alone, in any script, each letter with the marks it carries: an ordinary word as often as not, so no host needle. */
+const WORD = /^(?:\p{L}\p{M}*)+$/u;
+
 /** The step label column: the longest label, huggingface, plus two spaces. */
 const LABEL_WIDTH = 13;
 
@@ -258,12 +261,17 @@ function machineSource(): Gathered {
   const [host] = linesOf(result.stdout);
   if (host !== undefined) {
     // A dotted name is a host needle whole. A label alone, the first of a dotted name or the whole
-    // of a plain one, is a needle bare when a digit, a hyphen, or an underscore makes it a machine's
-    // name; one of letters alone is an ordinary word as often as not (main, dev, runner), met in any
-    // prose or code, so it is read where a shell prompt shows it, right after the login's @.
+    // of a plain one, is a needle when a character that is no letter (a digit, a hyphen, an
+    // underscore) makes it a machine's name. One of letters alone is an ordinary word as often as
+    // not (main, dev, runner), met in prose, code, and other machines' prompts alike, and names
+    // nobody, so it is no needle. A machine's own such name goes through --extras as typed.
     const [label = ""] = host.split(".");
     if (label !== host) entries.push(entryOf("host", host));
-    if (label !== "") entries.push(entryOf("host", /^[a-z]+$/i.test(label) ? `@${label}` : label));
+    if (label !== "" && !WORD.test(label.normalize("NFC"))) entries.push(entryOf("host", label));
+  }
+  if (entries.length === 0) {
+    const reason = host === undefined ? "or host name" : "and the host name is letters alone";
+    return { label: "machine", entries, none: `no home path, ${reason}` };
   }
   return { label: "machine", entries };
 }

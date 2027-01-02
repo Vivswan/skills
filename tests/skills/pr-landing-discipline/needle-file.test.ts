@@ -525,14 +525,42 @@ describe("needle-file.mts", () => {
     expect(existsSync(latin1.out)).toBe(false);
   });
 
-  test("a plain host of letters alone is read in its prompt form, one with a digit, a hyphen, or an underscore bare, and a dotted one's first label the same way", () => {
+  test("a plain host of letters alone, in any script and spelling, is no needle, one with a character that is no letter is, and a dotted one is whole with its first label judged the same way", () => {
     const word = setUp({ host: "main" });
     const wordRun = run(word, ["--out", word.out], word.dir);
     expect([wordRun.code, wordRun.stderr]).toEqual([EXIT_OK, ""]);
-    expect(wordRun.stdout).toContain("machine      1 path, 1 host\n");
-    const wordFile = readFileSync(word.out, "utf8");
-    expect(wordFile).toContain(`${entryLine(entryOf("host", "@main"))}\n`);
-    expect(wordFile).not.toContain('"value":"main"');
+    expect(wordRun.stdout).toContain("machine      1 path\n");
+    expect(readFileSync(word.out, "utf8")).not.toContain('"kind":"host"');
+
+    const otherScript = setUp({ host: "\u03b1\u03b2\u03b3.example.net" });
+    const otherScriptRun = run(otherScript, ["--out", otherScript.out], otherScript.dir);
+    expect([otherScriptRun.code, otherScriptRun.stderr]).toEqual([EXIT_OK, ""]);
+    expect(otherScriptRun.stdout).toContain("machine      1 path, 1 host\n");
+    expect(readFileSync(otherScript.out, "utf8")).not.toContain('"value":"\u03b1\u03b2\u03b3"');
+
+    const decomposed = setUp({ host: "Zoe\u0308" });
+    const decomposedRun = run(decomposed, ["--out", decomposed.out], decomposed.dir);
+    expect([decomposedRun.code, decomposedRun.stderr]).toEqual([EXIT_OK, ""]);
+    expect(decomposedRun.stdout).toContain("machine      1 path\n");
+    expect(readFileSync(decomposed.out, "utf8")).not.toContain('"kind":"host"');
+
+    const marked = setUp({ host: "\u0926\u093f\u0932\u094d\u0932\u0940" });
+    const markedRun = run(marked, ["--out", marked.out], marked.dir);
+    expect([markedRun.code, markedRun.stderr]).toEqual([EXIT_OK, ""]);
+    expect(markedRun.stdout).toContain("machine      1 path\n");
+    expect(readFileSync(marked.out, "utf8")).not.toContain('"kind":"host"');
+
+    const bare = setUp({ host: "Runner" });
+    const bareRun = run(bare, ["--out", bare.out], bare.dir, { HOME: "/" });
+    expect([bareRun.code, bareRun.stderr]).toEqual([EXIT_OK, ""]);
+    expect(bareRun.stdout).toContain(
+      "machine      none, no home path, and the host name is letters alone\n",
+    );
+
+    const silent = setUp({ host: "" });
+    const silentRun = run(silent, ["--out", silent.out], silent.dir, { HOME: "/" });
+    expect([silentRun.code, silentRun.stderr]).toEqual([EXIT_OK, ""]);
+    expect(silentRun.stdout).toContain("machine      none, no home path, or host name\n");
 
     const machine = setUp({ host: "coder-alice-gpu" });
     const machineRun = run(machine, ["--out", machine.out], machine.dir);
@@ -545,11 +573,11 @@ describe("needle-file.mts", () => {
     const dotted = setUp({ host: "dev.example.net" });
     const dottedRun = run(dotted, ["--out", dotted.out], dotted.dir);
     expect([dottedRun.code, dottedRun.stderr]).toEqual([EXIT_OK, ""]);
-    expect(dottedRun.stdout).toContain("machine      1 path, 2 hosts\n");
+    expect(dottedRun.stdout).toContain("machine      1 path, 1 host\n");
     const dottedFile = readFileSync(dotted.out, "utf8");
-    expect(dottedFile).toContain(`${entryLine(entryOf("host", "@dev"))}\n`);
     expect(dottedFile).toContain(`${entryLine(entryOf("host", "dev.example.net"))}\n`);
     expect(dottedFile).not.toContain('"value":"dev"');
+    expect(dottedFile).not.toContain('"value":"@dev"');
 
     const underscored = setUp({ host: "dev_box" });
     const underscoredRun = run(underscored, ["--out", underscored.out], underscored.dir);
