@@ -18,9 +18,6 @@ export const IDENTIFIER_KINDS: ReadonlySet<Kind> = new Set<Kind>([
 /** The fields an entry carries in the file, and nothing else. */
 const FIELDS = ["id", "kind", "value"] as const;
 
-/** An id is the first 12 hex digits of the sha256 of the kind, a newline, and the value: 48 bits, so an old fixture's hundred thousand figures collide on none. */
-const ID_LENGTH = 12;
-
 /** How the file splits into lines, CRLF, a bare CR, or LF alike. */
 const LINE_BREAK = /\r\n|\r|\n/;
 
@@ -42,9 +39,9 @@ export function isKind(text: string): text is Kind {
   return (KINDS as readonly string[]).includes(text);
 }
 
-/** The id of a kind and value: the same on every machine, so a hit named by it needs no copy of the file. */
+/** The id of a kind and value, the whole sha256 of the kind, a newline, and the value, 64 hex digits: the same on every machine, so a hit named by it needs no copy of the file. */
 export function needleId(kind: Kind, value: string): string {
-  return createHash("sha256").update(`${kind}\n${value}`).digest("hex").slice(0, ID_LENGTH);
+  return createHash("sha256").update(`${kind}\n${value}`).digest("hex");
 }
 
 /** The entry of a kind and value, its id computed. */
@@ -83,7 +80,7 @@ function entryFault(record: Record<string, unknown>, withId: boolean): string | 
   if (typeof value !== "string" || value === "") return "has no value";
   if (LINE_BREAK.test(value)) return "holds a line break in its value";
   if (withId && id !== needleId(kind, value))
-    return "carries an id that is not its kind and value's";
+    return `names a ${kind} whose id is not the sha256 of the kind and value`;
   return null;
 }
 

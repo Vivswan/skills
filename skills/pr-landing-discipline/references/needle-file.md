@@ -41,14 +41,14 @@ ok: 10 needles written
 One JSON object per line, three fields and no other, the lines sorted by kind then value:
 
 ```jsonl
-{"id":"3c1e14fb489b","kind":"handle","value":"octocat"}
+{"id":"3c1e14fb489b1a0aca907abdb76d603dee2d83c483cea26ff54368caf5fb4cc5","kind":"handle","value":"octocat"}
 ```
 
-- **`id`:** the first 12 hex digits of the sha256 over the kind, a newline, and the value. The same kind and value give the same id on every machine, so a hit is named by kind and id, never by its line in whichever copy a reporter holds.
+- **`id`:** the whole sha256 over the kind, a newline, and the value, 64 hex digits, never a prefix of it. The same kind and value give the same id on every machine, so a hit is named by kind and id, never by its line in whichever copy a reporter holds.
 - **`kind`:** one of `name`, `email`, `handle`, `path`, `host`, `provenance`, `figure`.
 - **`value`:** the string to find, one line, never empty.
 
-A line that is not such an entry, that repeats one, or whose id is not its kind and value's is a usage error naming the line. An extras line carries no id at all (below), and a plain line of text is not an entry.
+A line that is not such an entry, or that repeats one, is a usage error naming the line; one whose id is not the sha256 of its kind and value, a 12-hex prefix included, is one naming the line and the kind. An extras line carries no id at all (below), and a plain line of text is not an entry.
 
 ## Matched by kind
 
