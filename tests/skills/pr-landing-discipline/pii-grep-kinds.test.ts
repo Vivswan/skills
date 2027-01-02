@@ -119,7 +119,7 @@ describe("the reading by kind", () => {
     ]);
   });
 
-  test("each identifier kind's token rule, a hit and a miss each: a Latin edge bounds, accented included, and a CJK edge does not; an octal escape ends at \\377, so \\400 is a space and a digit", () => {
+  test("each identifier kind's token rule: a Latin edge bounds, accented included, a CJK edge does not, a handle as an npm scope where one opens is no hit and in a profile URL is one, and an octal escape ends at \\377", () => {
     const cases: readonly [Kind, string, string, boolean][] = [
       ["name", "Ada Example", "by Ada Example.", true],
       ["name", "Ada Example", "by Ada Examples", false],
@@ -127,6 +127,26 @@ describe("the reading by kind", () => {
       ["email", "ada@example.net", "nada@example.net", false],
       ["handle", "ada", "user_ada_2", true],
       ["handle", "ada", "adapter", false],
+      ["handle", "jdoe", 'import x from "@jdoe/verbatim";', false],
+      ["handle", "jdoe", '"@jdoe/verbatim@1.2.3":', false],
+      ["handle", "jdoe", "bun add @jdoe/verbatim", false],
+      ["handle", "jdoe", "@jdoe/verbatim", false],
+      ["handle", "jdoe", "cc @jdoe please", true],
+      ["handle", "jdoe", "@jdoe", true],
+      ["handle", "jdoe", "by jdoe today", true],
+      ["handle", "jdoe", "/home/jdoe/src", true],
+      ["handle", "jdoe", "mail jdoe@example.net", true],
+      ["handle", "jdoe", "git@jdoe.example:org/repo.git", true],
+      ["handle", "jdoe", "x@jdoe/verbatim", true],
+      ["handle", "jdoe", "git clone ssh://user+@jdoe/repo.git", true],
+      ["handle", "jdoe", '"node_modules/@jdoe/verbatim": {', false],
+      ["handle", "jdoe", "https://registry.npmjs.org/@jdoe/verbatim/-/verbatim-1.0.0.tgz", false],
+      ["handle", "jdoe", "  /@jdoe/verbatim@1.2.3:", false],
+      ["handle", "jdoe", "installed \x1b[32m@jdoe/verbatim\x1b[0m", false],
+      ["handle", "jdoe", "https://www.youtube.com/@jdoe/videos", true],
+      ["handle", "jdoe", "git clone ssh://git@jdoe/repo/-/archive/main/repo-main.tar.gz", true],
+      ["handle", "jdoe", "x\x1b[32m@jdoe/verbatim", true],
+      ["handle", "jdoe", "@jdoe/\u017f", true],
       ["path", "/home/ada", "cd /home/ada/src", true],
       ["path", "/home/ada", "cd /home/adam", false],
       ["host", "box.example.net", "ssh box.example.net", true],

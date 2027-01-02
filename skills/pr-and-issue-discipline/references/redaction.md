@@ -47,7 +47,7 @@ Specimens:
 Facts about the repository, not the author, stay:
 
 - a product file name that happens to contain a vendor's word (a PowerShell profile filename, a devcontainer base image)
-- a repository's own `owner/repo` coordinate in its install command
+- a repository's own `owner/repo` coordinate in its install command, and a package scope `@owner/package` in a dependency, import, lock, or install line (the product's coordinate, the same way)
 - a plugin marketplace manifest's owner contact (a publishing contact the marketplace requires)
 - the plugin author's name in `.codex-plugin/plugin.json` (the `author` object's `name`, which the repository's own check holds equal across every skill and the marketplace manifest)
 - the commit author's address `AGENTS.md` fixes (every commit carries it by that rule)
